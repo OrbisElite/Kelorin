@@ -1,0 +1,103 @@
+// ==========================================================================
+// KELORIN / Syntax structure acceptance
+// File     : compiler/selfhost/parser_tests.kn
+// Purpose  : Verify retained syntax against explicit structural expectations.
+// Coverage : Precedence, associativity, control flow, modules, values, and spans.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "parser.kn" as parser;
+
+fn parsed(source) {
+    let report = parser.parse(source, "example.kn");
+    assert(report["ok"]);
+    assert(report["complete"]);
+    assert(length(report["diagnostics"]) == 0);
+    assert(report["nodes"][report["root"]]["kind"] == "module");
+    return report;
+}
+fn item(report, index) { return report["nodes"][report["nodes"][report["root"]]["items"][index]]; }
+fn node(report, index) { return report["nodes"][index]; }
+
+fn main() {
+    let empty = parsed("// comment\r\n");
+    assert(length(item_list(empty)) == 0);
+    assert(node(empty, empty["root"])["end_offset"] == 12);
+
+    let arithmetic = parsed("1 + 2 * 3 - 4;");
+    let subtract = node(arithmetic, item(arithmetic, 0)["value"]);
+    assert(subtract["operator"] == "-");
+    let add = node(arithmetic, subtract["left"]);
+    assert(add["operator"] == "+");
+    assert(node(arithmetic, add["right"])["operator"] == "*");
+    let chain = parsed("a = b = 8 - 3 - 1;");
+    let assign = node(chain, item(chain, 0)["value"]);
+    assert(assign["name"] == "a");
+    assert(node(chain, assign["value"])["name"] == "b");
+    let difference = node(chain, node(chain, assign["value"])["value"]);
+    assert(node(chain, difference["left"])["operator"] == "-");
+
+    let postfix = parsed("module.value(1, 2)[0].name;");
+    let member = node(postfix, item(postfix, 0)["value"]);
+    assert(member["kind"] == "member");
+    assert(member["name"] == "name");
+    let index = node(postfix, member["object"]);
+    assert(index["kind"] == "index");
+    let call = node(postfix, index["object"]);
+    assert(call["kind"] == "call");
+    assert(length(call["arguments"]) == 2);
+    assert(node(postfix, call["object"])["name"] == "value");
+
+    let flow = parsed("export fn run(x) { if (x) if (false) return 1; else return 2; while (x) x = false; return; }");
+    let function = item(flow, 0);
+    assert(function["exported"]);
+    assert(function["name"] == "run");
+    assert(node(flow, function["parameters"][0])["name"] == "x");
+    let body = node(flow, function["body"]);
+    let outer = node(flow, body["items"][0]);
+    assert(outer["otherwise"] == -1);
+    assert(node(flow, outer["then"])["otherwise"] >= 0);
+    assert(node(flow, body["items"][1])["kind"] == "while");
+    assert(node(flow, body["items"][2])["value"] == -1);
+
+    let module = parsed("import \"missing.kn\" as dependency; export var ready; let list = [true, false, \"世界\"]; ;");
+    assert(item(module, 0)["path"] == "missing.kn");
+    assert(item(module, 0)["alias"] == "dependency");
+    assert(item(module, 1)["initializer"] == -1);
+    assert(item(module, 1)["mutable"]);
+    assert(item(module, 1)["exported"]);
+    assert(!item(module, 2)["mutable"]);
+    assert(item(module, 3)["kind"] == "empty");
+
+    let unicode = parsed("\n  \"世界😀\\n\";");
+    let text = node(unicode, item(unicode, 0)["value"]);
+    assert(text["value"] == "世界😀\n");
+    assert(text["offset"] == 3);
+    assert(text["end_offset"] == 17);
+    assert(text["line"] == 2);
+    assert(text["column"] == 3);
+    assert(text["end_column"] == 17);
+    assert(item(unicode, 0)["end_offset"] == 18);
+    assert(node(unicode, unicode["root"])["offset"] == 0);
+
+    let numbers = parsed("-9223372036854775808; 0009223372036854775807; !(1 == 2) || false && true;");
+    assert(node(numbers, item(numbers, 0)["value"])["text"] == "-9223372036854775808");
+    let logic = node(numbers, item(numbers, 2)["value"]);
+    assert(logic["operator"] == "||");
+    assert(node(numbers, logic["right"])["operator"] == "&&");
+    assert(node(numbers, logic["left"])["kind"] == "unary");
+
+    // Flat nodes reference earlier children and stay within their source span.
+
+    let nodes = flow["nodes"];
+    var i = 0;
+    while (i < length(nodes)) {
+        let value = nodes[i];
+        assert(value["offset"] <= value["end_offset"]);
+        assert(value["first_token"] <= value["last_token"]);
+        i = i + 1;
+    }
+    print("Self-hosting syntax structure tests passed.");
+}
+fn item_list(report) { return report["nodes"][report["root"]]["items"]; }

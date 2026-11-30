@@ -1,0 +1,913 @@
+{
+  "attribution": "© Orbis Elite, Inc.",
+  "status": "0.13.0 Intel Mac acceptance passed with pinned toolchain 1.99.1; Linux development-host evidence retained",
+  "date": "2026-11-30",
+  "checks": {
+    "original_media_hashes_unchanged": 860,
+    "labeled_ico_frames": [
+      16,
+      24,
+      32,
+      48,
+      64,
+      128,
+      256
+    ],
+    "labeled_icns_frames": [
+      16,
+      32,
+      64,
+      128,
+      256,
+      512,
+      1024
+    ],
+    "local_links": 985,
+    "embedded_preview_pixels_match_current_exports": true,
+    "embedded_html_images_match_current_exports": true,
+    "extensionless_notice": true,
+    "license_unchanged": true,
+    "compiler_and_conformance": "0.13.0: 33 Rust unit tests, 23 bytecode generation workflows, 29 compiler workflows, 230 native checks, 13 backend and 26 IR workloads.",
+    "preview_undefined_behavior_checks": "passed",
+    "isolated_mime_installation": "current icon and thumbnail verified; collision refusal and recoverable removal passed",
+    "json_plist_and_shell_syntax": "passed",
+    "readme_logo": "current full logo centered with inline HTML",
+    "preview_visual_inspection": "completed",
+    "desktop_workflow_simulation": {
+      "result": "passed",
+      "tooling": "Explicit shell tool doubles, not native SDKs or real signing",
+      "cases": [
+        "unsupported host stops without installation",
+        "compile failure cleans temporary build",
+        "sign failure cleans temporary build",
+        "architecture failure cleans temporary build",
+        "existing build preserved",
+        "partial copy cleaned",
+        "successful staged installation",
+        "existing installed app preserved",
+        "missing artwork rejected",
+        "wrong bundle identifier rejected",
+        "symlink destination preserved",
+        "test failure stops setup before build and install",
+        "failure logs retained",
+        "complete setup sequence"
+      ],
+      "native_acceptance": "pending"
+    },
+    "unicode_example_execution": "passed",
+    "real_host_diagnosis": "Unsupported development host correctly refused; no native installation attempted.",
+    "desktop_portability_repair": {
+      "result": "passed on development host",
+      "shells": [
+        "system sh",
+        "bash POSIX mode"
+      ],
+      "coverage": [
+        "failure controls isolated through child-process env",
+        "strict trailing-placeholder temporary-file template",
+        "in-place repair applied to preceding archive scripts and syntax checked"
+      ],
+      "target_device_retest": "passed in supplied screenshots"
+    },
+    "desktop_architecture_repair": {
+      "result": "passed on development host",
+      "regression": "strict tool double fails with preceding command order and passes after correction",
+      "coverage": [
+        "executable before verification option",
+        "exact argument count",
+        "executable exists",
+        "supported architecture"
+      ],
+      "target_device_retest": "passed in supplied screenshots"
+    },
+    "desktop_visual_repair": {
+      "changes": [
+        "complete exterior-badge document artwork",
+        "native desktop, native x64 and MIME resource paths",
+        "removed in-thumbnail logo approximation"
+      ],
+      "native_retest": "pending",
+      "source_mutation": "none"
+    },
+    "desktop_update_simulation": "passed: compile failure leaves installation unchanged; copy failure restores previous app; success retains backup",
+    "editor_package": "declaration paths, language/icon mappings, representative grammar rules, editing configuration and archive integrity passed; interactive installation pending",
+    "gallery_embedding": "approved PNG data embedded in gallery and guide; no sibling SVG loading needed for previews; Safari retest pending",
+    "document_badge_refinement": "SVG background panels removed; approved symbol enlarged; PNG, ICO and ICNS regenerated; alpha transparency and 256px rendering inspected"
+  },
+  "not_verified": [
+    "revised native preview runtime, thumbnail badge, artwork display, and native update command",
+    "native x64 shell SDK build and desktop acceptance",
+    "interactive file-manager cache behavior",
+    "README appearance across every Markdown renderer",
+    "native browser visual review of the guide",
+    "interactive editor package installation and file icon appearance",
+    "Safari embedded preview rendering",
+    "broader native language and platform coverage",
+    "full toolchain implementation in .kn and reclaiming native lifetime management",
+    "device visual acceptance of exterior live-preview badge with source thumbnail"
+  ],
+  "target_host_feedback": {
+    "architecture": "x86_64",
+    "system_version": "12.7.6",
+    "sdk_version": "13.1",
+    "compiler_and_38_conformance_cases": "passed in supplied screenshot",
+    "portable_preview_checks": "passed in supplied screenshot",
+    "native_application": "native build, signature and architecture verification, installation, launch and Unicode source display passed in supplied screenshots",
+    "desktop_simulation": "passed in supplied screenshots",
+    "finder_thumbnail": "source text visible; artwork obscured and default KN badge remain in preceding build",
+    "quick_look_preview": "previous failure; latest query has no entries and does not establish runtime success",
+    "latest_update": "update completed, bundle verified, viewer launched; SDK warned of missing version guard, corrected in this delivery",
+    "document_icon": "resource icon visible; .kn files still show alternate presentation with .kn label; association and thumbnail selection unresolved",
+    "acceptance_0_13_0_2026_11_30": {
+      "host": "Intel Mac macOS 12.7.6 x86_64",
+      "toolchain": "1.99.1",
+      "make_test": "passed",
+      "make_test_reference": "passed",
+      "bytecode_generations": "three matching generations verified",
+      "native_seed": "build/kelorin-native-mac published",
+      "native_application_parity": "assembly match after native compiler rebuild",
+      "editor_package": "0.5.0 document icon with exterior logo badge"
+    }
+  },
+  "gallery_downloads": {
+    "exports_verified": 794,
+    "original_bytes": "passed",
+    "png_option_dimensions": "passed",
+    "javascript_syntax": "passed",
+    "interactive_browser": "pending; browser executable unavailable"
+  },
+  "desktop_registration_feedback": {
+    "installed_build": "5",
+    "content_type": "org.kelorin.source",
+    "extension_listings": "empty",
+    "registration_helper": "shell syntax checked; native execution pending"
+  },
+  "portrait_thumbnail": {
+    "aspect_ratio": "3:4",
+    "host_build_5": "registration and live thumbnail confirmed by screenshots",
+    "build_6": "User confirmed portrait thumbnail, source excerpt, and KELORIN labels after thumbnail cache refresh",
+    "exterior_live_badge": "source draws KelorinBadge at lower-right overhang; device visual acceptance pending"
+  },
+  "engineering_documentation": {
+    "implementation_headers": 14,
+    "language": "English",
+    "behavior_changes": false,
+    "syntax_delivery": "See source-comments.md; headers and focused invariant comments updated for the current work package."
+  },
+  "builtin_library": {
+    "functions": [
+      "length",
+      "type_of",
+      "assert"
+    ],
+    "conformance_cases_added": 9,
+    "runtime_version": "0.1.1",
+    "bytecode_version": 2
+  },
+  "modules": {
+    "runtime_version": "0.1.2",
+    "bytecode_version": 3,
+    "cases": 31,
+    "development_host": "Linux",
+    "native_target_execution": "Compiler 0.1.2 and module example passed in owner screenshot dated 2026-09-25 00:36:43; this evidence does not cover compiler 0.2.0",
+    "source_free_bytecode": "passed",
+    "deterministic_same_path_compilation": "passed",
+    "runtime_diagnostic_parity": "passed",
+    "module_limit": 64,
+    "bytecode_boundary_cases": 9,
+    "undefined_behavior_instrumentation": "47 core and 31 module cases passed",
+    "editor_grammar": "Import, alias, export, and built-in patterns verified; package rebuilt as 0.1.1"
+  },
+  "data_runtime": {
+    "runtime_version": "0.2.0",
+    "bytecode_version": 4,
+    "new_builtins": 13,
+    "data_cases": 70,
+    "bytecode_boundary_cases": 11,
+    "source_library_functions": 7,
+    "development_host": "Linux",
+    "strict_build": "passed",
+    "source_bytecode_parity": "passed",
+    "same_path_determinism": "passed",
+    "unicode_and_limits": "passed",
+    "undefined_behavior_instrumentation": "47 core, 31 module, 70 data cases and source-library checks passed",
+    "target_device_acceptance": "Compiler 0.2.0, full make test and data example passed in owner screenshot dated 2026-09-25 01:29:18; does not establish 0.3.0 acceptance.",
+    "editor_package_version": "0.2.0",
+    "desktop_changes": false
+  },
+  "system_runtime": {
+    "runtime_version": "0.3.0",
+    "bytecode_version": 4,
+    "new_builtins": 15,
+    "total_builtins": 32,
+    "result_byte_file_cases": 51,
+    "project_scenarios": 22,
+    "source_library_functions": 14,
+    "strict_build": "passed",
+    "full_regression": "passed",
+    "undefined_behavior_instrumentation": "47 core, 31 module, 70 data, 51 result/byte/file, 22 project scenarios, and 14 source-library functions passed",
+    "development_host": "Linux",
+    "target_device_acceptance": "Compiler 0.3.0, displayed make test suites, local project run, and project test passed in owner screenshot dated 2026-09-25 13:10:04; does not establish 0.4.0 acceptance.",
+    "editor_package_version": "0.3.0",
+    "desktop_changes": false,
+    "limitations": [
+      "Permission-denied and partial-write paths have not been fault-injected.",
+      "Native target builds and visible desktop behavior require separate acceptance."
+    ]
+  },
+  "bootstrap_migration": {
+    "runtime_version": "0.4.0",
+    "bytecode_version": 4,
+    "implementation": "Rust standard library, no external crates, unsafe code forbidden in the crate",
+    "minimum_rust_version": "1.75",
+    "tested_rust_versions": [
+      "1.75.0",
+      "1.91.1"
+    ],
+    "strict_build": "passed with warnings denied and checked integer overflow",
+    "native_test_functions": 11,
+    "explicit_cross_execution_programs": 8,
+    "corpus_byte_identical_compilations": 221,
+    "format_4_compatibility": "passed over the tested corpus",
+    "cargo_offline_locked_build_and_test": "passed",
+    "source_formatting": "passed",
+    "reference_location": "bootstrap/",
+    "reference_required_for_active_engine": false,
+    "native_target_acceptance": "Owner confirmed 0.4.0 on Intel macOS 12.7.6 with Rust/Cargo 1.98.1 in screenshots dated 2026-09-25 20:25:25 and 20:25:40. Does not establish 0.5.0 target acceptance.",
+    "desktop_changes": false,
+    "allocation_policy": "128 MiB cumulative accounted work per context, not a process RSS cap",
+    "native_test_host": "Linux; one regular-file boundary test is Unix-only",
+    "source_and_bytecode_nonregular_input_rejection": "passed for directories and FIFOs"
+  },
+  "self_hosting_foundation": {
+    "path": "compiler/selfhost/lexer.kn",
+    "native_lexical_comparison_sources": 10,
+    "source_and_bytecode_execution": "passed",
+    "keywords_operators_punctuation": "passed",
+    "utf8_strings_and_byte_locations": "passed",
+    "escape_and_character_failures": "passed",
+    "source_and_token_limits": "passed",
+    "self_hosted_compiler": false,
+    "limitations": [
+      "16 KiB source and 2048-token lexical ceiling.",
+      "Ordinary VM budgets can fail earlier on expensive inputs.",
+      "The separately verified retained parser is recorded under syntax_parser; semantic analysis and code generation remain pending."
+    ]
+  },
+  "syntax_parser": {
+    "distribution_version": "0.5.0",
+    "schema": 1,
+    "implementation": "Kelorin source in compiler/selfhost/",
+    "tested_development_host": "Linux x86_64",
+    "tested_rust_versions": [
+      "1.75.0",
+      "1.91.1"
+    ],
+    "strict_make_build_and_tests": "passed",
+    "cargo_offline_locked_test": "passed on 1.91.1",
+    "native_test_functions": 13,
+    "native_syntax_acceptance_inputs": 109,
+    "native_lexical_comparison_inputs": 10,
+    "isolated_source_bytecode_workloads": 10,
+    "source_bytecode_parity": "passed",
+    "explicit_cross_execution_programs": 8,
+    "byte_identical_corpus_compilations": 230,
+    "coverage": [
+      "precedence and associativity",
+      "declarations, functions and control flow",
+      "import/export context and path shape",
+      "UTF-8 byte spans and decoded strings",
+      "integer range without overflow",
+      "diagnostic location and codes",
+      "module-item recovery and eight-diagnostic cap",
+      "recursion, parameter, call, list and node boundaries",
+      "source parsing without import resolution or evaluation"
+    ],
+    "limits": {
+      "source_bytes": 16384,
+      "tokens": 2048,
+      "nodes": 512,
+      "grammar_depth": 32,
+      "diagnostics": 8,
+      "parameters": 64,
+      "arguments": 64,
+      "list_elements": 256
+    },
+    "runtime_budgets_increased": false,
+    "active_frontend_replaced": false,
+    "self_hosted_compiler": false,
+    "next_component": "Kelorin-authored semantic model: scopes, symbols, captured bindings, and module interfaces.",
+    "target_mac_acceptance": "pending for 0.5.0",
+    "desktop_artwork_or_runtime_changes": false,
+    "format_4_compatibility": "unchanged; verified over the comparison corpus",
+    "source_documentation": "Structured English headers on the active compiler, .kn libraries, examples, tests and primary build descriptors; exact API documentation in docs/syntax-parser.md.",
+    "limitations": [
+      "Experimental bounded syntax API; not a complete self-parsing compiler.",
+      "No semantic resolution, native emitter, formatter, or language server delivered.",
+      "VM budgets can fail before component ceilings on expensive input.",
+      "Recovery does not repair nested syntax; failed reports never expose a valid root.",
+      "Actual desktop icon, editor and browser acceptance remain separately tracked."
+    ]
+  },
+  "current_distribution": "0.12.0",
+  "evidence_scope": "Versioned historical records are retained. native_values records 0.12.0 Linux acceptance with Rust 1.75.0. Owner screenshots establish 0.11.0 Mac acceptance; current pinned-toolchain and target acceptance remain pending.",
+  "semantic_analysis": {
+    "distribution_version": "0.6.0",
+    "schema": 1,
+    "implementation": "Kelorin source in compiler/selfhost/",
+    "tested_development_host": "Linux x86_64",
+    "tested_rust_versions": [
+      "1.75.0",
+      "1.91.1"
+    ],
+    "strict_make_build_and_tests": "passed on 1.75.0",
+    "cargo_offline_locked_test": "passed on 1.91.1",
+    "native_test_functions": 16,
+    "new_native_semantic_tests": 3,
+    "runtime_binding_fixtures": 12,
+    "builtin_names_and_arities_compared": 32,
+    "isolated_source_bytecode_workloads": 20,
+    "retained_lexical_syntax_workloads": 10,
+    "source_bytecode_parity": "passed",
+    "explicit_cross_execution_programs": 9,
+    "byte_identical_corpus_compilations": 250,
+    "coverage": [
+      "initializer and assignment evaluation order",
+      "explicit block and parameter/body environments",
+      "shadowing and duplicate declarations",
+      "conditional and repeated declarations",
+      "recursive, forward, and mutable captures",
+      "all expression traversal paths",
+      "Unicode source spans",
+      "inert source and absent imports",
+      "detached export summaries and import member status",
+      "import shadowing and invalid dependency summaries",
+      "finding truncation",
+      "exact and excessive candidate-edge bounds",
+      "iterative long-expression traversal",
+      "deterministic identities"
+    ],
+    "limits": {
+      "candidate_edges": 512,
+      "findings": 32,
+      "parser_source_bytes": 16384,
+      "parser_tokens": 2048,
+      "parser_nodes": 512,
+      "parser_grammar_depth": 32
+    },
+    "runtime_budgets_increased": false,
+    "active_frontend_replaced": false,
+    "self_hosted_compiler": false,
+    "language_behavior_changed": false,
+    "preserved_protected_files": 961,
+    "target_mac_acceptance": "Passed in owner screenshots dated 2026-09-28 at 00:53:27, 00:53:38, and 00:53:42; confirms 0.6.0 only.",
+    "next_component": "Verified intermediate representation and Kelorin-authored lowering with dynamic environment semantics.",
+    "limitations": [
+      "Advisory analysis; ok means completion, not executable program validity.",
+      "Candidate captures overapproximate dynamic environments; no full flow proof or static type checking.",
+      "Interfaces require unmodified caller-supplied summaries; no import graph or filesystem resolution.",
+      "Runtime budgets may fail before component limits.",
+      "Native desktop, editor, browser, and target-device acceptance remain separate."
+    ]
+  },
+  "target_compiler_acceptance": {
+    "distribution_version": "0.7.1",
+    "source": "Owner screenshots dated 2026-09-29 at 00:23:48, 00:23:56, 00:24:07, and 00:24:12.",
+    "make_test": "passed",
+    "make_test_reference": "passed",
+    "native_tests": 21,
+    "semantic_workloads": 20,
+    "ir_workloads": 26,
+    "byte_identical_compilations": 276,
+    "selfhost_project_smoke": "passed",
+    "ir_example": "passed",
+    "desktop_visual_acceptance": "not established by these screenshots",
+    "current_distribution_acceptance": "pending for 0.8.0"
+  },
+  "ir_lowering": {
+    "distribution_version": "0.7.0",
+    "schema": 1,
+    "implementation": "Kelorin source in compiler/selfhost/",
+    "tested_development_host": "Linux x86_64",
+    "tested_rust_versions": [
+      "1.75.0",
+      "1.91.1"
+    ],
+    "strict_make_build_and_tests": "passed on 1.75.0",
+    "cargo_offline_locked_test": "passed on 1.91.1",
+    "native_test_functions": 20,
+    "new_native_ir_tests": 4,
+    "successful_execution_cases": 24,
+    "runtime_failure_cases": 15,
+    "module_scenarios": 3,
+    "execution_paths": [
+      "existing frontend and runtime",
+      "Kelorin-authored IR through test-only relocation adapter",
+      "candidate saved and loaded as format-4 bytecode"
+    ],
+    "inert_input_check": "passed; source writes and absent imports remain unevaluated",
+    "isolated_source_bytecode_workloads": 26,
+    "retained_semantic_workloads": 20,
+    "retained_lexical_syntax_workloads": 10,
+    "source_bytecode_parity": "passed",
+    "explicit_cross_execution_programs": 10,
+    "byte_identical_corpus_compilations": 276,
+    "coverage": [
+      "all retained node kinds",
+      "evaluation order",
+      "short-circuit branches",
+      "module isolation and repeated imports",
+      "private exports",
+      "recursion and late captures",
+      "mutable closure state",
+      "automatic main",
+      "Unicode and integer boundaries",
+      "independent function bodies",
+      "stack and scope-identity joins",
+      "malformed maps, operands, targets, and ownership",
+      "source spans",
+      "exact instruction capacity",
+      "valid self-loops",
+      "unreachable-instruction policy",
+      "canonical serialization and mutation reverification",
+      "bounded output preflight"
+    ],
+    "limits": {
+      "bodies": 32,
+      "symbolic_imports": 32,
+      "instructions": 512,
+      "value_stack": 256,
+      "child_environments": 32,
+      "instruction_text_bytes": 65536,
+      "inspection_output_budget": 65536
+    },
+    "runtime_budgets_increased": false,
+    "active_frontend_replaced": false,
+    "self_hosted_compiler": false,
+    "production_ir_backend": false,
+    "preserved_protected_files": 961,
+    "target_mac_acceptance": "0.7.0: 26 IR workloads passed; native tests: 19 passed, 1 failed in test-only module linking. Subsequent commands were not reached.",
+    "next_component": "Production module linking and bytecode emission in Kelorin, followed by an opt-in compiler path and compiler-generation comparison.",
+    "limitations": [
+      "The verifier checks structure and reachable stack/scope flow, not dynamic types, termination, or successful execution.",
+      "Lowering retains symbolic imports; production graph resolution and linking are not delivered.",
+      "Runtime failure messages are compared; exact diagnostic-location parity is not established.",
+      "The IR inspection serializer is not executable bytecode and has no public decoder.",
+      "The native execution adapter exists only in tests.",
+      "Ordinary VM budgets may fail before component ceilings.",
+      "Native desktop, editor, browser, and new target-device acceptance remain separate."
+    ]
+  },
+  "ir_path_portability": {
+    "distribution_version": "0.7.1",
+    "owner_evidence": "2026-09-28 at 19:39:35, 19:39:58, and 19:40:02",
+    "preceding_target_result": "19 native tests passed, 1 failed; make test stopped with Error 101",
+    "cause_reproduced": "Canonical import compared with a noncanonical supplied module path through a directory alias.",
+    "regression_before_fix": "Failed at the same Option::unwrap lookup in compiler/rust/ir_acceptance.rs.",
+    "regression_after_fix": "Passed with both alias directions and three execution paths.",
+    "native_tests_on_unix": 21,
+    "native_tests_elsewhere": 20,
+    "additional_module_scenarios": 2,
+    "differential_scenarios_on_unix": 44,
+    "strict_make_and_reference": "Passed with Rust 1.75.0 on the development host.",
+    "cargo_offline_locked": "Passed with Rust 1.91.1 on the development host.",
+    "byte_identical_compilations": 276,
+    "explicit_cross_execution_programs": 10,
+    "production_behavior_changed": false,
+    "kn_components_changed": false,
+    "target_mac_retest": "passed in owner screenshots dated 2026-09-29"
+  },
+  "kelorin_compiler": {
+    "distribution_version": "0.8.0",
+    "selector": "--compiler=kelorin",
+    "source_workflows": [
+      "check",
+      "run",
+      "compile"
+    ],
+    "project_workflows": [
+      "check",
+      "run",
+      "test",
+      "build"
+    ],
+    "kelorin_owned_components": [
+      "lexer",
+      "parser",
+      "IR lowering",
+      "graph validation",
+      "module relocation",
+      "constant interning",
+      "format-4 byte emission"
+    ],
+    "host_components": [
+      "embedded bundle bootstrap compilation",
+      "canonical filesystem resolution",
+      "bounded source reads",
+      "data transfer",
+      "bytecode validation",
+      "VM execution",
+      "output writing"
+    ],
+    "native_tests_on_unix": 25,
+    "native_tests_elsewhere": 23,
+    "differential_execution_scenarios_on_unix": 44,
+    "backend_workloads": 13,
+    "compiler_workflow_checks": 29,
+    "reference_identical_compilations": 289,
+    "explicit_reference_programs": 11,
+    "strict_make_acceptance": "passed with 1.75.0 on development host",
+    "cargo_offline_locked": "passed with 1.91.1 on development host",
+    "target_acceptance": "passed: owner screenshots dated 2026-09-29 at 20:06:05, 20:06:15, 20:06:30, 20:07:30, and 20:07:36",
+    "source_limits": {
+      "per_module_bytes": 16384,
+      "aggregate_bytes": 65536,
+      "modules": 16,
+      "path_bytes": 4096
+    },
+    "linked_limits": {
+      "instructions_before_terminator": 2048,
+      "functions": 256,
+      "output_bytes": 65536
+    },
+    "transfer_limits": {
+      "depth": 48,
+      "charged_nodes": 131072,
+      "charged_bytes": 4194304
+    },
+    "default_frontend_changed": false,
+    "runtime_budgets_raised": false,
+    "self_compiling": false,
+    "cross_frontend_byte_identity_claimed": false,
+    "same_frontend_determinism": "passed at identical canonical source paths",
+    "bytecode_load_save_identity": "passed",
+    "known_remaining": [
+      "compiler-source capacity and compiler-generation comparisons",
+      "exact cross-frontend diagnostic location parity",
+      "atomic output publication and multi-file source snapshots",
+      "native target acceptance for current distribution",
+      "desktop/editor/icon acceptance"
+    ]
+  },
+  "historical_records_note": "Numbered records describe their own distributions. Owner evidence accepts 0.12.0 on Intel Mac; the current 0.13.0 record covers Linux only. Older unfinished gates are superseded only where the current record explicitly completes them.",
+  "compiler_generations": {
+    "distribution_version": "0.9.0",
+    "status": "passed on development host",
+    "strict_toolchain": "Rust 1.75.0",
+    "commands": [
+      "selfhost verify DIRECTORY",
+      "selfhost build DIRECTORY -o NEW_FILE",
+      "--compiler-bytecode=FILE source/project/selfhost commands"
+    ],
+    "active_kn_modules": 14,
+    "generations": 3,
+    "comparison": "exact bytes; same captured source bytes and canonical paths",
+    "saved_seed_rebuild": "passed without native frontend seed rebuild",
+    "source_free_saved_compiler_use": "passed",
+    "native_tests_unix": 30,
+    "native_tests_elsewhere": 28,
+    "generation_workflow_checks": 17,
+    "compiler_workflow_checks": 29,
+    "backend_workloads": 13,
+    "ir_workloads": 26,
+    "reference_identical_compilations": 289,
+    "ordinary_application_limits_changed": false,
+    "profile_isolation": "passed",
+    "snapshot_reproduction_and_import_agreement": "passed",
+    "compiler_profile": {
+      "source_per_module": 32768,
+      "source_total": 262144,
+      "modules": 32,
+      "tokens": 8192,
+      "nodes": 4096,
+      "grammar_depth": 64,
+      "ir_bodies": 128,
+      "ir_instructions": 8192,
+      "linked_instructions": 32768,
+      "functions": 1024,
+      "bytecode_bytes": 1048576,
+      "vm_steps": 50000000,
+      "vm_calls": 256,
+      "collection_elements": 1048576,
+      "charged_allocation_bytes": 536870912,
+      "transfer_depth": 48,
+      "transfer_nodes": 2097152,
+      "transfer_charged_bytes": 67108864
+    },
+    "self_compiling_bytecode_core": true,
+    "fully_kn_host_and_runtime": false,
+    "target_090_acceptance": "Passed in owner screenshots dated 2026-10-20 at 19:40:21 through 19:40:58.",
+    "next_gates": [
+      "host orchestration and runtime interfaces",
+      "native backend and target acceptance",
+      "diagnostic compatibility and larger workloads",
+      "relocatable build identities and robust distribution"
+    ]
+  },
+  "native_compilation": {
+    "distribution_version": "0.10.0",
+    "bytecode_version": 4,
+    "native_profile": 1,
+    "development_host": "Linux x86_64",
+    "tested_rust_versions": [
+      "1.75.0",
+      "1.99.1"
+    ],
+    "release_toolchain_pin": "1.99.1",
+    "full_make_test": "passed on both toolchains",
+    "reference_suite": "passed with 1.99.1",
+    "unit_tests": 30,
+    "generation_workflow_checks": 20,
+    "native_acceptance_checks": 67,
+    "compiler_workflow_checks": 29,
+    "active_kn_compiler_modules": 18,
+    "compiler_generations": 3,
+    "generation_comparison": "Exact bytes for the same captured source and canonical paths",
+    "reference_identical_compilations": 289,
+    "explicit_reference_programs": 11,
+    "reference_boundary_cases": 11,
+    "kn_owned_additions": [
+      "native planning",
+      "scalar validation",
+      "x86-64 assembly emission",
+      "native support routine emission",
+      "snapshot import agreement"
+    ],
+    "assembly_targets": [
+      "x86_64-linux",
+      "x86_64-macos"
+    ],
+    "native_execution_tested": [
+      "x86_64-linux",
+      "x86_64-macos (owner screenshots)"
+    ],
+    "native_macos_acceptance": "Passed in owner screenshots dated 2026-10-21 at 13:49:12 through 13:50:18, including saved-compiler native execution and VM output agreement.",
+    "native_executable_requires_kelorin_vm": false,
+    "compiler_requires_host_vm": true,
+    "fully_kn_toolchain": false,
+    "ordinary_application_limits_changed": false,
+    "protected_baseline_files": 961,
+    "benchmark_record": "../benchmarks/results.json",
+    "publication": "Private same-filesystem staging and atomic no-replace hard-link publication; crash durability not promised",
+    "remaining_dependencies": [
+      "Rust bootstrap and VM for compilation",
+      "system assembler and linker",
+      "operating-system loader and write/exit ABI"
+    ],
+    "limitations": [
+      "Scalar profile only; full compiler cannot be compiled natively.",
+      "No broader platform or desktop acceptance implied.",
+      "No general performance-superiority or real-time safety claim."
+    ]
+  },
+  "native_modules_and_data": {
+    "distribution_version": "0.11.0",
+    "bytecode_version": 4,
+    "native_profile": 2,
+    "development_host": "Linux x86_64",
+    "tested_rust_versions": [
+      "1.75.0",
+      "1.99.1"
+    ],
+    "release_toolchain_pin": "1.99.1",
+    "full_make_test": "passed on both toolchains",
+    "reference_suite": "passed with 1.99.1",
+    "unit_tests": 30,
+    "generation_workflow_checks": 23,
+    "native_acceptance_checks": 124,
+    "native_checks_by_suite": {
+      "retained_profile": 67,
+      "modules": 24,
+      "data": 33
+    },
+    "compiler_workflow_checks": 29,
+    "active_kn_compiler_modules": 21,
+    "compiler_generations": 3,
+    "generation_comparison": "Exact bytes from captured sources at the same canonical paths",
+    "reference_identical_compilations": 289,
+    "explicit_reference_programs": 11,
+    "reference_boundary_cases": 11,
+    "native_execution_tested": [
+      "x86_64-linux"
+    ],
+    "assembly_targets": [
+      "x86_64-linux",
+      "x86_64-macos"
+    ],
+    "native_macos_acceptance": "pending for profile 2; preceding profile 1 accepted in 0.10.0",
+    "features": [
+      "relative module graphs",
+      "isolated namespaces and exports",
+      "Unicode text",
+      "immutable bytes",
+      "integer lists",
+      "text-keyed integer maps",
+      "check-only native compilation",
+      "native project builds"
+    ],
+    "memory_contract": "64 MiB process-owned arena; no reclamation before exit; not a process RSS cap",
+    "limits": {
+      "modules": 16,
+      "source_bytes_per_module": 32768,
+      "source_bytes_total": 262144,
+      "functions": 32,
+      "helper_parameters": 16,
+      "assembly_bytes": 60000,
+      "arena_bytes": 67108864,
+      "text_or_bytes_payload": 65536,
+      "collection_elements": 65536,
+      "runtime_visits": 1000000
+    },
+    "native_executable_requires_kelorin_vm": false,
+    "compiler_requires_host_vm": true,
+    "self_compiling_bytecode_core": true,
+    "self_compiling_native_compiler": false,
+    "ordinary_application_limits_changed": false,
+    "protected_baseline_files": 961,
+    "readiness_probe": {
+      "command": "kelorin native check compiler/selfhost/compiler_api.kn --target=x86_64-linux",
+      "result": "rejected: native graph exceeds 16 modules"
+    },
+    "remaining_native_compiler_gates": [
+      "heterogeneous values",
+      "data-valued parameters/results",
+      "globals and initialization",
+      "larger measured capacities",
+      "required host-file/result services",
+      "standalone native driver and exact generation evidence"
+    ],
+    "desktop_changes": false,
+    "production_ready": false,
+    "limitations": [
+      "Integer-only helper signatures and collection values.",
+      "Arena allocations are retained until exit.",
+      "Native map lookup is linear and budgeted.",
+      "Native and VM exhaustion thresholds differ.",
+      "No native compiler self-hosting or global platform readiness claim."
+    ]
+  },
+  "native_values": {
+    "distribution_version": "0.12.0",
+    "date": "2026-10-22",
+    "native_profile": 3,
+    "bytecode_format": 4,
+    "host": "Linux x86-64",
+    "tested_rust": "1.75.0",
+    "retained_rust_pin": "1.99.1",
+    "pinned_toolchain_current_run": "not performed; unavailable in current environment",
+    "make_test": "passed",
+    "make_test_reference": "passed",
+    "rust_unit_tests": 30,
+    "compiler_workflow_checks": 29,
+    "generation_workflow_checks": 23,
+    "compiler_modules": 24,
+    "compiler_generations": "three byte-identical bytecode generations; native generations unfinished",
+    "native_checks": {
+      "scalar_and_publication": 67,
+      "modules": 24,
+      "data": 33,
+      "values": 38,
+      "report_contract": 7,
+      "total": 169
+    },
+    "reference_exact_compilations": 289,
+    "reference_cross_execution_programs": 11,
+    "reference_boundary_cases": 11,
+    "native_production_components": [
+      "lexer",
+      "retained parser",
+      "lowering",
+      "IR verification",
+      "linking",
+      "bytecode encoding"
+    ],
+    "native_bytecode_execution": "native output reconstructed and executed; stdout 42",
+    "frontend_corpus_sources": 22,
+    "utf8_vectors": {
+      "valid": 12,
+      "invalid": 22
+    },
+    "limits": {
+      "modules": 32,
+      "functions": 256,
+      "globals": 128,
+      "assembly_bytes": 1048576,
+      "native_arena_bytes": 67108864,
+      "runtime_calls": 128,
+      "runtime_visits": 1000000
+    },
+    "full_compiler_probe": "bootstrap memory limit exceeded while parsing full graph; normal failure, no emitted artifact",
+    "native_file_driver": "not implemented",
+    "native_compiler_generations": "not implemented",
+    "mac_012_acceptance": "passed in previously reviewed owner screenshots; historical only",
+    "approved_artwork_license_reference": "unchanged; compared during archive verification",
+    "protected_files_unchanged": 961,
+    "baseline_files_preserved": 1110,
+    "source_file_count": 1118
+  },
+  "owner_mac_011_acceptance": {
+    "source": "eight user-provided terminal screenshots dated 2026-10-21, 14:54:56–14:56:04",
+    "distribution": "0.11.0",
+    "rust": "1.99.1",
+    "scope": "shown test suites, reference corpus, saved-compiler native data execution and output parity",
+    "excludes": [
+      "0.12.0 target acceptance",
+      "visible desktop badge",
+      "universal editor integration"
+    ]
+  },
+  "owner_mac_012_acceptance": {
+    "distribution": "0.12.0",
+    "rust": "1.99.1",
+    "source": "Previously reviewed owner terminal screenshots dated 2026-10-22, 21:11:29–21:12:47",
+    "scope": "Shown full test and reference suites, native compiler-component example",
+    "excludes": [
+      "0.13.0 native services and self-reproduction",
+      "actual desktop badge acceptance"
+    ]
+  },
+  "native_selfhosting": {
+    "distribution_version": "0.13.0",
+    "date": "2026-10-24",
+    "host": "Linux x86-64",
+    "tested_rust": "1.75.0",
+    "retained_rust_pin": "1.99.1",
+    "pinned_toolchain_current_run": "not performed",
+    "bytecode_format": 4,
+    "native_profile": 3,
+    "builtin_inventory": 35,
+    "active_bytecode_compiler_modules": 25,
+    "make_test": "passed; exit 0",
+    "make_test_reference": "passed; exit 0",
+    "rust_unit_tests": 33,
+    "compiler_workflows": 29,
+    "bytecode_generation_workflows": 23,
+    "reference_exact_compilations": 289,
+    "reference_cross_execution_programs": 11,
+    "reference_boundary_cases": 11,
+    "native_checks": {
+      "scalar_publication": 67,
+      "modules": 24,
+      "data": 33,
+      "values": 38,
+      "report_contract": 7,
+      "files_arguments": 46,
+      "native_generations": 15,
+      "total": 230
+    },
+    "native_file_portable_checks": 40,
+    "linux_injected_failures": 6,
+    "native_compiler_entry": "compiler/native/main.kn",
+    "native_rebuilds": 3,
+    "generation_assembly_identity": "passed",
+    "generation_executable_identity": "passed under fixed linker output basename and host settings",
+    "independent_seed_recovery": "passed",
+    "source_independent_application_examples": 4,
+    "assembly_emitter_agreement": [
+      "x86_64-linux",
+      "x86_64-macos"
+    ],
+    "native_execution_tested": [
+      "x86_64-linux"
+    ],
+    "native_compiler_requires_vm_after_seed": false,
+    "system_assembler_linker_required": true,
+    "fully_kn_toolchain": false,
+    "production_ready": false,
+    "compiler_profile": {
+      "arena_bytes": 536870912,
+      "visits": 50000000,
+      "assembly_bytes": 8388608
+    },
+    "application_profile_unchanged": true,
+    "measurement": "../benchmarks/native-compiler.json",
+    "new_runtime_services": [
+      "process_arguments",
+      "file_write_parts",
+      "path_canonical"
+    ],
+    "native_added_services": [
+      "file_read_text",
+      "file_read_bytes",
+      "file_write_text",
+      "file_write_bytes"
+    ],
+    "memory_regressions": [
+      "bounded transient scopes",
+      "escaped closures with mutation and late bindings",
+      "failed-call boundary restoration"
+    ],
+    "current_mac_acceptance": "pending",
+    "protected_files_unchanged": 961,
+    "baseline_files_preserved": 1118,
+    "source_file_count": 1124,
+    "limitations": [
+      "Native arena storage remains allocated until process exit.",
+      "Only x86-64 Linux and Intel Mac assembly targets.",
+      "Current native Mac execution not performed.",
+      "Source graph is read file by file, not transactionally.",
+      "Hard-link output publication requires filesystem support and does not guarantee crash durability.",
+      "Native closures, first-class functions and broader concurrency/networking are not implemented."
+    ]
+  }
+}

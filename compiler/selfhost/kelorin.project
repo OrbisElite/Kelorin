@@ -1,0 +1,13 @@
+# ==========================================================================
+# KELORIN / Local project
+#
+# File     : compiler/selfhost/kelorin.project
+# Purpose  : Validate the lexical, syntax, semantic, IR, and bytecode components.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+format = 1
+entry = tests.kn
+test = tests.kn

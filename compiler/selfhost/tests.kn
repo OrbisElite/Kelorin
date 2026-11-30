@@ -1,0 +1,38 @@
+// ==========================================================================
+// KELORIN / Self-hosting project acceptance
+// File     : compiler/selfhost/tests.kn
+// Purpose  : Check lexical, syntax, semantic, and IR components through public APIs.
+// Coverage : Fast project smoke test; make test runs the complete acceptance set.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "lexer.kn" as lexer;
+import "parser.kn" as parser;
+import "semantics.kn" as semantics;
+import "interfaces.kn" as interfaces;
+import "lowering.kn" as lowering;
+import "bytecode.kn" as bytecode;
+
+fn main() {
+    assert(result_is_ok(lexer.tokenize("let answer = 42;")));
+    let report = parser.parse("export fn answer() { return 42; }", "example.kn");
+    assert(report["ok"]);
+    let module = report["nodes"][report["root"]];
+    let function = report["nodes"][module["items"][0]];
+    assert(function["kind"] == "function");
+    assert(function["exported"]);
+    assert(function["name"] == "answer");
+    assert(!parser.parse("let broken = ;", "broken.kn")["ok"]);
+    let analysis = semantics.analyze("export fn answer() { return later; } let later = 42;", "example.kn");
+    assert(analysis["ok"]);
+    assert(analysis["references"][0]["status"] == "deferred");
+    assert(length(analysis["captures"]) == 1);
+    assert(interfaces.describe(analysis)["exports"][0]["name"] == "answer");
+    let lowered = lowering.build("fn answer() { return 42; }", "example.kn");
+    assert(lowered["ok"]);
+    assert(lowered["verification"]["ok"]);
+    assert(length(lowered["module"]["bodies"]) == 2);
+    assert(result_is_ok(bytecode.encode([lowered["module"]], [[]])));
+    print("Self-hosting lexer, parser, semantic, IR, and bytecode project tests passed.");
+}

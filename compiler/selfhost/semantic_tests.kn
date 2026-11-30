@@ -1,0 +1,298 @@
+// ==========================================================================
+// KELORIN / Semantic acceptance
+//
+// File     : compiler/selfhost/semantic_tests.kn
+// Purpose  : Verify binding identity, evaluation order, and module boundaries.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "semantics.kn" as semantics;
+import "interfaces.kn" as interfaces;
+
+fn model(source) {
+    let value = semantics.analyze(source, "case.kn");
+    assert(value["ok"]);
+    assert(value["complete"]);
+    assert(length(value["diagnostics"]) == 0);
+    return value;
+}
+
+fn reference(value, name, ordinal) {
+    var index = 0;
+    var found = 0;
+    while (index < length(value["references"])) {
+        let item = value["references"][index];
+        if (item["name"] == name) {
+            if (found == ordinal) { return item; }
+            found = found + 1;
+        }
+        index = index + 1;
+    }
+    assert(false);
+}
+
+fn has(value, code) {
+    var index = 0;
+    while (index < length(value["findings"])) {
+        if (value["findings"][index]["code"] == code) { return true; }
+        index = index + 1;
+    }
+    return false;
+}
+
+export fn local_bindings() {
+    let value = model("var total = 1; total = total + 1; let fixed = total; fixed = 2;");
+    assert(length(value["scopes"]) == 1);
+    assert(length(value["symbols"]) == 37);
+    assert(reference(value, "total", 0)["access"] == "read");
+    assert(reference(value, "total", 1)["access"] == "write");
+    assert(reference(value, "total", 0)["symbol"] == reference(value, "total", 1)["symbol"]);
+    assert(reference(value, "fixed", 0)["status"] == "resolved");
+    assert(has(value, "immutable_write"));
+    assert(!has(value, "unresolved_name"));
+    print("Semantic local binding tests passed.");
+}
+
+export fn initialization() {
+    let value = model("let x = x; { let x = x; x; } x;");
+    assert(reference(value, "x", 0)["status"] == "unresolved");
+    assert(reference(value, "x", 1)["symbol"] == reference(value, "x", 3)["symbol"]);
+    assert(reference(value, "x", 2)["symbol"] != reference(value, "x", 3)["symbol"]);
+    assert(length(value["scopes"]) == 2);
+    assert(has(value, "unresolved_name"));
+    print("Semantic initializer and shadowing tests passed.");
+}
+
+export fn parameter_scope() {
+    let value = model("fn f(x) { let x = 1; { let x = 2; x; } x = 3; }");
+    assert(length(value["scopes"]) == 3);
+    assert(value["scopes"][1]["kind"] == "function");
+    assert(value["scopes"][2]["parent"] == 1);
+    assert(reference(value, "x", 0)["status"] == "resolved");
+    assert(reference(value, "x", 1)["status"] == "deferred");
+    assert(length(reference(value, "x", 1)["candidates"]) == 2);
+    assert(has(value, "duplicate_binding"));
+    print("Semantic parameter environment tests passed.");
+}
+
+export fn late_capture() {
+    let value = model("let x = 1; { fn f() { return x; } let x = 2; f(); }");
+    let ref = reference(value, "x", 0);
+    assert(ref["status"] == "deferred");
+    assert(ref["symbol"] == -1);
+    assert(length(ref["candidates"]) == 2);
+    assert(length(value["captures"]) == 2);
+    assert(value["symbols"][ref["candidates"][0]]["scope"] == 1);
+    assert(!has(value, "unresolved_name"));
+    print("Semantic late capture tests passed.");
+}
+
+export fn recursion() {
+    let value = model("fn f(x) { if (x) return f(false); return later; } let later = 3;");
+    assert(reference(value, "f", 0)["status"] == "deferred");
+    assert(reference(value, "later", 0)["status"] == "deferred");
+    assert(reference(value, "x", 0)["status"] == "resolved");
+    assert(length(value["captures"]) == 2);
+    print("Semantic recursive and forward dependency tests passed.");
+}
+
+export fn conditional_bindings() {
+    let value = model("if (true) let x = 1; else let x = 2; x; if (false) missing;");
+    assert(length(value["scopes"]) == 1);
+    assert(reference(value, "x", 0)["status"] == "deferred");
+    assert(length(reference(value, "x", 0)["candidates"]) == 2);
+    assert(reference(value, "missing", 0)["conditional"]);
+    assert(has(value, "duplicate_binding"));
+    assert(has(value, "unresolved_name"));
+    assert(value["ok"]);
+    print("Semantic conditional binding tests passed.");
+}
+
+export fn repeated_bindings() {
+    let value = model("while (false) if (false) x; else var x = 1; x;");
+    assert(reference(value, "x", 0)["repeated"]);
+    assert(reference(value, "x", 0)["status"] == "deferred");
+    assert(reference(value, "x", 1)["status"] == "deferred");
+    assert(!has(value, "unresolved_name"));
+    print("Semantic repeated environment tests passed.");
+}
+
+export fn builtin_shadowing() {
+    let value = model("print(1); { let print = 1; print; } let print = 2;");
+    assert(value["symbols"][reference(value, "print", 0)["symbol"]]["kind"] == "builtin");
+    assert(value["symbols"][reference(value, "print", 1)["symbol"]]["kind"] == "binding");
+    assert(has(value, "duplicate_binding"));
+    print("Semantic builtin shadowing tests passed.");
+}
+
+export fn capture_write() {
+    let value = model("fn outer(x) { var n = x; fn next() { n = n + 1; return n; } return next; }");
+    assert(length(value["captures"]) == 3);
+    assert(value["captures"][1]["access"] == "write");
+    assert(reference(value, "n", 1)["status"] == "deferred");
+    assert(!has(value, "immutable_write"));
+    assert(!has(value, "unresolved_name"));
+    print("Semantic mutable capture tests passed.");
+}
+
+export fn expressions() {
+    let value = model("let x = 1; let data = [x]; !false && true || false; (data)[0]; data.member; x = x = x;");
+    assert(length(value["members"]) == 1);
+    assert(!has(value, "unresolved_name"));
+    assert(reference(value, "x", 1)["access"] == "read");
+    assert(reference(value, "x", 2)["access"] == "write");
+    assert(reference(value, "x", 3)["access"] == "write");
+    assert(has(value, "immutable_write"));
+    print("Semantic expression traversal tests passed.");
+}
+
+export fn source_locations() {
+    let value = model("// 世界\n\nmissing;");
+    let finding = value["findings"][0];
+    assert(finding["code"] == "unresolved_name");
+    assert(finding["severity"] == "warning");
+    assert(finding["certainty"] == "if_evaluated");
+    assert(finding["path"] == "case.kn");
+    assert(finding["offset"] == 11);
+    assert(finding["end_offset"] == 18);
+    assert(finding["line"] == 3);
+    assert(finding["column"] == 1);
+    assert(finding["end_column"] == 8);
+    print("Semantic source location tests passed.");
+}
+
+export fn invalid_source() {
+    let value = semantics.analyze("let x = ;", "broken.kn");
+    assert(!value["ok"]);
+    assert(!value["complete"]);
+    assert(length(value["scopes"]) == 0);
+    assert(length(value["symbols"]) == 0);
+    assert(length(value["references"]) == 0);
+    assert(length(value["diagnostics"]) > 0);
+    assert(!interfaces.describe(value)["ok"]);
+    assert(!interfaces.check(value, map())["ok"]);
+    print("Semantic invalid source boundary tests passed.");
+}
+
+export fn module_interface() {
+    let dependency = model("let hidden = 1; export var value = 2; export fn add(x, y) { return x + y; }");
+    let summary = interfaces.describe(dependency);
+    assert(length(summary["exports"]) == 2);
+    assert(summary["exports"][0]["mutable"]);
+    assert(summary["exports"][1]["arity"] == 2);
+    let value = model("import \"dependency.kn\" as d; (d).value; d.hidden; d.add;");
+    assert(length(value["imports"]) == 1);
+    assert(value["imports"][0]["status"] == "pending");
+    let inputs = map();
+    map_set(inputs, "dependency.kn", summary);
+    let report = interfaces.check(value, inputs);
+    assert(report["ok"]);
+    assert(report["members"][0]["status"] == "present");
+    assert(report["members"][1]["status"] == "missing_export");
+    assert(report["members"][2]["status"] == "present");
+    assert(interfaces.check(value, map())["members"][0]["status"] == "pending");
+    assert(length(dependency["findings"]) == 0);
+    map_set(summary["exports"][0], "name", "detached");
+    assert(dependency["symbols"][dependency["exports"][0]]["name"] == "value");
+    print("Semantic module interface tests passed.");
+}
+
+export fn module_shadowing() {
+    let value = model("import \"dependency.kn\" as d; { let d = map(); d.value; } let alias = d; alias.value;");
+    let report = interfaces.check(value, map());
+    assert(report["members"][0]["status"] == "dynamic");
+    assert(report["members"][1]["status"] == "dynamic");
+    assert(!has(value, "unresolved_name"));
+    print("Semantic import shadowing tests passed.");
+}
+
+export fn invalid_interface() {
+    let value = model("import \"dependency.kn\" as d; d.value;");
+    let inputs = map();
+    let invalid = semantics.analyze("export let = ;", "dependency.kn");
+    map_set(inputs, "dependency.kn", interfaces.describe(invalid));
+    assert(interfaces.check(value, inputs)["members"][0]["status"] == "invalid_dependency");
+    let duplicate = model("export let value = 1; export let value = 2;");
+    map_set(inputs, "dependency.kn", interfaces.describe(duplicate));
+    assert(interfaces.check(value, inputs)["members"][0]["status"] == "ambiguous_export");
+    print("Semantic invalid interface tests passed.");
+}
+
+export fn finding_limit() {
+    var source = "";
+    var index = 0;
+    while (index < 35) { source = source + "missing;"; index = index + 1; }
+    let value = model(source);
+    assert(length(value["references"]) == 35);
+    assert(length(value["findings"]) == 32);
+    assert(value["findings_truncated"]);
+    print("Semantic finding limit tests passed.");
+}
+
+export fn resolution_limit() {
+    var source = "";
+    var index = 0;
+    while (index < 16) { source = source + "if(false) var x;"; index = index + 1; }
+    index = 0;
+    while (index < 33) { source = source + "x;"; index = index + 1; }
+    let value = semantics.analyze(source, "limit.kn");
+    assert(!value["ok"]);
+    assert(!value["complete"]);
+    assert(value["diagnostics"][0]["code"] == "resolution_limit");
+    assert(value["syntax"]["ok"]);
+    assert(length(value["syntax"]["diagnostics"]) == 0);
+    print("Semantic resolution limit tests passed.");
+}
+
+export fn deterministic() {
+    let first = model("var x = 1; fn f(y) { return x + y; }");
+    let second = model("var x = 1; fn f(y) { return x + y; }");
+    assert(length(first["symbols"]) == length(second["symbols"]));
+    assert(length(first["scopes"]) == length(second["scopes"]));
+    assert(length(first["captures"]) == length(second["captures"]));
+    var index = 0;
+    while (index < length(first["references"])) {
+        let left = first["references"][index];
+        let right = second["references"][index];
+        assert(left["name"] == right["name"]);
+        assert(left["node"] == right["node"]);
+        assert(left["scope"] == right["scope"]);
+        assert(left["status"] == right["status"]);
+        assert(left["symbol"] == right["symbol"]);
+        index = index + 1;
+    }
+    print("Semantic deterministic identity tests passed.");
+}
+
+// The inclusive edge boundary must succeed; the adjacent workload exceeds it.
+
+export fn resolution_capacity() {
+    var source = "";
+    var index = 0;
+    while (index < 16) { source = source + "if(false) var x;"; index = index + 1; }
+    index = 0;
+    while (index < 32) { source = source + "x;"; index = index + 1; }
+    let value = model(source);
+    assert(length(value["references"]) == 32);
+    var edges = 0;
+    index = 0;
+    while (index < length(value["references"])) {
+        edges = edges + length(value["references"][index]["candidates"]);
+        index = index + 1;
+    }
+    assert(edges == 512);
+    print("Semantic resolution capacity tests passed.");
+}
+
+export fn long_expression() {
+    var source = "let x = 1; x";
+    var index = 0;
+    while (index < 100) { source = source + "+x"; index = index + 1; }
+    let value = model(source + ";");
+    assert(length(value["references"]) == 101);
+    assert(length(value["findings"]) == 0);
+    assert(reference(value, "x", 100)["status"] == "resolved");
+    print("Semantic iterative traversal tests passed.");
+}

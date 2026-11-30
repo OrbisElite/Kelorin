@@ -1,0 +1,454 @@
+//! ==========================================================================
+//! KELORIN / Program
+//!
+//! File     : compiler/rust/program.rs
+//! Purpose  : Preserve format 4 while checking every serialized reference.
+//! Scope    : Independent, general-purpose Kelorin development.
+//!
+//! © Orbis Elite, Inc.
+//! ==========================================================================
+
+use std::{
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::Path,
+};
+pub const TEXT_LIMIT: usize = 65536;
+pub const SOURCE_LIMIT: usize = 4 * 1024 * 1024;
+pub const COLLECTION_LIMIT: usize = 65536;
+pub const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
+pub type Outcome<T> = Result<T, Diagnostic>;
+#[derive(Debug, Clone)]
+pub struct Diagnostic {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub message: String,
+}
+impl Diagnostic {
+    pub fn new(path: &str, line: u32, column: u32, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            line,
+            column,
+            message: message.into(),
+        }
+    }
+}
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}:{}:{}: error: {}",
+            self.path, self.line, self.column, self.message
+        )
+    }
+}
+pub struct Budget {
+    used: usize,
+    limit: usize,
+}
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            used: 0,
+            limit: MEMORY_LIMIT,
+        }
+    }
+}
+impl Budget {
+    pub(crate) fn compiler() -> Self {
+        Self {
+            used: 0,
+            limit: 512 * 1024 * 1024,
+        }
+    }
+
+    // Release only charges owned by storage that has actually been dropped.
+    pub(crate) fn release(&mut self, bytes: usize) {
+        self.used = self
+            .used
+            .checked_sub(bytes)
+            .expect("balanced memory charges");
+    }
+
+    pub fn charge(&mut self, bytes: usize, at: &Diagnostic) -> Outcome<()> {
+        self.used = self
+            .used
+            .checked_add(bytes)
+            .filter(|n| *n <= self.limit)
+            .ok_or_else(|| {
+                Diagnostic::new(
+                    &at.path,
+                    at.line,
+                    at.column,
+                    "bootstrap memory limit exceeded",
+                )
+            })?;
+        Ok(())
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Op {
+    Int,
+    Text,
+    True,
+    False,
+    Unit,
+    Load,
+    Let,
+    Var,
+    Set,
+    Pop,
+    Enter,
+    Leave,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Neg,
+    Not,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Boolean,
+    Jump,
+    JumpFalse,
+    And,
+    Or,
+    Function,
+    Call,
+    Return,
+    Halt,
+    Import,
+    Member,
+    Export,
+    List,
+    Index,
+}
+impl Op {
+    fn from(n: u32) -> Option<Self> {
+        const OPS: [Op; 39] = [
+            Op::Int,
+            Op::Text,
+            Op::True,
+            Op::False,
+            Op::Unit,
+            Op::Load,
+            Op::Let,
+            Op::Var,
+            Op::Set,
+            Op::Pop,
+            Op::Enter,
+            Op::Leave,
+            Op::Add,
+            Op::Sub,
+            Op::Mul,
+            Op::Div,
+            Op::Mod,
+            Op::Neg,
+            Op::Not,
+            Op::Eq,
+            Op::Ne,
+            Op::Lt,
+            Op::Le,
+            Op::Gt,
+            Op::Ge,
+            Op::Boolean,
+            Op::Jump,
+            Op::JumpFalse,
+            Op::And,
+            Op::Or,
+            Op::Function,
+            Op::Call,
+            Op::Return,
+            Op::Halt,
+            Op::Import,
+            Op::Member,
+            Op::Export,
+            Op::List,
+            Op::Index,
+        ];
+        OPS.get(n as usize).copied()
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Instruction {
+    pub op: Op,
+    pub operand: usize,
+    pub line: u32,
+    pub column: u32,
+    pub module: usize,
+}
+#[derive(Default, Debug)]
+pub struct Function {
+    pub name: usize,
+    pub parameters: Vec<usize>,
+    pub entry: usize,
+}
+#[derive(Default, Debug)]
+pub struct Module {
+    pub path: usize,
+    pub entry: usize,
+}
+#[derive(Default, Debug)]
+pub struct Program {
+    pub constants: Vec<String>,
+    pub modules: Vec<Module>,
+    pub functions: Vec<Function>,
+    pub code: Vec<Instruction>,
+}
+pub fn valid_text(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
+}
+/// Open without blocking on raced FIFO paths on explicitly supported Unix hosts.
+pub fn open_read_nonblocking(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0x800);
+    }
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0x4);
+    }
+    options.open(path)
+}
+
+pub fn open_input(path: &Path, kind: &str) -> Outcome<File> {
+    let name = path.to_string_lossy();
+    let error = |message| Diagnostic::new(&name, 1, 1, message);
+    let before = fs::metadata(path).map_err(|e| error(format!("cannot open {kind}: {e}")))?;
+    if !before.is_file() {
+        return Err(error(format!("{kind} must be a regular file")));
+    }
+    let file =
+        open_read_nonblocking(path).map_err(|e| error(format!("cannot open {kind}: {e}")))?;
+    if !file
+        .metadata()
+        .map_err(|e| error(format!("cannot inspect {kind}: {e}")))?
+        .is_file()
+    {
+        return Err(error(format!("{kind} must be a regular file")));
+    }
+    Ok(file)
+}
+
+pub fn read_source(path: &Path) -> Outcome<String> {
+    let name = path.to_string_lossy();
+    let error = |m: String| Diagnostic::new(&name, 1, 1, m);
+    let mut f = open_input(path, "source")?;
+    let meta = f
+        .metadata()
+        .map_err(|_| error("source must be a seekable file".into()))?;
+    if !meta.is_file() || meta.len() > SOURCE_LIMIT as u64 {
+        return Err(error("source unreadable or larger than 4 MiB".into()));
+    }
+    let mut data = Vec::with_capacity(meta.len() as usize + 1);
+    (&mut f)
+        .take(meta.len() + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| error("source changed or could not be read completely".into()))?;
+    if data.len() as u64 != meta.len() {
+        return Err(error(
+            "source changed or could not be read completely".into(),
+        ));
+    }
+    if !valid_text(&data) {
+        return Err(error("source must be UTF-8 without NUL bytes".into()));
+    }
+    String::from_utf8(data).map_err(|_| error("source must be UTF-8 without NUL bytes".into()))
+}
+impl Program {
+    pub fn save(&self, w: &mut impl Write) -> std::io::Result<()> {
+        fn n(w: &mut impl Write, v: usize) -> std::io::Result<()> {
+            w.write_all(&(v as u32).to_le_bytes())
+        }
+        w.write_all(b"KELBC004")?;
+        n(w, self.constants.len())?;
+        for text in &self.constants {
+            n(w, text.len())?;
+            w.write_all(text.as_bytes())?;
+        }
+        n(w, self.modules.len())?;
+        for m in &self.modules {
+            n(w, m.path)?;
+            n(w, m.entry)?;
+        }
+        n(w, self.functions.len())?;
+        for f in &self.functions {
+            n(w, f.name)?;
+            n(w, f.parameters.len())?;
+            n(w, f.entry)?;
+            for p in &f.parameters {
+                n(w, *p)?;
+            }
+        }
+        n(w, self.code.len())?;
+        for i in &self.code {
+            n(w, i.op as usize)?;
+            n(w, i.operand)?;
+            n(w, i.line as usize)?;
+            n(w, i.column as usize)?;
+            n(w, i.module)?;
+        }
+        w.flush()
+    }
+    pub fn load(r: &mut impl Read, path: &str) -> Outcome<Self> {
+        let error = |m: &str| Diagnostic::new(path, 1, 1, m);
+        fn n(r: &mut impl Read, path: &str) -> Outcome<usize> {
+            let mut b = [0; 4];
+            r.read_exact(&mut b)
+                .map_err(|_| Diagnostic::new(path, 1, 1, "truncated bytecode"))?;
+            Ok(u32::from_le_bytes(b) as usize)
+        }
+        let mut magic = [0; 8];
+        if r.read_exact(&mut magic).is_err() || &magic != b"KELBC004" {
+            return Err(error("unsupported bytecode; compile source again"));
+        }
+        let mut p = Self::default();
+        let mut budget = Budget::default();
+        let count = n(r, path)?;
+        if count > 16384 {
+            return Err(error("invalid constant count"));
+        }
+        for _ in 0..count {
+            let len = n(r, path)?;
+            if len > TEXT_LIMIT {
+                return Err(error("bytecode text limit exceeded"));
+            }
+            budget.charge(len + 32, &error(""))?;
+            let mut b = vec![0; len];
+            r.read_exact(&mut b).map_err(|_| error("truncated text"))?;
+            if !valid_text(&b) {
+                return Err(error("invalid bytecode text"));
+            }
+            p.constants
+                .push(String::from_utf8(b).map_err(|_| error("invalid bytecode text"))?);
+        }
+        let count = n(r, path)?;
+        if count == 0 || count > 64 {
+            return Err(error("invalid module count"));
+        }
+        for _ in 0..count {
+            let m = Module {
+                path: n(r, path)?,
+                entry: n(r, path)?,
+            };
+            if m.path >= p.constants.len() {
+                return Err(error("invalid module path"));
+            }
+            p.modules.push(m);
+        }
+        let count = n(r, path)?;
+        if count > 1024 {
+            return Err(error("invalid function count"));
+        }
+        for _ in 0..count {
+            let name = n(r, path)?;
+            let arity = n(r, path)?;
+            let entry = n(r, path)?;
+            if name >= p.constants.len() || arity > 64 {
+                return Err(error("invalid function record"));
+            }
+            let mut parameters = Vec::new();
+            for _ in 0..arity {
+                let x = n(r, path)?;
+                if x >= p.constants.len() {
+                    return Err(error("invalid parameter name"));
+                }
+                parameters.push(x);
+            }
+            p.functions.push(Function {
+                name,
+                parameters,
+                entry,
+            });
+        }
+        let count = n(r, path)?;
+        if count == 0 || count > 65536 {
+            return Err(error("invalid instruction count"));
+        }
+        for _ in 0..count {
+            let raw = n(r, path)?;
+            let operand = n(r, path)?;
+            let line = n(r, path)? as u32;
+            let column = n(r, path)? as u32;
+            let module = n(r, path)?;
+            if module >= p.modules.len() {
+                return Err(error("invalid instruction module"));
+            }
+            let op = Op::from(raw as u32).ok_or_else(|| error("invalid instruction"))?;
+            if line == 0 || column == 0 {
+                return Err(error("invalid instruction"));
+            }
+            if matches!(
+                op,
+                Op::Int
+                    | Op::Text
+                    | Op::Load
+                    | Op::Let
+                    | Op::Var
+                    | Op::Set
+                    | Op::Member
+                    | Op::Export
+            ) && operand >= p.constants.len()
+            {
+                return Err(error("invalid constant reference"));
+            }
+            if matches!(op, Op::Jump | Op::JumpFalse | Op::And | Op::Or) && operand >= count {
+                return Err(error("invalid branch target"));
+            }
+            if op == Op::Function && operand >= p.functions.len() {
+                return Err(error("invalid function reference"));
+            }
+            if op == Op::Import && operand >= p.modules.len() {
+                return Err(error("invalid module reference"));
+            }
+            if op == Op::List && operand > 256 {
+                return Err(error("invalid list literal size"));
+            }
+            if op == Op::Call && operand > 64 {
+                return Err(error("invalid argument count"));
+            }
+            p.code.push(Instruction {
+                op,
+                operand,
+                line,
+                column,
+                module,
+            });
+        }
+        if p.modules.iter().any(|m| m.entry >= count) {
+            return Err(error("invalid module entry"));
+        }
+        if p.functions.iter().any(|f| f.entry >= count) {
+            return Err(error("invalid function entry"));
+        }
+        let mut tail = [0];
+        if p.code.last().map(|i| i.op) != Some(Op::Halt)
+            || r.read(&mut tail)
+                .map_err(|_| error("invalid bytecode boundary"))?
+                != 0
+        {
+            return Err(error("invalid bytecode boundary"));
+        }
+        Ok(p)
+    }
+}

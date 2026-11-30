@@ -1,0 +1,149 @@
+// ==========================================================================
+// KELORIN / IR graph verifier
+//
+// File     : compiler/selfhost/ir_verify.kn
+// Purpose  : Check stack and scope identity at every reachable control-flow join.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "ir_schema.kn" as shape;
+
+fn failure(report, code, body, instruction) {
+    if (report["ok"]) {
+        let item = map();
+        map_set(item, "code", code);
+        map_set(item, "message", "Intermediate representation violates the documented verification contract.");
+        map_set(item, "body", body);
+        map_set(item, "instruction", instruction);
+        list_append(report["diagnostics"], item);
+    }
+    map_set(report, "ok", false);
+}
+
+fn copy(values) {
+    let result = [];
+    var index = 0;
+    while (index < length(values)) { list_append(result, values[index]); index = index + 1; }
+    return result;
+}
+
+// Stored incoming states are immutable. Enter-site identities distinguish equally
+// deep sibling scopes; height alone cannot establish a valid environment join.
+
+fn edge(report, states, queue, body, from, target, height, frames) {
+    if (!report["ok"]) { return; }
+    if (target < 0 || target >= length(states)) { failure(report, "ir_fallthrough", body, from); return; }
+    let old = states[target];
+    if (type_of(old) == "integer") {
+        let state = map();
+        map_set(state, "height", height);
+        map_set(state, "frames", frames);
+        list_set(states, target, state);
+        list_append(queue, target);
+    } else {
+        if (old["height"] != height || length(old["frames"]) != length(frames)) { failure(report, "ir_join", body, target); return; }
+        var index = 0;
+        while (index < length(frames)) {
+            if (old["frames"][index] != frames[index]) { failure(report, "ir_join", body, target); }
+            index = index + 1;
+        }
+    }
+}
+
+fn flow(report, module, body, rules) {
+    let code = module["bodies"][body]["code"];
+    let states = [];
+    var index = 0;
+    while (index < length(code)) { list_append(states, -1); index = index + 1; }
+    let queue = [];
+    edge(report, states, queue, body, 0, 0, 0, []);
+    var cursor = 0;
+    var maximum = 0;
+    while (cursor < length(queue) && report["ok"]) {
+        let pc = queue[cursor];
+        let instruction = code[pc];
+        let op = instruction["op"];
+        let arg = instruction["arg"];
+        var height = states[pc]["height"];
+        var frames = states[pc]["frames"];
+        var need = rules[op][2];
+        var change = rules[op][3];
+        if (op == "call") { need = arg + 1; change = 0 - arg; }
+        if (op == "list") { need = arg; change = 1 - arg; }
+        if (height < need) { failure(report, "ir_stack", body, pc); return; }
+        height = height + change;
+        if (height > 256) { failure(report, "ir_stack_limit", body, pc); return; }
+        if (height > maximum) { maximum = height; }
+        if (op == "enter") {
+            frames = copy(frames);
+            list_append(frames, pc);
+            if (length(frames) > 32) { failure(report, "ir_scope_limit", body, pc); return; }
+        } else if (op == "leave") {
+            if (length(frames) == 0) { failure(report, "ir_scope", body, pc); return; }
+            frames = copy(frames);
+            list_pop(frames);
+        }
+        if ((op == "import" || op == "export") && length(frames) != 0) { failure(report, "ir_scope", body, pc); return; }
+        if (op == "halt") {
+            if (height != 0 || length(frames) != 0) { failure(report, "ir_termination", body, pc); }
+        } else if (op == "return") {
+            if (height != 1) { failure(report, "ir_termination", body, pc); }
+        } else if (op == "jump") { edge(report, states, queue, body, pc, arg, height, frames); }
+        else if (op == "jump_false") {
+            edge(report, states, queue, body, pc, arg, height, frames);
+            edge(report, states, queue, body, pc, pc + 1, height, frames);
+        } else if (op == "and" || op == "or") {
+            edge(report, states, queue, body, pc, arg, height, frames);
+            edge(report, states, queue, body, pc, pc + 1, height - 1, frames);
+        } else { edge(report, states, queue, body, pc, pc + 1, height, frames); }
+        cursor = cursor + 1;
+    }
+    let summary = map();
+    map_set(summary, "reachable", length(queue));
+    map_set(summary, "maximum_stack", maximum);
+    list_append(report["bodies"], summary);
+}
+
+// Caller-built maps are checked defensively before graph traversal. Verification
+// describes this snapshot only; mutation requires a fresh verification pass.
+
+export fn verify(module) {
+    let report = map();
+    map_set(report, "ok", true);
+    map_set(report, "diagnostics", []);
+    map_set(report, "bodies", []);
+    let problem = shape.module(module);
+    if (problem != "") { failure(report, problem, -1, -1); return report; }
+    let rules = shape.rules();
+    let definitions = [];
+    var body = 0;
+    while (body < length(module["bodies"])) { list_append(definitions, 0); body = body + 1; }
+    body = 0;
+    var text_bytes = 0;
+    while (body < length(module["bodies"])) {
+        let code = module["bodies"][body]["code"];
+        var index = 0;
+        while (index < length(code)) {
+            let item = code[index];
+            let problem = shape.instruction(module, body, item, rules);
+            if (problem != "") { failure(report, problem, body, index); return report; }
+            if (type_of(item["arg"]) == "text") {
+                text_bytes = text_bytes + length(bytes_from_text(item["arg"]));
+                if (text_bytes > 65536) { failure(report, "ir_text_limit", body, index); return report; }
+            }
+            if (item["op"] == "function") { list_set(definitions, item["arg"], definitions[item["arg"]] + 1); }
+            index = index + 1;
+        }
+        body = body + 1;
+    }
+    body = 1;
+    while (body < length(definitions)) {
+        if (definitions[body] != 1) { failure(report, "ir_function", body, -1); return report; }
+        body = body + 1;
+    }
+    body = 0;
+    while (body < length(module["bodies"]) && report["ok"]) { flow(report, module, body, rules); body = body + 1; }
+    return report;
+}

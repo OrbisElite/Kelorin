@@ -1,0 +1,17 @@
+#!/bin/sh
+# ==========================================================================
+# KELORIN / Commit identity reminder
+#
+# Purpose  : Keep commit authorship as Yudhi Isman and Orbis Elite.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+# This hook does not rewrite authorship. Create commits with:
+#   git -c user.name="Yudhi Isman and Orbis Elite" \
+#       -c user.email="orbiselite@gmail.com" commit ...
+#
+# Never use another product or company name as author or committer.
+
+exit 0

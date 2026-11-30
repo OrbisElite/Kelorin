@@ -1,0 +1,50 @@
+// ==========================================================================
+// KELORIN / Semantic analysis boundary
+//
+// File     : compiler/selfhost/semantics.kn
+// Purpose  : Inspect names and module interfaces without running source.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "parser.kn" as parser;
+import "symbols.kn" as symbols;
+import "bindings.kn" as bindings;
+import "resolution.kn" as resolution;
+
+// Only source text is accepted here. Retained syntax is produced by the parser,
+// never trusted from caller-assembled node maps. Findings are advisory, while
+// diagnostics and ok describe whether analysis itself completed successfully.
+
+export fn analyze(source, path) {
+    let syntax = parser.parse(source, path);
+    let model = map();
+    map_set(model, "schema", 1);
+    map_set(model, "path", path);
+    map_set(model, "syntax", syntax);
+    map_set(model, "ok", false);
+    map_set(model, "complete", false);
+    map_set(model, "diagnostics", []);
+    map_set(model, "findings", []);
+    map_set(model, "findings_truncated", false);
+    map_set(model, "scopes", []);
+    map_set(model, "symbols", []);
+    map_set(model, "references", []);
+    map_set(model, "captures", []);
+    map_set(model, "imports", []);
+    map_set(model, "exports", []);
+    map_set(model, "members", []);
+    map_set(model, "order", 0);
+    if (!syntax["ok"]) {
+        map_set(model, "diagnostics", syntax["diagnostics"]);
+        return model;
+    }
+    symbols.scope(model, -1, -1, syntax["root"], "module");
+    symbols.builtins(model);
+    bindings.collect(model);
+    if (!resolution.resolve(model)) { return model; }
+    map_set(model, "ok", true);
+    map_set(model, "complete", true);
+    return model;
+}

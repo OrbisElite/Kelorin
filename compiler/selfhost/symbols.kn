@@ -1,0 +1,101 @@
+// ==========================================================================
+// KELORIN / Semantic storage
+//
+// File     : compiler/selfhost/symbols.kn
+// Purpose  : Retain deterministic scope, declaration, and reference identities.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "diagnostics.kn" as diagnostics;
+
+export fn scope(model, parent, owner, node, kind) {
+    let value = map();
+    map_set(value, "parent", parent);
+    map_set(value, "owner", owner);
+    map_set(value, "node", node);
+    map_set(value, "kind", kind);
+    map_set(value, "names", map());
+    let id = length(model["scopes"]);
+    list_append(model["scopes"], value);
+    return id;
+}
+
+// Findings describe operations if reached. They do not reject a program whose
+// execution may skip a branch, a function, or a failing statement.
+
+export fn finding(model, code, message, node, certainty) {
+    if (length(model["findings"]) >= 32) {
+        map_set(model, "findings_truncated", true);
+        return;
+    }
+    let location = model["syntax"]["nodes"][node];
+    let value = diagnostics.create(code, message, model["path"], location, location);
+    map_set(value, "severity", "warning");
+    map_set(value, "certainty", certainty);
+    map_set(value, "node", node);
+    list_append(model["findings"], value);
+}
+
+export fn declare(model, scope, node, name, kind, mutable, conditional, repeated) {
+    let symbols = model["symbols"];
+    let names = model["scopes"][scope]["names"];
+    let value = map();
+    let id = length(symbols);
+    map_set(value, "name", name);
+    map_set(value, "kind", kind);
+    map_set(value, "scope", scope);
+    map_set(value, "owner", model["scopes"][scope]["owner"]);
+    map_set(value, "node", node);
+    map_set(value, "mutable", mutable);
+    map_set(value, "conditional", conditional);
+    map_set(value, "repeated", repeated);
+    map_set(value, "order", model["order"]);
+    map_set(value, "exported", false);
+    map_set(value, "arity", -1);
+    if (!map_has(names, name)) { map_set(names, name, []); }
+    if (length(names[name]) > 0 && node >= 0) {
+        finding(model, "duplicate_binding", "Declarations share an environment; reaching both fails.", node, "possible");
+    }
+    list_append(names[name], id);
+    list_append(symbols, value);
+    return id;
+}
+
+export fn reference(model, scope, node, name, access, conditional, repeated) {
+    let value = map();
+    map_set(value, "scope", scope);
+    map_set(value, "owner", model["scopes"][scope]["owner"]);
+    map_set(value, "node", node);
+    map_set(value, "name", name);
+    map_set(value, "access", access);
+    map_set(value, "conditional", conditional);
+    map_set(value, "repeated", repeated);
+    map_set(value, "order", model["order"]);
+    map_set(value, "status", "unresolved");
+    map_set(value, "symbol", -1);
+    map_set(value, "candidates", []);
+    list_append(model["references"], value);
+}
+
+// Builtins inhabit each module's own environment, not an extra parent scope.
+// Arity and order are checked against the execution engine in acceptance tests.
+
+export fn builtins(model) {
+    let names = ["print", "length", "type_of", "assert", "list_append",
+        "list_pop", "list_set", "map", "map_set", "map_get", "map_has",
+        "map_remove", "map_keys", "text_slice", "text_contains", "text_split",
+        "text_join", "result_ok", "result_error", "result_is_ok", "result_value",
+        "result_code", "result_message", "bytes", "bytes_from_text", "bytes_to_text",
+        "bytes_to_list", "bytes_slice", "file_read_bytes", "file_read_text",
+        "file_write_bytes", "file_write_text", "process_arguments", "file_write_parts", "path_canonical"];
+    let arities = [1, 1, 1, 1, 2, 1, 3, 0, 3, 2, 2, 2, 1, 3, 2, 2,
+        2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 2, 2, 0, 2, 1];
+    var index = 0;
+    while (index < length(names)) {
+        let id = declare(model, 0, -1, names[index], "builtin", false, false, false);
+        map_set(model["symbols"][id], "arity", arities[index]);
+        index = index + 1;
+    }
+}

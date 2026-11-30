@@ -1,0 +1,60 @@
+// ==========================================================================
+// KELORIN / Collections
+//
+// File     : library/collections.kn
+// Purpose  : Provide reusable transformations implemented in Kelorin source.
+// Scope    : Independent, general-purpose Kelorin development.
+// Maintain : snapshot the outer list before callbacks; nested values
+//            remain shared.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export fn copy_values(values) {
+    assert(type_of(values) == "list");
+    let result = [];
+    var index = 0;
+    while (index < length(values)) {
+        list_append(result, values[index]);
+        index = index + 1;
+    }
+    return result;
+}
+
+export fn map_values(values, transform) {
+    let snapshot = copy_values(values);
+    assert(type_of(transform) == "function");
+    let result = [];
+    var index = 0;
+    while (index < length(snapshot)) {
+        list_append(result, transform(snapshot[index]));
+        index = index + 1;
+    }
+    return result;
+}
+
+export fn filter_values(values, predicate) {
+    let snapshot = copy_values(values);
+    assert(type_of(predicate) == "function");
+    let result = [];
+    var index = 0;
+    while (index < length(snapshot)) {
+        if (predicate(snapshot[index])) {
+            list_append(result, snapshot[index]);
+        }
+        index = index + 1;
+    }
+    return result;
+}
+
+export fn fold_values(values, initial, combine) {
+    let snapshot = copy_values(values);
+    assert(type_of(combine) == "function");
+    var result = initial;
+    var index = 0;
+    while (index < length(snapshot)) {
+        result = combine(result, snapshot[index]);
+        index = index + 1;
+    }
+    return result;
+}

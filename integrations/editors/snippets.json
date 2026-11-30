@@ -1,0 +1,48 @@
+{
+  "Main function": {
+    "prefix": "main",
+    "body": [
+      "fn main() {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Program entry point"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Named function"
+  },
+  "Print": {
+    "prefix": "print",
+    "body": [
+      "print(${1:value});"
+    ],
+    "description": "Print a value"
+  },
+  "List": {
+    "prefix": "list",
+    "body": [
+      "let ${1:values} = [${0}];"
+    ],
+    "description": "Create a list"
+  },
+  "Map": {
+    "prefix": "map",
+    "body": [
+      "let ${1:entries} = map();"
+    ],
+    "description": "Create a text-key map"
+  },
+  "Import": {
+    "prefix": "import",
+    "body": [
+      "import \"${1:module.kn}\" as ${2:module};"
+    ],
+    "description": "Import a relative Kelorin module"
+  }
+}

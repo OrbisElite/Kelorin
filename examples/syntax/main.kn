@@ -1,0 +1,21 @@
+// ==========================================================================
+// KELORIN / Syntax inspection example
+// File     : examples/syntax/main.kn
+// Purpose  : Inspect Kelorin source through the Kelorin-authored parser API.
+// Contract : Parsing creates data only; the supplied program is never executed.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../compiler/selfhost/parser.kn" as parser;
+fn main() {
+    let source = "export fn answer() { return 40 + 2; }";
+    let report = parser.parse(source, "answer.kn");
+    assert(report["ok"]);
+    let module = report["nodes"][report["root"]];
+    let function = report["nodes"][module["items"][0]];
+    print("Kelorin-authored syntax parser");
+    print(function["kind"]);
+    print(function["name"]);
+    print(length(report["nodes"]));
+}

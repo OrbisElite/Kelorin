@@ -1,0 +1,20 @@
+// ==========================================================================
+// KELORIN / Verified lowering example
+//
+// File     : examples/ir/main.kn
+// Purpose  : Inspect independent function bodies produced by Kelorin lowering.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../compiler/selfhost/lowering.kn" as lowering;
+
+fn main() {
+    let report = lowering.build("export fn answer() { return value; } let value = 42;", "example.kn");
+    assert(report["ok"]);
+    print("Kelorin-authored verified IR");
+    print(length(report["module"]["bodies"]));
+    print(report["module"]["bodies"][1]["name"]);
+    print(report["module"]["bodies"][1]["code"][0]["op"]);
+}

@@ -1,0 +1,29 @@
+// ==========================================================================
+// KELORIN / Native computation example
+//
+// File     : examples/native/main.kn
+// Purpose  : Exercise recursive functions, loops, Unicode, and checked scalars.
+// Contract : Compatible with native scalar profile 1 and bytecode execution.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn factorial(value) {
+    if (value <= 1) { return 1; }
+    return value * factorial(value - 1);
+}
+
+fn main() {
+    print("Kelorin — native execution");
+    print("Hello, 世界");
+    var total = 0;
+    var index = 1;
+    while (index <= 10) {
+        total = total + index;
+        index = index + 1;
+    }
+    assert(total == 55);
+    print(total);
+    print(factorial(10));
+    print(true && !(total < 0));
+}

@@ -1,0 +1,27 @@
+# ==========================================================================
+# KELORIN / Bootstrap package
+#
+# File     : Cargo.toml
+# Purpose  : Build the independently implemented language engine.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+[package]
+name = "kelorin"
+version = "0.13.0"
+edition = "2021"
+rust-version = "1.75"
+publish = false
+license-file = "LICENSE"
+description = "The Kelorin compiler and bytecode runtime"
+
+[[bin]]
+name = "kelorin"
+path = "compiler/rust/main.rs"
+
+[profile.release]
+overflow-checks = true
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,12 @@
+#!/bin/sh
+# © Orbis Elite, Inc.
+# Licensed under the Kelorin Proprietary Software License, version 1.0.
+
+set -eu
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PROJECT_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+if [ ! -x "$PROJECT_ROOT/build/kelorin" ]; then
+    printf '%s\n' 'Build Kelorin first with: make' >&2
+    exit 1
+fi
+exec "$PROJECT_ROOT/build/kelorin" "$@"

@@ -1,0 +1,67 @@
+// ==========================================================================
+// KELORIN / Lexer Tests
+//
+// File     : compiler/selfhost/lexer_tests.kn
+// Purpose  : Verify the Kelorin-authored scanner before later compiler
+//            stages.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "lexer.kn" as lexer;
+
+fn tokens(source) { return result_value(lexer.tokenize(source)); }
+fn rejects(source, code) {
+    let value = lexer.tokenize(source);
+    assert(!result_is_ok(value));
+    assert(result_code(value) == code);
+}
+
+fn main() {
+    let empty = tokens("");
+    assert(length(empty) == 1);
+    assert(empty[0]["kind"] == "end");
+    let source = tokens("let answer = 42;\nprint(answer);");
+    assert(length(source) == 11);
+    assert(source[0]["kind"] == "let");
+    assert(source[1]["kind"] == "name");
+    assert(source[1]["text"] == "answer");
+    assert(source[3]["text"] == "42");
+    assert(source[5]["line"] == 2);
+    assert(source[5]["column"] == 1);
+    let text = tokens("\"世界😀\\n\\t\\r\\\\\\\"\"");
+    assert(text[0]["kind"] == "text");
+    assert(text[0]["text"] == "世界😀\n\t\r\\\"");
+    assert(text[1]["column"] == 23);
+    let comments = tokens("// ignored\r\n  _a12 // tail");
+    assert(comments[0]["text"] == "_a12");
+    assert(comments[0]["line"] == 2);
+    assert(comments[0]["column"] == 3);
+    let operators = tokens("== != <= >= && || + - * / % ! < > =");
+    assert(length(operators) == 16);
+    assert(operators[0]["kind"] == "==");
+    assert(operators[5]["kind"] == "||");
+    let words = tokens("fn let var if else while return true false import as export");
+    assert(length(words) == 13);
+    assert(words[11]["kind"] == "export");
+    let punctuation = tokens("(){}[];,.");
+    assert(length(punctuation) == 10);
+    assert(tokens("ifx")[0]["kind"] == "name");
+    rejects("@", "character");
+    rejects("é", "character");
+    rejects("&", "character");
+    rejects("\"bad\\q\"", "escape");
+    rejects("\"bad\\", "escape");
+    rejects("\"unfinished", "string");
+    rejects("\"line\nbreak\"", "line_break");
+    var large = "x";
+    var size = 0;
+    while (size < 15) { large = large + large; size = size + 1; }
+    rejects(large, "source_limit");
+    var many = "+";
+    var count = 0;
+    while (count < 11) { many = many + many; count = count + 1; }
+    rejects(many, "token_limit");
+    print("Self-hosting lexer tests passed.");
+}

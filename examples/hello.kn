@@ -1,0 +1,14 @@
+// ==========================================================================
+// KELORIN / Hello
+//
+// File     : examples/hello.kn
+// Purpose  : Demonstrate hello behavior with executable Kelorin source.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn main() {
+    let greeting = "Hello, Kelorin!";
+    print(greeting);
+}

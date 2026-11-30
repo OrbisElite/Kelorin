@@ -1,0 +1,156 @@
+// ==========================================================================
+// KELORIN / Syntax storage
+// File     : compiler/selfhost/syntax.kn
+// Purpose  : Manage parser state, retained nodes, and source diagnostics.
+// Contract : Child references are node indices; missing children use -1.
+// Limits   : 512 nodes, 32 recursive grammar entries, 8 diagnostics.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+
+import "diagnostics.kn" as diagnostics;
+
+export fn state(tokens, path) {
+    let value = map();
+    map_set(value, "tokens", tokens);
+    map_set(value, "path", path);
+    map_set(value, "position", 0);
+    map_set(value, "nodes", []);
+    map_set(value, "diagnostics", []);
+    map_set(value, "failed", false);
+    map_set(value, "terminal", false);
+    map_set(value, "depth", 0);
+    map_set(value, "functions", 0);
+    return value;
+}
+
+export fn current(state) { return state["tokens"][state["position"]]; }
+export fn kind(state) { return current(state)["kind"]; }
+export fn at(state, kind) { return current(state)["kind"] == kind; }
+
+export fn advance(state) {
+    let value = current(state);
+    if (value["kind"] != "end" && !state["failed"]) {
+        map_set(state, "position", state["position"] + 1);
+    }
+    return value;
+}
+
+// A failing grammar entry emits one diagnostic; callers propagate -1.
+
+export fn fail(state, code, message, token) {
+    if (!state["failed"]) {
+        list_append(state["diagnostics"], diagnostics.create(code, message,
+            state["path"], token, token));
+    }
+    map_set(state, "failed", true);
+    return -1;
+}
+
+export fn expect(state, kind, message) {
+    let value = current(state);
+    if (value["kind"] != kind) {
+        fail(state, "expected_token", message, value);
+    } else { advance(state); }
+    return value;
+}
+
+export fn take(state, kind) {
+    if (!state["failed"] && at(state, kind)) { advance(state); return true; }
+    return false;
+}
+
+// Count grammar recursion before descending, independently of the VM call limit.
+
+export fn enter(state) {
+    if (state["failed"]) { return false; }
+    if (state["depth"] >= capacity.nesting()) {
+        map_set(state, "terminal", true);
+        fail(state, "nesting_limit", "Syntax exceeds the selected grammar depth.", current(state));
+        return false;
+    }
+    map_set(state, "depth", state["depth"] + 1);
+    return true;
+}
+
+export fn leave(state) { map_set(state, "depth", state["depth"] - 1); }
+
+// Append parents after children. Spans include punctuation but exclude trivia.
+
+export fn node(state, kind, first, fields) {
+    if (state["failed"]) { return -1; }
+    if (length(state["nodes"]) >= capacity.nodes()) {
+        map_set(state, "terminal", true);
+        return fail(state, "node_limit", "Syntax exceeds the selected node limit.", current(state));
+    }
+    let start = state["tokens"][first];
+    var last = state["position"] - 1;
+    if (last < first) { last = first; }
+    let end = state["tokens"][last];
+    map_set(fields, "kind", kind);
+    map_set(fields, "first_token", first);
+    map_set(fields, "last_token", last);
+    map_set(fields, "offset", start["offset"]);
+    map_set(fields, "end_offset", end["end_offset"]);
+    map_set(fields, "line", start["line"]);
+    map_set(fields, "column", start["column"]);
+    map_set(fields, "end_line", end["end_line"]);
+    map_set(fields, "end_column", end["end_column"]);
+    let index = length(state["nodes"]);
+    list_append(state["nodes"], fields);
+    return index;
+}
+
+export fn field(name, value) {
+    let fields = map();
+    map_set(fields, name, value);
+    return fields;
+}
+
+// Compare decimal text without integer conversion or overflow. Leading zeroes
+// remain legal; the unary minimum-integer exception is handled by expressions.
+
+export fn integer_valid(text) {
+    let data = bytes_from_text(text);
+    var start = 0;
+    while (start < length(data) - 1 && data[start] == 48) { start = start + 1; }
+    let count = length(data) - start;
+    if (count < 19) { return true; }
+    if (count > 19) { return false; }
+    let maximum = bytes_from_text("9223372036854775807");
+    var index = 0;
+    while (index < 19) {
+        if (data[start + index] < maximum[index]) { return true; }
+        if (data[start + index] > maximum[index]) { return false; }
+        index = index + 1;
+    }
+    return true;
+}
+
+// Recover only between module items. Balance braces from the failed item's
+// beginning; never expose a recovered/partial tree as a successful module.
+
+export fn synchronize(state, start) {
+    let tokens = state["tokens"];
+    var index = start;
+    var braces = 0;
+    var finished = false;
+    while (index < length(tokens) - 1 && !finished) {
+        let kind = tokens[index]["kind"];
+        if (kind == "{") { braces = braces + 1; }
+        if (kind == "}") {
+            if (braces > 0) { braces = braces - 1; }
+            if (braces == 0) { finished = true; }
+        }
+        if (kind == ";" && braces == 0) { finished = true; }
+        index = index + 1;
+    }
+    // The scan always consumes at least one non-end token, guaranteeing progress.
+
+    map_set(state, "position", index);
+    map_set(state, "failed", false);
+    map_set(state, "depth", 0);
+    map_set(state, "functions", 0);
+}

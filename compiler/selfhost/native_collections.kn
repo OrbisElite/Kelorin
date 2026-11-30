@@ -1,0 +1,113 @@
+// ==========================================================================
+// KELORIN / Native collection transformations
+//
+// File     : compiler/selfhost/native_collections.kn
+// Purpose  : Snapshot map keys and join text with bounded copying.
+// Contract : Preserve insertion order; measure output before allocation.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+// Checked runtime boundaries preserve payload ownership and observable identity.
+
+export fn emit(s) {
+    out.emit(s, text_join([
+        ".text",
+        "Lkn_map_keys:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $32, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    movq $0, -16(%rbp)",
+        "    call Lkn_list_new",
+        "    movq %rax, -24(%rbp)",
+        "Lkn_keys_loop:",
+        "    movq -8(%rbp), %rdx",
+        "    movq -16(%rbp), %rcx",
+        "    cmpq (%rdx), %rcx",
+        "    je Lkn_keys_done",
+        "    shlq $4, %rcx",
+        "    addq 16(%rdx), %rcx",
+        "    movq (%rcx), %rdi",
+        "    movq $3, %rsi",
+        "    call Lkn_box",
+        "    movq %rax, %rsi",
+        "    movq -24(%rbp), %rdi",
+        "    call Lkn_list_append",
+        "    incq -16(%rbp)",
+        "    jmp Lkn_keys_loop",
+        "Lkn_keys_done:",
+        "    movq -24(%rbp), %rax",
+        "    leave",
+        "    ret",
+        "Lkn_text_join:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $64, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    movq %rsi, -16(%rbp)",
+        "    xorq %r8, %r8",
+        "    xorq %r9, %r9",
+        "    xorq %r10, %r10",
+        "Lkn_join_measure:",
+        "    cmpq (%rdi), %r8",
+        "    je Lkn_join_allocate",
+        "    movq 16(%rdi), %rdx",
+        "    movq (%rdx,%r8,8), %rax",
+        "    cmpq $3, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    addq (%rax), %r9",
+        "    addq 8(%rax), %r10",
+        "    testq %r8, %r8",
+        "    jz Lkn_join_measure_next",
+        "    addq (%rsi), %r9",
+        "    addq 8(%rsi), %r10",
+        "Lkn_join_measure_next:",
+        "    cmpq $65536, %r9",
+        "    ja Lkn_text_limit",
+        "    incq %r8",
+        "    jmp Lkn_join_measure",
+        "Lkn_join_allocate:",
+        "    movq %r9, -24(%rbp)",
+        "    movq %r10, -32(%rbp)",
+        "    leaq 16(%r9), %rdi",
+        "    call Lkn_allocate",
+        "    movq %rax, -40(%rbp)",
+        "    movq -24(%rbp), %rcx",
+        "    movq %rcx, (%rax)",
+        "    movq -32(%rbp), %rcx",
+        "    movq %rcx, 8(%rax)",
+        "    leaq 16(%rax), %rdi",
+        "    movq -8(%rbp), %rdx",
+        "    xorq %r8, %r8",
+        "Lkn_join_copy:",
+        "    cmpq (%rdx), %r8",
+        "    je Lkn_join_done"
+    ], "\n"));
+
+    out.emit(s, text_join([
+        "    testq %r8, %r8",
+        "    jz Lkn_join_piece",
+        "    movq -16(%rbp), %rsi",
+        "    movq (%rsi), %rcx",
+        "    addq $16, %rsi",
+        "    rep movsb",
+        "Lkn_join_piece:",
+        "    movq 16(%rdx), %rsi",
+        "    movq (%rsi,%r8,8), %rsi",
+        "    movq 8(%rsi), %rsi",
+        "    movq (%rsi), %rcx",
+        "    addq $16, %rsi",
+        "    rep movsb",
+        "    incq %r8",
+        "    jmp Lkn_join_copy",
+        "Lkn_join_done:",
+        "    movq -40(%rbp), %rax",
+        "    leave",
+        "    ret"
+    ], "\n"));
+
+}

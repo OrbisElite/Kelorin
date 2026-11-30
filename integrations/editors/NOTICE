@@ -1,0 +1,28 @@
+KELORIN
+PROJECT NOTICES
+
+© Orbis Elite, Inc.
+
+The Kelorin materials in this distribution are governed by the extensionless
+LICENSE file, except for materials carrying separate terms. This notice identifies
+the project and its stewardship; it does not amend the license or create an
+additional grant. The project-specific license retains its legal-review status.
+
+The file-type descriptors, syntax grammar, language configuration, protocol
+documentation, source-file icons, and integration templates are Interoperability
+Materials. Section 6 of LICENSE sets out the applicable permissions and conditions
+for adding Kelorin support to developer tools and software distributions.
+
+Kelorin is an independent, general-purpose programming language for developers,
+organizations, and software projects worldwide. Orbis Elite, Inc. is its creator
+and steward. Use of the name to identify independently developed software does
+not imply project endorsement.
+
+The current visual identity is supplied in Assets. Its guide and usage reference
+describe the artwork, variants, spacing, and intended applications. Technical
+platform identifiers are retained where required for interoperable integrations.
+
+English is the reference language for project documentation and interfaces.
+Translations should identify their language and preserve a reference to the
+English edition. The implementation status and verified platform scope are
+recorded in DEVELOPMENT_STATUS.md and LANGUAGE_SUPPORT.md.

@@ -1,0 +1,256 @@
+// ==========================================================================
+// KELORIN / Native tagged values
+//
+// File     : compiler/selfhost/native_values.kn
+// Purpose  : Represent heterogeneous values and checked dynamic operations.
+// Contract : Immutable tags; bounded allocation; no exposed raw addresses.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+// Checked runtime boundaries preserve payload ownership and observable identity.
+
+export fn emit(s) {
+    out.emit(s, text_join([
+        ".text",
+        "Lkn_box:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    movq %rsi, -16(%rbp)",
+        "    movq $16, %rdi",
+        "    call Lkn_allocate",
+        "    movq -16(%rbp), %rcx",
+        "    movq %rcx, (%rax)",
+        "    movq -8(%rbp), %rcx",
+        "    movq %rcx, 8(%rax)",
+        "    leave",
+        "    ret",
+        "Lkn_value_identity:",
+        "    movq %rdi, %rax",
+        "    ret",
+        "Lkn_value_assert:",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_assertion",
+        "    ret",
+        "Lkn_value_equal:",
+        "    movq (%rdi), %rax",
+        "    cmpq (%rsi), %rax",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rdi), %rdi",
+        "    movq 8(%rsi), %rsi",
+        "    cmpq $3, %rax",
+        "    je Lkn_data_equal",
+        "    cmpq $4, %rax",
+        "    je Lkn_data_equal",
+        "    cmpq %rdi, %rsi",
+        "    sete %al",
+        "    movzbq %al, %rax",
+        "    ret",
+        "Lkn_value_add:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    movq (%rdi), %rax",
+        "    cmpq (%rsi), %rax",
+        "    jne Lkn_value_type_error",
+        "    cmpq $1, %rax",
+        "    je Lkn_value_add_integer",
+        "    cmpq $3, %rax",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rdi), %rdi",
+        "    movq 8(%rsi), %rsi",
+        "    call Lkn_text_concat",
+        "    movq %rax, %rdi",
+        "    movq $3, %rsi",
+        "    call Lkn_box",
+        "    leave",
+        "    ret",
+        "Lkn_value_add_integer:",
+        "    movq 8(%rdi), %rdi",
+        "    addq 8(%rsi), %rdi",
+        "    jo Lkn_overflow",
+        "    movq $1, %rsi",
+        "    call Lkn_box",
+        "    leave",
+        "    ret",
+        "Lkn_value_length:",
+        "    movq (%rdi), %rax",
+        "    cmpq $3, %rax",
+        "    je Lkn_value_text_length",
+        "    cmpq $4, %rax",
+        "    jb Lkn_value_type_error",
+        "    cmpq $6, %rax",
+        "    ja Lkn_value_type_error",
+        "    movq 8(%rdi), %rax",
+        "    movq (%rax), %rax"
+    ], "\n"));
+
+    out.emit(s, text_join([
+        "    ret",
+        "Lkn_value_text_length:",
+        "    movq 8(%rdi), %rax",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_value_print:",
+        "    movq (%rdi), %rcx",
+        "    movq 8(%rdi), %rax",
+        "    cmpq $1, %rcx",
+        "    je Lkn_print_integer",
+        "    cmpq $2, %rcx",
+        "    je Lkn_print_boolean",
+        "    cmpq $3, %rcx",
+        "    je Lkn_print_text",
+        "    jmp Lkn_value_type_error",
+        "Lkn_value_get:",
+        "    movq (%rdi), %rcx",
+        "    cmpq $6, %rcx",
+        "    je Lkn_value_map_get",
+        "    cmpq $1, (%rsi)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rdi), %rdi",
+        "    movq 8(%rsi), %rsi",
+        "    cmpq $5, %rcx",
+        "    je Lkn_list_get",
+        "    cmpq $3, %rcx",
+        "    je Lkn_value_text_get",
+        "    cmpq $4, %rcx",
+        "    jne Lkn_value_type_error",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    call Lkn_bytes_get",
+        "    movq %rax, %rdi",
+        "    movq $1, %rsi",
+        "    call Lkn_box",
+        "    leave",
+        "    ret",
+        "Lkn_value_text_get:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    call Lkn_text_get",
+        "    movq %rax, %rdi",
+        "    movq $3, %rsi",
+        "    call Lkn_box",
+        "    leave",
+        "    ret",
+        "Lkn_value_map_get:",
+        "    cmpq $3, (%rsi)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rdi), %rdi",
+        "    movq 8(%rsi), %rsi",
+        "    jmp Lkn_map_get",
+        "Lkn_boxed_bytes_list:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $32, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    call Lkn_list_new",
+        "    movq %rax, -16(%rbp)",
+        "    movq $0, -24(%rbp)",
+        "Lkn_boxed_bytes_loop:",
+        "    movq -8(%rbp), %rsi",
+        "    movq -24(%rbp), %rcx",
+        "    cmpq (%rsi), %rcx",
+        "    je Lkn_boxed_bytes_done",
+        "    movzbq 16(%rsi,%rcx), %rdi",
+        "    movq $1, %rsi",
+        "    call Lkn_box",
+        "    movq %rax, %rsi",
+        "    movq -16(%rbp), %rdi",
+        "    call Lkn_list_append",
+        "    incq -24(%rbp)"
+    ], "\n"));
+
+    out.emit(s, text_join([
+        "    jmp Lkn_boxed_bytes_loop",
+        "Lkn_boxed_bytes_done:",
+        "    movq -16(%rbp), %rax",
+        "    leave",
+        "    ret",
+        "Lkn_unbox_unit:",
+        "    cmpq $0, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_integer:",
+        "    cmpq $1, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_boolean:",
+        "    cmpq $2, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_text:",
+        "    cmpq $3, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_bytes:",
+        "    cmpq $4, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_list:",
+        "    cmpq $5, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_map:",
+        "    cmpq $6, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_unbox_result:",
+        "    cmpq $7, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
+        "Lkn_value_type:",
+        "    movq (%rdi), %rcx",
+        "    cmpq $0, %rcx",
+        "    je Lkn_type_unit",
+        "    cmpq $1, %rcx",
+        "    je Lkn_type_integer",
+        "    cmpq $2, %rcx",
+        "    je Lkn_type_boolean",
+        "    cmpq $3, %rcx",
+        "    je Lkn_type_text",
+        "    cmpq $4, %rcx",
+        "    je Lkn_type_bytes",
+        "    cmpq $5, %rcx",
+        "    je Lkn_type_list",
+        "    cmpq $6, %rcx",
+        "    je Lkn_type_map",
+        "    cmpq $7, %rcx",
+        "    je Lkn_type_result",
+        "    jmp Lkn_value_type_error"
+    ], "\n"));
+
+    list_append(s["data"], "Lkn_unit_value: .quad 0, 0");
+    let unit_name = out.text_object(s, "unit");
+    out.emit(s, "Lkn_type_unit:\n    leaq " + unit_name + "(%rip), %rax\n    ret");
+    let integer_name = out.text_object(s, "integer");
+    out.emit(s, "Lkn_type_integer:\n    leaq " + integer_name + "(%rip), %rax\n    ret");
+    let boolean_name = out.text_object(s, "boolean");
+    out.emit(s, "Lkn_type_boolean:\n    leaq " + boolean_name + "(%rip), %rax\n    ret");
+    let text_name = out.text_object(s, "text");
+    out.emit(s, "Lkn_type_text:\n    leaq " + text_name + "(%rip), %rax\n    ret");
+    let bytes_name = out.text_object(s, "bytes");
+    out.emit(s, "Lkn_type_bytes:\n    leaq " + bytes_name + "(%rip), %rax\n    ret");
+    let list_name = out.text_object(s, "list");
+    out.emit(s, "Lkn_type_list:\n    leaq " + list_name + "(%rip), %rax\n    ret");
+    let map_name = out.text_object(s, "map");
+    out.emit(s, "Lkn_type_map:\n    leaq " + map_name + "(%rip), %rax\n    ret");
+    let result_name = out.text_object(s, "result");
+    out.emit(s, "Lkn_type_result:\n    leaq " + result_name + "(%rip), %rax\n    ret");
+    let value_type_error = out.literal(s, "Kelorin native: value has an incompatible type");
+    out.emit(s, "Lkn_value_type_error:\n    leaq " + value_type_error[0] + "(%rip), %rsi\n    movq $" + out.decimal(value_type_error[1]) + ", %rdx\n    jmp Lkn_failure");
+    let global_uninitialized = out.literal(s, "Kelorin native: global binding is not initialized");
+    out.emit(s, "Lkn_global_uninitialized:\n    leaq " + global_uninitialized[0] + "(%rip), %rsi\n    movq $" + out.decimal(global_uninitialized[1]) + ", %rdx\n    jmp Lkn_failure");
+    let result_access_error = out.literal(s, "Kelorin native: result accessor does not match its state");
+    out.emit(s, "Lkn_result_access_error:\n    leaq " + result_access_error[0] + "(%rip), %rsi\n    movq $" + out.decimal(result_access_error[1]) + ", %rdx\n    jmp Lkn_failure");
+}

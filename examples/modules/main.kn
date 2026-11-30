@@ -1,0 +1,18 @@
+// ==========================================================================
+// KELORIN / Main
+//
+// File     : examples/modules/main.kn
+// Purpose  : Import a local module and verify its public result.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "text.kn" as text;
+
+fn main() {
+    let message = text.greeting("世界");
+    assert(length(message) == 9);
+    print(message);
+    print(type_of(text));
+}

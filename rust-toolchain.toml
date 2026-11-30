@@ -1,0 +1,13 @@
+# ==========================================================================
+# KELORIN / Verified bootstrap toolchain
+#
+# Purpose  : Pin the release toolchain for reproducible developer setup.
+# Contract : Upgrade deliberately after the full acceptance suite passes.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt"]

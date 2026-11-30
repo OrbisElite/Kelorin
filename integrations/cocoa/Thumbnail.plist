@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- © Orbis Elite, Inc. -->
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>org.kelorin.viewer.thumbnail</string>
+  <key>CFBundleExecutable</key><string>KelorinThumbnail</string>
+  <key>CFBundlePackageType</key><string>XPC!</string>
+  <key>CFBundleVersion</key><string>6</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>10.15</string>
+  <key>NSExtension</key><dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.thumbnail</string>
+    <key>NSExtensionPrincipalClass</key><string>KNThumbnail</string>
+    <key>NSExtensionAttributes</key><dict>
+      <key>QLSupportedContentTypes</key><array><string>org.kelorin.source</string></array>
+      <key>QLThumbnailMinimumDimension</key><integer>16</integer>
+    </dict>
+  </dict>
+</dict></plist>

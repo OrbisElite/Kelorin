@@ -1,0 +1,36 @@
+{
+  "name": "Kelorin",
+  "short_name": "Kelorin",
+  "description": "Kelorin brand icon integration template. \u00a9 Orbis Elite, Inc.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#15171B",
+  "theme_color": "#FF4D00",
+  "icons": [
+    {
+      "src": "Png/favicon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "Png/favicon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "Maskable/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "Maskable/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

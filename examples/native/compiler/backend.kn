@@ -1,0 +1,21 @@
+// ==========================================================================
+// KELORIN / Native compiler acceptance
+//
+// File     : examples/native/compiler/backend.kn
+// Purpose  : Lower and encode source with the production bytecode compiler.
+// Contract : Inspect input as text without executing it.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../compiler/selfhost/lowering.kn" as lowering;
+import "../../../compiler/selfhost/bytecode.kn" as bytecode;
+
+fn main() {
+    let source = "fn main() { print(40 + 2); }";
+    let lowered = lowering.build(source, "sample.kn"); assert(lowered["ok"]);
+    let encoded = bytecode.encode([lowered["module"]], [[]]); assert(result_is_ok(encoded));
+    let output = result_value(encoded); print(length(output));
+    var index = 0;
+    while (index < length(output)) { print(output[index]); index = index + 1; }
+}

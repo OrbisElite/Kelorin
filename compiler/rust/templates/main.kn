@@ -1,0 +1,12 @@
+// ==========================================================================
+// KELORIN / Main
+//
+// File     : main.kn
+// Purpose  : Demonstrate an independently runnable project.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export fn greeting() { return "Hello, Kelorin!"; }
+fn main() { print(greeting()); }

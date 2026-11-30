@@ -1,0 +1,12 @@
+// ==========================================================================
+// KELORIN / Compiler
+//
+// File     : examples/compiler.kn
+// Purpose  : Demonstrate compiler behavior with executable Kelorin source.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+let greeting = "Hello, Kelorin!";
+print(greeting);

@@ -1,0 +1,26 @@
+{
+  "iconDefinitions": {
+    "kelorin": {
+      "iconPath": "./Icons/kelorin-document.svg"
+    },
+    "kelorinSymbol": {
+      "iconPath": "./Icons/kelorin.svg"
+    },
+    "file": {
+      "iconPath": "./Icons/file.svg"
+    },
+    "folder": {
+      "iconPath": "./Icons/folder.svg"
+    }
+  },
+  "file": "file",
+  "folder": "folder",
+  "folderExpanded": "folder",
+  "fileExtensions": {
+    "kn": "kelorin"
+  },
+  "languageIds": {
+    "kelorin": "kelorin"
+  },
+  "showLanguageModeIcons": true
+}

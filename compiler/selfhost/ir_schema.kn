@@ -1,0 +1,151 @@
+// ==========================================================================
+// KELORIN / Instruction schema
+//
+// File     : compiler/selfhost/ir_schema.kn
+// Purpose  : Define operand rules and stack effects for each IR operation.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+
+import "syntax.kn" as syntax;
+
+export fn has(value, key, kind) {
+    return type_of(value) == "map" && map_has(value, key) && type_of(value[key]) == kind;
+}
+
+// Each row records operation, operand category, required stack height, and change.
+// Calls and list construction compute their stack effects from the operand.
+
+export fn rules() {
+    let rows = [
+        ["int", "integer", 0, 1], ["text", "text", 0, 1],
+        ["true", "none", 0, 1], ["false", "none", 0, 1], ["unit", "none", 0, 1],
+        ["load", "name", 0, 1], ["let", "name", 1, -1], ["var", "name", 1, -1],
+        ["set", "name", 1, 0], ["pop", "none", 1, -1],
+        ["enter", "none", 0, 0], ["leave", "none", 0, 0],
+        ["add", "none", 2, -1], ["sub", "none", 2, -1], ["mul", "none", 2, -1],
+        ["div", "none", 2, -1], ["mod", "none", 2, -1],
+        ["neg", "none", 1, 0], ["not", "none", 1, 0],
+        ["eq", "none", 2, -1], ["ne", "none", 2, -1], ["lt", "none", 2, -1],
+        ["le", "none", 2, -1], ["gt", "none", 2, -1], ["ge", "none", 2, -1],
+        ["boolean", "none", 1, 0], ["jump", "target", 0, 0],
+        ["jump_false", "target", 1, -1], ["and", "target", 1, 0], ["or", "target", 1, 0],
+        ["function", "function", 0, 0], ["call", "arguments", 0, 0],
+        ["return", "none", 1, 0], ["halt", "none", 0, 0],
+        ["import", "import", 0, 1], ["member", "name", 1, 0],
+        ["export", "name", 0, 0], ["list", "elements", 0, 0], ["index", "none", 2, -1]
+    ];
+    let table = map();
+    var index = 0;
+    while (index < length(rows)) { map_set(table, rows[index][0], rows[index]); index = index + 1; }
+    return table;
+}
+
+export fn identifier(value) {
+    if (type_of(value) != "text" || length(value) == 0) { return false; }
+    let data = bytes_from_text(value);
+    if (length(data) > 16384) { return false; }
+    var index = 0;
+    while (index < length(data)) {
+        let byte = data[index];
+        let letter = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
+        if (!letter && !(index > 0 && byte >= 48 && byte <= 57)) { return false; }
+        index = index + 1;
+    }
+    return true;
+}
+
+fn integer(value) {
+    if (type_of(value) != "text" || length(value) == 0 || length(value) > 16384) { return false; }
+    if (value == "-9223372036854775808") { return true; }
+    var digits = value;
+    if (text_slice(value, 0, 1) == "-") { digits = text_slice(value, 1, length(value)); }
+    let data = bytes_from_text(digits);
+    if (length(data) == 0) { return false; }
+    var index = 0;
+    while (index < length(data)) {
+        if (data[index] < 48 || data[index] > 57) { return false; }
+        index = index + 1;
+    }
+    return syntax.integer_valid(digits);
+}
+
+// Shape validation precedes graph traversal and includes unreachable instructions.
+
+export fn instruction(module, body, value, rules) {
+    if (!has(value, "op", "text") || !map_has(value, "arg")) { return "ir_instruction"; }
+    let fields = ["offset", "end_offset", "line", "column", "end_line", "end_column"];
+    var field = 0;
+    while (field < length(fields)) {
+        if (!has(value, fields[field], "integer")) { return "ir_location"; }
+        field = field + 1;
+    }
+    let size = module["source_bytes"];
+    if (value["offset"] < 0 || value["end_offset"] < value["offset"] || value["end_offset"] > size ||
+        value["line"] < 1 || value["column"] < 1 || value["end_line"] < value["line"] || value["end_column"] < 1 ||
+        value["end_line"] > size + 1 || value["column"] > size + 1 || value["end_column"] > size + 1 ||
+        (value["end_line"] == value["line"] && value["end_column"] < value["column"])) { return "ir_location"; }
+    if (!map_has(rules, value["op"])) { return "ir_opcode"; }
+    let kind = rules[value["op"]][1];
+    let arg = value["arg"];
+    if (kind == "integer") { if (!integer(arg)) { return "ir_operand"; } return ""; }
+    if (kind == "text") { if (type_of(arg) != "text") { return "ir_operand"; } return ""; }
+    if (kind == "name") {
+        if (!identifier(arg)) { return "ir_operand"; }
+        if (value["op"] == "export" && body != 0) { return "ir_export"; }
+        return "";
+    }
+    if (type_of(arg) != "integer" || arg < 0) { return "ir_operand"; }
+    if (kind == "none" && arg != 0) { return "ir_operand"; }
+    if (kind == "target" && arg >= length(module["bodies"][body]["code"])) { return "ir_target"; }
+    if (kind == "function" && (arg == 0 || arg >= length(module["bodies"]) || module["bodies"][arg]["parent"] != body)) { return "ir_function"; }
+    if (kind == "import" && (body != 0 || arg >= length(module["imports"]))) { return "ir_import"; }
+    if (kind == "arguments" && arg > 64) { return "ir_operand"; }
+    if (kind == "elements" && arg > 256) { return "ir_operand"; }
+    if (value["op"] == "return" && body == 0) { return "ir_termination"; }
+    if (value["op"] == "halt" && body != 0) { return "ir_termination"; }
+    return "";
+}
+
+export fn module(value) {
+    if (!has(value, "schema", "integer") || value["schema"] != 1 ||
+        !has(value, "path", "text") || !has(value, "source_bytes", "integer") ||
+        !has(value, "bodies", "list") || !has(value, "imports", "list")) { return "ir_schema"; }
+    if (value["source_bytes"] < 0 || value["source_bytes"] > capacity.source() ||
+        length(value["bodies"]) == 0 || length(value["bodies"]) > capacity.bodies() || length(value["imports"]) > 32) { return "ir_limit"; }
+    var body = 0;
+    var count = 0;
+    while (body < length(value["bodies"])) {
+        let item = value["bodies"][body];
+        if (!has(item, "kind", "text") || !has(item, "name", "text") || !has(item, "parameters", "list") ||
+            !has(item, "parent", "integer") || !has(item, "code", "list")) { return "ir_body"; }
+        if (length(item["code"]) == 0 || length(item["parameters"]) > 64) { return "ir_body"; }
+        if (body == 0) {
+            if (item["kind"] != "module" || item["name"] != "" || item["parent"] != -1 || length(item["parameters"]) != 0) { return "ir_body"; }
+        } else if (item["kind"] != "function" || !identifier(item["name"]) || item["parent"] < 0 || item["parent"] >= body) { return "ir_body"; }
+        let names = map();
+        var parameter = 0;
+        while (parameter < length(item["parameters"])) {
+            let name = item["parameters"][parameter];
+            if (!identifier(name)) { return "ir_parameter"; }
+            if (map_has(names, name)) { return "ir_parameter"; }
+            map_set(names, name, true);
+            parameter = parameter + 1;
+        }
+        count = count + length(item["code"]);
+        if (count > capacity.instructions()) { return "ir_limit"; }
+        body = body + 1;
+    }
+    var index = 0;
+    while (index < length(value["imports"])) {
+        let path = value["imports"][index];
+        if (type_of(path) != "text" || length(path) < 4 || text_slice(path, 0, 1) == "/" ||
+            text_slice(path, length(path) - 3, length(path)) != ".kn" || text_contains(path, "\\") ||
+            text_contains(path, ":") || text_contains(path, "\n") || text_contains(path, "\r")) { return "ir_import"; }
+        index = index + 1;
+    }
+    return "";
+}

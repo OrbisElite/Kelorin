@@ -1,0 +1,1060 @@
+{
+  "attribution": "\u00a9 Orbis Elite, Inc.",
+  "centering": "Complete visible geometry bounding box; not the center diamond or pixel mass.",
+  "assets": [
+    {
+      "path": "Symbols/Svg/kelorin-symbol-orange-transparent.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-black-transparent.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-white-transparent.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-brand-light.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-brand-dark.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-black-light.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-white-dark.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Symbols/Svg/kelorin-symbol-white-orange.svg",
+      "visible_bounds": [
+        232,
+        112,
+        792,
+        912
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-orange-transparent.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-black-transparent.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-white-transparent.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-brand-light-transparent.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-brand-dark-transparent.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-brand-light.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-brand-dark.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-black-light.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-white-dark.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Wordmarks/Svg/kelorin-wordmark-white-orange.svg",
+      "visible_bounds": [
+        149,
+        115,
+        1651,
+        305
+      ],
+      "canvas": [
+        1800,
+        420
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-orange-transparent.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-black-transparent.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-white-transparent.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-brand-light-transparent.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-brand-dark-transparent.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-brand-light.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-brand-dark.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-black-light.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-white-dark.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Horizontal/Svg/kelorin-logo-horizontal-white-orange.svg",
+      "visible_bounds": [
+        124.0,
+        120,
+        2276.0,
+        680
+      ],
+      "canvas": [
+        2400,
+        800
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-orange-transparent.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-black-transparent.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-white-transparent.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-brand-light-transparent.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-brand-dark-transparent.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-brand-light.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-brand-dark.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-black-light.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-white-dark.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Logos/Stacked/Svg/kelorin-logo-stacked-white-orange.svg",
+      "visible_bounds": [
+        100,
+        209.2509986684421,
+        1100,
+        990.7490013315579
+      ],
+      "canvas": [
+        1200,
+        1200
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-brand-dark-transparent.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-brand-light-transparent.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-black-transparent.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-white-transparent.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-brand-dark.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-brand-light.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-black-light.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Developer/Svg/kelorin-developer-white-dark.svg",
+      "visible_bounds": [
+        88,
+        88,
+        936,
+        936
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-brand-dark-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-brand-light-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-black-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-white-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-brand-dark.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-brand-light.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-black-light.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Svg/kelorin-source-white-dark.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-brand-dark-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-brand-light-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-black-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-white-transparent.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-brand-dark.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-brand-light.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-black-light.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "path": "Source/Labeled/Svg/kelorin-source-labeled-white-dark.svg",
+      "visible_bounds": [
+        170,
+        74,
+        854,
+        950
+      ],
+      "canvas": [
+        1024,
+        1024
+      ],
+      "center_offset": [
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "name": "Kelorin",
+  "scopeName": "source.kelorin",
+  "fileTypes": [
+    "kn"
+  ],
+  "uuid": "6b3e9c2a-4f11-4d8e-9a7b-orbis-kelorin",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#imports" },
+    { "include": "#keywords" },
+    { "include": "#storage" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#function-definition" },
+    { "include": "#builtins" },
+    { "include": "#calls" },
+    { "include": "#members" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.kelorin",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.kelorin",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.kelorin",
+          "match": "\\\\[\\\\\"nrt]"
+        }
+      ]
+    },
+    "imports": {
+      "patterns": [
+        {
+          "name": "meta.import.kelorin",
+          "match": "\\b(import)\\b\\s*(\"[^\"]*\")\\s*\\b(as)\\b\\s*([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.import.kelorin" },
+            "2": { "name": "string.quoted.double.kelorin" },
+            "3": { "name": "keyword.control.as.kelorin" },
+            "4": { "name": "variable.other.module.kelorin" }
+          }
+        },
+        {
+          "name": "keyword.control.export.kelorin",
+          "match": "\\bexport\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "name": "keyword.control.kelorin",
+      "match": "\\b(if|else|while|return|as|import|export)\\b"
+    },
+    "storage": {
+      "patterns": [
+        {
+          "name": "storage.type.function.kelorin",
+          "match": "\\bfn\\b"
+        },
+        {
+          "name": "storage.type.kelorin",
+          "match": "\\b(let|var)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "name": "constant.language.kelorin",
+      "match": "\\b(true|false)\\b"
+    },
+    "numbers": {
+      "name": "constant.numeric.integer.kelorin",
+      "match": "\\b[0-9]+\\b"
+    },
+    "function-definition": {
+      "name": "meta.function.kelorin",
+      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "storage.type.function.kelorin" },
+        "2": { "name": "entity.name.function.kelorin" }
+      }
+    },
+    "builtins": {
+      "name": "support.function.builtin.kelorin",
+      "match": "\\b(print|length|type_of|assert|list_append|list_pop|list_set|map|map_set|map_get|map_has|map_remove|map_keys|text_slice|text_contains|text_split|text_join|result_ok|result_error|result_is_ok|result_value|result_code|result_message|bytes|bytes_from_text|bytes_to_text|bytes_to_list|bytes_slice|file_read_bytes|file_read_text|file_write_bytes|file_write_text|file_write_parts|process_arguments|path_canonical)(?=\\s*\\()"
+    },
+    "calls": {
+      "name": "meta.function-call.kelorin",
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": { "name": "entity.name.function.kelorin" }
+      }
+    },
+    "members": {
+      "name": "meta.member.access.kelorin",
+      "match": "\\.([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "variable.other.member.kelorin" }
+      }
+    },
+    "operators": {
+      "name": "keyword.operator.kelorin",
+      "match": "(==|!=|<=|>=|&&|\\|\\||[+\\-*/%=<>!])"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.brackets.kelorin",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.section.braces.kelorin",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.section.parens.kelorin",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.terminator.statement.kelorin",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.kelorin",
+          "match": ","
+        }
+      ]
+    }
+  }
+}

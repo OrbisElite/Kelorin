@@ -1,0 +1,99 @@
+// ==========================================================================
+// KELORIN / Deterministic module relocation
+//
+// File     : compiler/selfhost/linker.kn
+// Purpose  : Deterministic module relocation.
+// Contract : Bounded operations with explicit validation and ownership.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "link_graph.kn" as graph;
+
+fn constant(program, text) {
+    let indices = program["indices"];
+    if (map_has(indices, text)) { return indices[text]; }
+    let index = length(program["constants"]);
+    map_set(indices, text, index);
+    list_append(program["constants"], text);
+    return index;
+}
+
+// Body zero initializes the module. Independent function bodies follow in order;
+// creation instructions remain at their original lexical environment sites.
+
+export fn build(modules, edges) {
+    let checked = graph.validate(modules, edges);
+    if (!result_is_ok(checked)) { return checked; }
+    let program = map();
+    map_set(program, "constants", []);
+    map_set(program, "indices", map());
+    map_set(program, "modules", []);
+    map_set(program, "functions", []);
+    map_set(program, "code", []);
+    let offsets = [];
+    let functions = [];
+    var next = 0;
+    var module = 0;
+    while (module < length(modules)) {
+        let item = modules[module];
+        list_append(program["modules"], [constant(program, item["path"]), next]);
+        let local_offsets = [];
+        let local_functions = [-1];
+        var body = 0;
+        while (body < length(item["bodies"])) {
+            let value = item["bodies"][body];
+            list_append(local_offsets, next);
+            if (body > 0) {
+                let name = constant(program, value["name"]);
+                let parameters = [];
+                var parameter = 0;
+                while (parameter < length(value["parameters"])) {
+                    list_append(parameters, constant(program, value["parameters"][parameter]));
+                    parameter = parameter + 1;
+                }
+                list_append(local_functions, length(program["functions"]));
+                list_append(program["functions"], [name, parameters, next]);
+            }
+            next = next + length(value["code"]);
+            body = body + 1;
+        }
+        list_append(offsets, local_offsets);
+        list_append(functions, local_functions);
+        module = module + 1;
+    }
+    let operations = ["int", "text", "true", "false", "unit", "load", "let", "var", "set", "pop",
+        "enter", "leave", "add", "sub", "mul", "div", "mod", "neg", "not", "eq", "ne", "lt", "le", "gt", "ge",
+        "boolean", "jump", "jump_false", "and", "or", "function", "call", "return", "halt", "import", "member", "export", "list", "index"];
+    let opcodes = map();
+    var index = 0;
+    while (index < length(operations)) { map_set(opcodes, operations[index], index); index = index + 1; }
+    module = 0;
+    while (module < length(modules)) {
+        var body = 0;
+        while (body < length(modules[module]["bodies"])) {
+            let code = modules[module]["bodies"][body]["code"];
+            index = 0;
+            while (index < length(code)) {
+                let item = code[index];
+                let op = item["op"];
+                var operand = item["arg"];
+                if (type_of(operand) == "text") { operand = constant(program, operand); }
+                else if (op == "jump" || op == "jump_false" || op == "and" || op == "or") {
+                    operand = offsets[module][body] + operand;
+                } else if (op == "function") { operand = functions[module][operand]; }
+                else if (op == "import") { operand = edges[module][operand]; }
+                list_append(program["code"], [opcodes[op], operand, item["line"], item["column"], module]);
+                index = index + 1;
+            }
+            body = body + 1;
+        }
+        module = module + 1;
+    }
+
+    // Format 4 requires a final halt. No independent body targets this sentinel.
+
+    list_append(program["code"], [33, 0, 1, 1, 0]);
+    map_remove(program, "indices");
+    return result_ok(program);
+}

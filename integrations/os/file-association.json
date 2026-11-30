@@ -1,0 +1,18 @@
+{
+  "attribution": "© Orbis Elite, Inc.",
+  "description": "Kelorin .kn source file association template",
+  "extension": ".kn",
+  "languageId": "kelorin",
+  "contentType": "text/x-kelorin",
+  "displayName": "Kelorin source file",
+  "defaultIcon": "../resources/kelorin-document-256.png",
+  "desktopIcons": {
+    "ico": "../resources/kelorin-document.ico",
+    "icns": "../resources/kelorin-document.icns"
+  },
+  "openCommandTemplate": [
+    "<INSTALL_DIRECTORY>/kelorin-viewer",
+    "%1"
+  ],
+  "status": "Viewer template only. Opening or previewing a source document must not execute it."
+}

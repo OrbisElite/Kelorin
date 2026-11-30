@@ -1,0 +1,39 @@
+// ==========================================================================
+// KELORIN / Native modules and data
+//
+// File     : examples/native/modules/main.kn
+// Purpose  : Exercise modules, Unicode text, bytes, and shared lists/maps.
+// Contract : Output must match the bytecode execution of the same source.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "arithmetic.kn" as arithmetic;
+
+fn main() {
+    let greeting = "Kelorin" + " — 世界";
+    print(greeting);
+    print(text_slice(greeting, 10, 12));
+    assert(text_contains(greeting, "世界"));
+
+    let values = [3, 4];
+    let shared = values;
+    list_append(shared, arithmetic.squared_sum(values[0], values[1]));
+    assert(values == shared);
+    print(values[2]);
+    print(length(values));
+
+    let encoded = bytes_from_text("Kelorin");
+    assert(bytes_slice(encoded, 0, 1) == bytes([75]));
+    print(encoded[0]);
+    print(type_of(encoded));
+
+    let scores = map();
+    map_set(scores, "sum", values[2]);
+    map_set(scores, "count", length(values));
+    let same_scores = scores;
+    assert(map_has(same_scores, "sum"));
+    print(scores["sum"]);
+    assert(map_remove(same_scores, "count"));
+    print(length(scores));
+}

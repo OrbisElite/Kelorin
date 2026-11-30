@@ -1,0 +1,24 @@
+// ==========================================================================
+// KELORIN / Native compiler acceptance
+//
+// File     : examples/native/compiler/main.kn
+// Purpose  : Run the production lexer and parser as native machine code.
+// Contract : Inspect input as text without executing it.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../compiler/selfhost/lexer.kn" as lexer;
+import "../../../compiler/selfhost/parser.kn" as parser;
+
+fn main() {
+    let source = "fn main() { let message = \"Hello, 世界\"; print(message); }";
+    let lexical = lexer.analyze(source, "example.kn");
+    assert(lexical["ok"]);
+    print("Kelorin native compiler components");
+    print(length(lexical["tokens"])); print(lexical["tokens"][0]["text"]);
+    let syntax = parser.parse(source, "example.kn"); assert(syntax["ok"]);
+    print(syntax["nodes"][syntax["root"]]["kind"]);
+    let invalid = parser.parse("fn main( {", "invalid.kn"); assert(!invalid["ok"]);
+    print(invalid["diagnostics"][0]["code"]);
+}

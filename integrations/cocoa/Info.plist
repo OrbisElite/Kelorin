@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- © Orbis Elite, Inc. -->
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>org.kelorin.viewer</string>
+  <key>CFBundleName</key><string>Kelorin</string>
+  <key>CFBundleExecutable</key><string>Kelorin</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>6</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>10.15</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleIconFile</key><string>KelorinDeveloper.icns</string>
+  <key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>org.kelorin.source</string>
+    <key>UTTypeDescription</key><string>Kelorin Source File</string>
+    <key>UTTypeConformsTo</key><array><string>public.source-code</string><string>public.plain-text</string></array>
+    <key>UTTypeIconFile</key><string>KelorinDocument.icns</string>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>kn</string></array>
+      <key>public.mime-type</key><string>text/x-kelorin</string>
+    </dict>
+  </dict></array>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>Kelorin Source File</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>org.kelorin.source</string></array>
+    <key>CFBundleTypeIconFile</key><string>KelorinDocument.icns</string>
+  </dict></array>
+</dict></plist>

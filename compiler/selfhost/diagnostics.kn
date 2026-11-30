@@ -1,0 +1,36 @@
+// ==========================================================================
+// KELORIN / Diagnostics
+//
+// File     : compiler/selfhost/diagnostics.kn
+// Purpose  : Retain stable codes, source identity, and half-open byte spans.
+// Scope    : Independent, general-purpose Kelorin development.
+// Contract : coordinates are one-based; offsets are zero-based UTF-8 bytes.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export fn create(code, message, path, start, end) {
+    let diagnostic = map();
+    map_set(diagnostic, "code", code);
+    map_set(diagnostic, "message", message);
+    map_set(diagnostic, "path", path);
+    map_set(diagnostic, "severity", "error");
+    map_set(diagnostic, "line", start["line"]);
+    map_set(diagnostic, "column", start["column"]);
+    map_set(diagnostic, "offset", start["offset"]);
+    map_set(diagnostic, "end_line", end["end_line"]);
+    map_set(diagnostic, "end_column", end["end_column"]);
+    map_set(diagnostic, "end_offset", end["end_offset"]);
+    return diagnostic;
+}
+
+export fn position(offset, line, column) {
+    let point = map();
+    map_set(point, "offset", offset);
+    map_set(point, "line", line);
+    map_set(point, "column", column);
+    map_set(point, "end_offset", offset);
+    map_set(point, "end_line", line);
+    map_set(point, "end_column", column);
+    return point;
+}

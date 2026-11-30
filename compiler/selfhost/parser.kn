@@ -1,0 +1,203 @@
+// ==========================================================================
+// KELORIN / Retained source parser
+// File     : compiler/selfhost/parser.kn
+// Purpose  : Convert source into a bounded, inspectable syntax tree in Kelorin.
+// Contract : No evaluation, import resolution, filesystem reads, or code emission.
+// Recovery : Module-item boundaries; errors always invalidate the root.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "lexer.kn" as lexer;
+import "syntax.kn" as syntax;
+import "expressions.kn" as expressions;
+
+fn block(state) {
+    let first = state["position"];
+    syntax.expect(state, "{", "Expected '{' to begin block.");
+    let items = [];
+    while (!state["failed"] && !syntax.at(state, "}") && !syntax.at(state, "end")) {
+        list_append(items, declaration(state, false));
+    }
+    syntax.expect(state, "}", "Expected '}' after block.");
+    return syntax.node(state, "block", first, syntax.field("items", items));
+}
+
+fn function(state, first) {
+    let name = syntax.expect(state, "name", "Expected function name.");
+    syntax.expect(state, "(", "Expected '(' after function name.");
+    let parameters = [];
+    let names = map();
+    if (!syntax.at(state, ")")) {
+        var more = true;
+        while (more && !state["failed"]) {
+            let position = state["position"];
+            let parameter = syntax.expect(state, "name", "Expected parameter name.");
+            if (!state["failed"] && map_has(names, parameter["text"])) {
+                syntax.fail(state, "duplicate_parameter", "Function parameter names must be unique.", parameter);
+            }
+            if (length(parameters) >= 64) {
+                syntax.fail(state, "parameter_limit", "Function exceeds 64 parameters.", parameter);
+            }
+            if (!state["failed"]) {
+                map_set(names, parameter["text"], true);
+                list_append(parameters, syntax.node(state, "parameter", position,
+                    syntax.field("name", parameter["text"])));
+            }
+            more = syntax.take(state, ",");
+        }
+    }
+    syntax.expect(state, ")", "Expected ')' after parameters.");
+    map_set(state, "functions", state["functions"] + 1);
+    let body = block(state);
+    map_set(state, "functions", state["functions"] - 1);
+    let fields = syntax.field("name", name["text"]);
+    map_set(fields, "parameters", parameters);
+    map_set(fields, "body", body);
+    return syntax.node(state, "function", first, fields);
+}
+
+fn binding(state, first, mutable) {
+    let name = syntax.expect(state, "name", "Expected binding name.");
+    var initializer = -1;
+    if (syntax.take(state, "=")) { initializer = expressions.expression(state); }
+    syntax.expect(state, ";", "Expected ';' after binding.");
+    let fields = syntax.field("name", name["text"]);
+    map_set(fields, "mutable", mutable);
+    map_set(fields, "initializer", initializer);
+    return syntax.node(state, "binding", first, fields);
+}
+
+fn import_item(state, first, top) {
+    if (!top) {
+        return syntax.fail(state, "import_scope", "Import is only allowed at module top level.", state["tokens"][first]);
+    }
+    let path = syntax.expect(state, "text", "Expected quoted module path.");
+    if (!state["failed"]) {
+        let data = bytes_from_text(path["text"]);
+        let size = length(data);
+        if (size < 4 || data[0] == 47 || data[size - 3] != 46 ||
+            data[size - 2] != 107 || data[size - 1] != 110 ||
+            text_contains(path["text"], "\\") || text_contains(path["text"], ":") ||
+            text_contains(path["text"], "\n") || text_contains(path["text"], "\r")) {
+            syntax.fail(state, "import_path", "Module path must be relative, use '/', and end in .kn.", path);
+        }
+    }
+    syntax.expect(state, "as", "Expected 'as' after module path.");
+    let alias = syntax.expect(state, "name", "Expected module alias.");
+    syntax.expect(state, ";", "Expected ';' after import.");
+    let fields = syntax.field("path", path["text"]);
+    map_set(fields, "alias", alias["text"]);
+    return syntax.node(state, "import", first, fields);
+}
+
+fn statement(state) {
+    let first = state["position"];
+    let token = syntax.current(state);
+    if (syntax.at(state, "{")) { return block(state); }
+    if (syntax.take(state, ";")) { return syntax.node(state, "empty", first, map()); }
+    if (syntax.take(state, "if")) {
+        syntax.expect(state, "(", "Expected '(' after if.");
+        let condition = expressions.expression(state);
+        syntax.expect(state, ")", "Expected ')' after condition.");
+        let then = declaration(state, false);
+        var otherwise = -1;
+        if (syntax.take(state, "else")) { otherwise = declaration(state, false); }
+        let fields = syntax.field("condition", condition);
+        map_set(fields, "then", then);
+        map_set(fields, "otherwise", otherwise);
+        return syntax.node(state, "if", first, fields);
+    }
+    if (syntax.take(state, "while")) {
+        syntax.expect(state, "(", "Expected '(' after while.");
+        let condition = expressions.expression(state);
+        syntax.expect(state, ")", "Expected ')' after condition.");
+        let body = declaration(state, false);
+        let fields = syntax.field("condition", condition);
+        map_set(fields, "body", body);
+        return syntax.node(state, "while", first, fields);
+    }
+    if (syntax.take(state, "return")) {
+        if (state["functions"] == 0) {
+            return syntax.fail(state, "return_scope", "Return is only allowed inside a function.", token);
+        }
+        var value = -1;
+        if (!syntax.at(state, ";")) { value = expressions.expression(state); }
+        syntax.expect(state, ";", "Expected ';' after return.");
+        return syntax.node(state, "return", first, syntax.field("value", value));
+    }
+    let value = expressions.expression(state);
+    syntax.expect(state, ";", "Expected ';' after expression.");
+    return syntax.node(state, "expression", first, syntax.field("value", value));
+}
+
+fn declaration(state, top) {
+    if (!syntax.enter(state)) { return -1; }
+    let first = state["position"];
+    let exported = syntax.take(state, "export");
+    if (exported && !top) {
+        syntax.fail(state, "export_scope", "Export is only allowed at module top level.", state["tokens"][first]);
+    }
+    if (exported && !syntax.at(state, "fn") && !syntax.at(state, "let") && !syntax.at(state, "var")) {
+        syntax.fail(state, "export_declaration", "Export requires a function or binding declaration.", state["tokens"][first]);
+    }
+    var value = -1;
+    if (!state["failed"]) {
+        if (syntax.take(state, "fn")) { value = function(state, first); }
+        else if (syntax.take(state, "let")) { value = binding(state, first, false); }
+        else if (syntax.take(state, "var")) { value = binding(state, first, true); }
+        else if (syntax.take(state, "import")) { value = import_item(state, first, top); }
+        else { value = statement(state); }
+    }
+    if (!state["failed"] && value >= 0) { map_set(state["nodes"][value], "exported", exported); }
+    syntax.leave(state);
+    return value;
+}
+
+// Public analysis boundary. A successful root owns the whole source; on any
+// error root is -1 and nodes are partial inspection data, never executable IR.
+
+export fn parse(source, path) {
+    let lexical = lexer.analyze(source, path);
+    let report = map();
+    map_set(report, "schema", 1);
+    map_set(report, "path", path);
+    map_set(report, "ok", false);
+    map_set(report, "root", -1);
+    map_set(report, "tokens", lexical["tokens"]);
+    map_set(report, "nodes", []);
+    map_set(report, "diagnostics", lexical["diagnostics"]);
+    map_set(report, "complete", false);
+    if (!lexical["ok"]) { return report; }
+    let state = syntax.state(lexical["tokens"], path);
+    let items = [];
+    while (!syntax.at(state, "end") && !state["terminal"] && length(state["diagnostics"]) < 8) {
+        let start = state["position"];
+        let value = declaration(state, true);
+        if (state["failed"]) {
+            if (!state["terminal"]) { syntax.synchronize(state, start); }
+        } else { list_append(items, value); }
+    }
+    if (length(state["diagnostics"]) == 0) {
+        let root = syntax.node(state, "module", 0, syntax.field("items", items));
+        if (!state["failed"]) {
+            // Module coverage includes leading/trailing comments and whitespace.
+
+            let node = state["nodes"][root];
+            let end = syntax.current(state);
+            map_set(node, "offset", 0);
+            map_set(node, "line", 1);
+            map_set(node, "column", 1);
+            map_set(node, "end_offset", end["offset"]);
+            map_set(node, "end_line", end["line"]);
+            map_set(node, "end_column", end["column"]);
+            map_set(node, "last_token", state["position"]);
+            map_set(report, "root", root);
+            map_set(report, "ok", true);
+        }
+    }
+    map_set(report, "nodes", state["nodes"]);
+    map_set(report, "diagnostics", state["diagnostics"]);
+    map_set(report, "complete", syntax.at(state, "end") && !state["terminal"]);
+    return report;
+}

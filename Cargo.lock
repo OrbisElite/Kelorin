@@ -1,0 +1,8 @@
+# KELORIN | Locked bootstrap dependencies
+# Purpose: retain a reproducible, dependency-free package graph.
+# © Orbis Elite, Inc.
+version = 3
+
+[[package]]
+name = "kelorin"
+version = "0.13.0"

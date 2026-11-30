@@ -1,0 +1,17 @@
+// ==========================================================================
+// KELORIN / Text
+//
+// File     : examples/text.kn
+// Purpose  : Demonstrate text behavior with executable Kelorin source.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn main() {
+    let greeting = "Hello, 世界";
+    assert(length(greeting) == 9);
+    assert(type_of(greeting) == "text");
+    print(greeting);
+    print(length(greeting));
+}

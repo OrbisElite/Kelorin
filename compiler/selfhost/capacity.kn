@@ -1,0 +1,28 @@
+// ==========================================================================
+// KELORIN / Compiler capacity profiles
+//
+// File     : compiler/selfhost/capacity.kn
+// Purpose  : Select fixed, bounded capacity for compiler generation work.
+// Contract : Ordinary inspection retains its original limits. Selection is local
+//            to one compiler VM invocation and cannot change host resources.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+var expanded = false;
+
+// The host creates a fresh machine for each request. Selection cannot leak into
+// another module compilation, application run, or inspection request.
+
+export fn enable() { expanded = true; }
+
+export fn source() { if (expanded) { return 32768; } return 16384; }
+export fn tokens() { if (expanded) { return 8192; } return 2048; }
+export fn nodes() { if (expanded) { return 4096; } return 512; }
+export fn instructions() { if (expanded) { return 8192; } return 512; }
+export fn bodies() { if (expanded) { return 128; } return 32; }
+export fn modules() { if (expanded) { return 32; } return 16; }
+export fn linked() { if (expanded) { return 32768; } return 2048; }
+export fn functions() { if (expanded) { return 1024; } return 256; }
+export fn output() { if (expanded) { return 1048576; } return 65536; }
+export fn nesting() { if (expanded) { return 64; } return 32; }

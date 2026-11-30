@@ -1,0 +1,83 @@
+// ==========================================================================
+// KELORIN / Executable bytecode emission
+//
+// File     : compiler/selfhost/bytecode.kn
+// Purpose  : Executable bytecode emission.
+// Contract : Bounded operations with explicit validation and ownership.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+
+import "linker.kn" as linker;
+
+fn number(output, value) {
+    var remaining = value;
+    var index = 0;
+    while (index < 4) {
+        list_append(output, remaining % 256);
+        remaining = remaining / 256;
+        index = index + 1;
+    }
+}
+
+fn text(output, value) {
+    let data = bytes_from_text(value);
+    number(output, length(data));
+    var index = 0;
+    while (index < length(data)) { list_append(output, data[index]); index = index + 1; }
+}
+
+// Revalidate all mutable input and calculate exact size before allocating bytes.
+
+export fn encode(modules, edges) {
+    let linked = linker.build(modules, edges);
+    if (!result_is_ok(linked)) { return linked; }
+    let program = result_value(linked);
+    let constants = program["constants"];
+    let functions = program["functions"];
+    var size = 24 + 8 * length(program["modules"]) + 20 * length(program["code"]);
+    var index = 0;
+    while (index < length(constants)) {
+        size = size + 4 + length(bytes_from_text(constants[index]));
+        index = index + 1;
+    }
+    index = 0;
+    while (index < length(functions)) {
+        size = size + 12 + 4 * length(functions[index][1]);
+        index = index + 1;
+    }
+    if (size > capacity.output()) { return result_error("bytecode_limit", "Bytecode output exceeds the selected byte limit."); }
+    let output = bytes_to_list(bytes_from_text("KELBC004"));
+    number(output, length(constants));
+    index = 0;
+    while (index < length(constants)) { text(output, constants[index]); index = index + 1; }
+    number(output, length(program["modules"]));
+    index = 0;
+    while (index < length(program["modules"])) {
+        number(output, program["modules"][index][0]);
+        number(output, program["modules"][index][1]);
+        index = index + 1;
+    }
+    number(output, length(functions));
+    index = 0;
+    while (index < length(functions)) {
+        let function = functions[index];
+        number(output, function[0]);
+        number(output, length(function[1]));
+        number(output, function[2]);
+        var parameter = 0;
+        while (parameter < length(function[1])) { number(output, function[1][parameter]); parameter = parameter + 1; }
+        index = index + 1;
+    }
+    number(output, length(program["code"]));
+    index = 0;
+    while (index < length(program["code"])) {
+        var field = 0;
+        while (field < 5) { number(output, program["code"][index][field]); field = field + 1; }
+        index = index + 1;
+    }
+    assert(length(output) == size);
+    return result_ok(bytes(output));
+}

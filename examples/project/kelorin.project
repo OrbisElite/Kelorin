@@ -1,0 +1,13 @@
+# ==========================================================================
+# KELORIN / Kelorin
+#
+# File     : examples/project/kelorin.project
+# Purpose  : run and test a complete local project without a registry.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+format = 1
+entry = main.kn
+test = tests.kn

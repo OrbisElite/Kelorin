@@ -1,0 +1,133 @@
+// ==========================================================================
+// KELORIN / Semantic traversal
+//
+// File     : compiler/selfhost/bindings.kn
+// Purpose  : Collect scopes and names in expression evaluation order.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "symbols.kn" as symbols;
+
+fn schedule(jobs, action, node, scope, conditional, repeated) {
+    if (node < 0) { return; }
+    let job = map();
+    map_set(job, "action", action);
+    map_set(job, "node", node);
+    map_set(job, "scope", scope);
+    map_set(job, "conditional", conditional);
+    map_set(job, "repeated", repeated);
+    list_append(jobs, job);
+}
+
+fn sequence(jobs, nodes, scope, conditional, repeated) {
+    var index = length(nodes);
+    while (index > 0) {
+        index = index - 1;
+        schedule(jobs, "visit", nodes[index], scope, conditional, repeated);
+    }
+}
+
+fn declaration(model, job) {
+    let id = job["node"];
+    let node = model["syntax"]["nodes"][id];
+    let kind = node["kind"];
+    let name = node["name"];
+    var mutable = false;
+    if (kind == "binding") { mutable = node["mutable"]; }
+    let symbol = symbols.declare(model, job["scope"], id, name, kind, mutable,
+        job["conditional"], job["repeated"]);
+    let value = model["symbols"][symbol];
+    if (kind == "function") { map_set(value, "arity", length(node["parameters"])); }
+    if (map_has(node, "exported") && node["exported"]) {
+        map_set(value, "exported", true);
+        list_append(model["exports"], symbol);
+    }
+}
+
+// The work stack avoids native recursion for long, left-associated expressions.
+// A function body shares its parameter environment; explicit nested blocks do not.
+
+export fn collect(model) {
+    let nodes = model["syntax"]["nodes"];
+    let jobs = [];
+    schedule(jobs, "visit", model["syntax"]["root"], 0, false, false);
+    while (length(jobs) > 0) {
+        let job = list_pop(jobs);
+        let id = job["node"];
+        let node = nodes[id];
+        let kind = node["kind"];
+        let scope = job["scope"];
+        let conditional = job["conditional"];
+        let repeated = job["repeated"];
+        map_set(model, "order", model["order"] + 1);
+        if (job["action"] == "declare") { declaration(model, job); }
+        else if (job["action"] == "write") {
+            symbols.reference(model, scope, id, node["name"], "write", conditional, repeated);
+        } else if (kind == "module") {
+            sequence(jobs, node["items"], scope, conditional, repeated);
+        } else if (kind == "block") {
+            let child = symbols.scope(model, scope, model["scopes"][scope]["owner"], id, "block");
+            sequence(jobs, node["items"], child, conditional, repeated);
+        } else if (kind == "function") {
+            declaration(model, job);
+            let child = symbols.scope(model, scope, id, id, "function");
+            let parameters = node["parameters"];
+            var index = 0;
+            while (index < length(parameters)) {
+                let parameter = parameters[index];
+                symbols.declare(model, child, parameter, nodes[parameter]["name"], "parameter", false, false, false);
+                index = index + 1;
+            }
+            sequence(jobs, nodes[node["body"]]["items"], child, false, false);
+        } else if (kind == "binding") {
+            schedule(jobs, "declare", id, scope, conditional, repeated);
+            schedule(jobs, "visit", node["initializer"], scope, conditional, repeated);
+        } else if (kind == "import") {
+            let symbol = symbols.declare(model, scope, id, node["alias"], "import", false, conditional, repeated);
+            let entry = map();
+            map_set(entry, "path", node["path"]);
+            map_set(entry, "alias", node["alias"]);
+            map_set(entry, "symbol", symbol);
+            map_set(entry, "node", id);
+            map_set(entry, "status", "pending");
+            list_append(model["imports"], entry);
+        } else if (kind == "if") {
+            schedule(jobs, "visit", node["otherwise"], scope, true, repeated);
+            schedule(jobs, "visit", node["then"], scope, true, repeated);
+            schedule(jobs, "visit", node["condition"], scope, conditional, repeated);
+        } else if (kind == "while") {
+            schedule(jobs, "visit", node["body"], scope, true, true);
+            schedule(jobs, "visit", node["condition"], scope, conditional, true);
+        } else if (kind == "name") {
+            symbols.reference(model, scope, id, node["name"], "read", conditional, repeated);
+        } else if (kind == "assign") {
+            schedule(jobs, "write", id, scope, conditional, repeated);
+            schedule(jobs, "visit", node["value"], scope, conditional, repeated);
+        } else if (kind == "expression" || kind == "return" || kind == "group") {
+            schedule(jobs, "visit", node["value"], scope, conditional, repeated);
+        } else if (kind == "unary") {
+            schedule(jobs, "visit", node["operand"], scope, conditional, repeated);
+        } else if (kind == "binary") {
+            let short = node["operator"] == "&&" || node["operator"] == "||";
+            schedule(jobs, "visit", node["right"], scope, conditional || short, repeated);
+            schedule(jobs, "visit", node["left"], scope, conditional, repeated);
+        } else if (kind == "list") {
+            sequence(jobs, node["elements"], scope, conditional, repeated);
+        } else if (kind == "call") {
+            sequence(jobs, node["arguments"], scope, conditional, repeated);
+            schedule(jobs, "visit", node["object"], scope, conditional, repeated);
+        } else if (kind == "member") {
+            let member = map();
+            map_set(member, "node", id);
+            map_set(member, "object", node["object"]);
+            map_set(member, "name", node["name"]);
+            list_append(model["members"], member);
+            schedule(jobs, "visit", node["object"], scope, conditional, repeated);
+        } else if (kind == "index") {
+            schedule(jobs, "visit", node["index"], scope, conditional, repeated);
+            schedule(jobs, "visit", node["object"], scope, conditional, repeated);
+        }
+    }
+}

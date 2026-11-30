@@ -1,0 +1,77 @@
+// ==========================================================================
+// KELORIN / Intermediate representation
+//
+// File     : compiler/selfhost/ir.kn
+// Purpose  : Store independent instruction bodies and source locations.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+
+import "diagnostics.kn" as diagnostics;
+
+export fn create(path, size) {
+    let value = map();
+    map_set(value, "schema", 1);
+    map_set(value, "path", path);
+    map_set(value, "source_bytes", size);
+    map_set(value, "bodies", []);
+    map_set(value, "imports", []);
+    return value;
+}
+
+export fn body(kind, name, parameters, parent) {
+    let value = map();
+    map_set(value, "kind", kind);
+    map_set(value, "name", name);
+    map_set(value, "parameters", parameters);
+    map_set(value, "parent", parent);
+    map_set(value, "code", []);
+    return value;
+}
+
+export fn instruction(op, arg, node) {
+    let value = map();
+    map_set(value, "op", op);
+    map_set(value, "arg", arg);
+    map_set(value, "offset", node["offset"]);
+    map_set(value, "end_offset", node["end_offset"]);
+    map_set(value, "line", node["line"]);
+    map_set(value, "column", node["column"]);
+    map_set(value, "end_line", node["end_line"]);
+    map_set(value, "end_column", node["end_column"]);
+    return value;
+}
+
+// Only the internal builder is mutable. A failed lowering report never exposes
+// partially emitted instructions as a successful module.
+
+export fn fail(state, code, message, node) {
+    if (!state["failed"]) {
+        list_append(state["diagnostics"], diagnostics.create(code, message,
+            state["module"]["path"], node, node));
+    }
+    map_set(state, "failed", true);
+    return -1;
+}
+
+export fn emit(state, body, op, arg, node) {
+    if (state["failed"]) { return -1; }
+    if (state["instructions"] >= capacity.instructions()) {
+        return fail(state, "ir_instruction_limit", "Lowering exceeds the selected instruction limit.", node);
+    }
+    let code = state["module"]["bodies"][body]["code"];
+    let index = length(code);
+    list_append(code, instruction(op, arg, node));
+    map_set(state, "instructions", state["instructions"] + 1);
+    return index;
+}
+
+export fn patch(state, body, at) {
+    if (!state["failed"]) {
+        let code = state["module"]["bodies"][body]["code"];
+        map_set(code[at], "arg", length(code));
+    }
+}

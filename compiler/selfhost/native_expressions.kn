@@ -1,0 +1,282 @@
+// ==========================================================================
+// KELORIN / Native expressions
+//
+// File     : compiler/selfhost/native_expressions.kn
+// Purpose  : Check native value types and emit bounded x86-64 operations.
+// Contract : Tagged function arguments, explicit booleans, bounded recursion.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+
+// Builtin signatures remain explicit. Evaluating arguments before moving them
+// into ABI registers preserves left-to-right effects and nested-call alignment.
+
+fn signatures() {
+    let signatures = map();
+    map_set(signatures, "print", [["value"], "unit", "value_print"]);
+    map_set(signatures, "assert", [["boolean"], "unit", "value_assert"]);
+    map_set(signatures, "type_of", [["value"], "text", "value_type"]);
+    map_set(signatures, "length", [["value"], "integer", "value_length"]);
+    map_set(signatures, "map", [[], "map", "list_new"]);
+    map_set(signatures, "map_set", [["map", "text", "value"], "unit", "map_set"]);
+    map_set(signatures, "map_get", [["map", "text"], "value", "map_get"]);
+    map_set(signatures, "map_has", [["map", "text"], "boolean", "map_has"]);
+    map_set(signatures, "map_remove", [["map", "text"], "boolean", "map_remove"]);
+    map_set(signatures, "map_keys", [["map"], "list", "map_keys"]);
+    map_set(signatures, "list_append", [["list", "value"], "unit", "list_append"]);
+    map_set(signatures, "list_set", [["list", "integer", "value"], "unit", "list_set"]);
+    map_set(signatures, "list_pop", [["list"], "value", "list_pop"]);
+    map_set(signatures, "text_slice", [["text", "integer", "integer"], "text", "text_slice"]);
+    map_set(signatures, "text_contains", [["text", "text"], "boolean", "text_contains"]);
+    map_set(signatures, "text_join", [["list", "text"], "text", "text_join"]);
+    map_set(signatures, "bytes", [["list"], "bytes", "bytes_from_list"]);
+    map_set(signatures, "bytes_from_text", [["text"], "bytes", "value_identity"]);
+    map_set(signatures, "bytes_slice", [["bytes", "integer", "integer"], "bytes", "bytes_slice"]);
+    map_set(signatures, "bytes_to_list", [["bytes"], "list", "boxed_bytes_list"]);
+    map_set(signatures, "bytes_to_text", [["bytes"], "result", "bytes_to_text"]);
+    map_set(signatures, "result_ok", [["value"], "result", "result_ok"]);
+    map_set(signatures, "result_error", [["text", "text"], "result", "result_error"]);
+    map_set(signatures, "result_is_ok", [["result"], "boolean", "result_is_ok"]);
+    map_set(signatures, "result_value", [["result"], "value", "result_value"]);
+    map_set(signatures, "result_code", [["result"], "text", "result_code"]);
+    map_set(signatures, "result_message", [["result"], "text", "result_message"]);
+    map_set(signatures, "file_read_bytes", [["text"], "result", "file_read_bytes"]);
+    map_set(signatures, "file_read_text", [["text"], "result", "file_read_text"]);
+    map_set(signatures, "file_write_bytes", [["text", "bytes"], "result", "file_write"]);
+    map_set(signatures, "file_write_text", [["text", "text"], "result", "file_write"]);
+    map_set(signatures, "process_arguments", [[], "list", "process_arguments"]);
+    map_set(signatures, "file_write_parts", [["text", "list"], "result", "file_write_parts"]);
+    map_set(signatures, "path_canonical", [["text"], "result", "path_canonical"]);
+    return signatures;
+}
+
+let builtins = signatures();
+
+fn builtin(s, node, name, level) {
+    let signature = builtins[name];
+    let args = node["arguments"];
+    if (length(args) != length(signature[0])) { return out.fail(s, node, "Native builtin argument count does not match."); }
+    let types = [];
+    var i = 0;
+    while (i < length(args)) {
+        let kind = expression(s, args[i], level + 1);
+        list_append(types, kind); out.pack(s, kind); out.push(s);
+        i = i + 1;
+    }
+    if (name == "print" && types[0] != "value" && types[0] != "integer" && types[0] != "boolean" && types[0] != "text") {
+        return out.fail(s, node, "Native print accepts scalar values or text.");
+    }
+    if (name == "length" && types[0] != "value" && types[0] != "text" && types[0] != "bytes" && types[0] != "list" && types[0] != "map") {
+        return out.fail(s, node, "Native length requires text, bytes, list, or map.");
+    }
+    let registers = ["%rdi", "%rsi", "%rdx"];
+    i = length(args);
+    while (i > 0) {
+        i = i - 1; out.pop(s, "%rax");
+        let expected = signature[0][i];
+        if (expected != "value") {
+            if (types[i] != "value" && types[i] != expected) {
+                return out.fail(s, node, "Native expression requires " + expected + " operands.");
+            }
+            out.call(s, "Lkn_unbox_" + expected);
+        }
+        out.emit(s, "    movq %rax, " + registers[i]);
+    }
+    out.call(s, "Lkn_" + signature[2]); return signature[1];
+}
+
+fn invocation(s, node, level) {
+    let object = s["nodes"][node["object"]];
+    let args = node["arguments"];
+    var target = [];
+    if (object["kind"] == "name") {
+        let name = object["name"];
+        if (out.reserved(name)) { return builtin(s, node, name, level); }
+        if (type_of(out.lookup(s, name)) == "list" || !map_has(s["functions"], name) || name == "main") {
+            return out.fail(s, node, "Native function is unavailable or is the entry point.");
+        }
+        target = s["functions"][name];
+    } else if (object["kind"] == "member") {
+        let alias = s["nodes"][object["object"]];
+        if (alias["kind"] != "name" || !map_has(s["aliases"], alias["name"])) {
+            return out.fail(s, node, "Native member call requires an imported module alias.");
+        }
+        let dependency = s["modules"][s["aliases"][alias["name"]]];
+        if (!map_has(dependency["exports"], object["name"])) {
+            return out.fail(s, node, "Native module member is not exported.");
+        }
+        target = dependency["exports"][object["name"]];
+    } else {
+        return out.fail(s, node, "Native calls require a direct function or module member.");
+    }
+    if (length(args) != target[1]) {
+        return out.fail(s, node, "Native function argument count does not match.");
+    }
+    let pad = (s["depth"] + length(args)) % 2;
+    if (pad == 1) {
+        out.emit(s, "    subq $8, %rsp");
+        map_set(s, "depth", s["depth"] + 1);
+    }
+    var i = 0;
+    while (i < length(args)) {
+        out.pack(s, expression(s, args[i], level + 1));
+        out.push(s);
+        i = i + 1;
+    }
+    out.emit(s, "    call Lkn_function_" + out.decimal(target[0]));
+    if (length(args) + pad > 0) {
+        out.emit(s, "    addq $" + out.decimal((length(args) + pad) * 8) + ", %rsp");
+    }
+    map_set(s, "depth", s["depth"] - length(args) - pad);
+    return "value";
+}
+
+fn binary(s, node, level) {
+    let op = node["operator"];
+    let left = expression(s, node["left"], level + 1);
+    if (op == "&&" || op == "||") {
+        out.require(s, node, left, "boolean");
+        let end = out.label(s);
+        var jump = "jz";
+        if (op == "||") { jump = "jnz"; }
+        out.emit(s, "    testq %rax, %rax\n    " + jump + " " + end);
+        out.require(s, node, expression(s, node["right"], level + 1), "boolean");
+        out.emit(s, end + ":");
+        return "boolean";
+    }
+    if (op == "+" || op == "==" || op == "!=") {
+        out.pack(s, left); out.push(s);
+        let right = expression(s, node["right"], level + 1);
+        out.pack(s, right); out.emit(s, "    movq %rax, %rsi"); out.pop(s, "%rdi");
+        if (op == "+") {
+            out.call(s, "Lkn_value_add");
+            if (left == right && (left == "integer" || left == "text")) {
+                out.call(s, "Lkn_unbox_" + left); return left;
+            }
+            return "value";
+        }
+        if (left != "value" && right != "value" && left != right) {
+            return out.fail(s, node, "Native equality requires matching scalar types or data types.");
+        }
+        out.call(s, "Lkn_value_equal");
+        if (op == "!=") { out.emit(s, "    xorq $1, %rax"); }
+        return "boolean";
+    }
+    out.push(s);
+    let right = expression(s, node["right"], level + 1);
+    out.emit(s, "    movq %rax, %rcx"); out.pop(s, "%rax");
+    out.require(s, node, left, "integer");
+    out.emit(s, "    movq %rax, %r8\n    movq %rcx, %rax");
+    out.require(s, node, right, "integer");
+    out.emit(s, "    movq %rax, %rcx\n    movq %r8, %rax");
+    if (op == "+" || op == "-" || op == "*") {
+        var instruction = "addq";
+        if (op == "-") { instruction = "subq"; }
+        if (op == "*") { instruction = "imulq"; }
+        out.emit(s, "    " + instruction + " %rcx, %rax\n    jo Lkn_overflow");
+        return "integer";
+    }
+    if (op == "/" || op == "%") {
+        let ready = out.label(s);
+        out.emit(s, "    testq %rcx, %rcx\n    jz Lkn_division\n    movabsq $-9223372036854775808, %rdx\n    cmpq %rdx, %rax\n    jne " + ready + "\n    cmpq $-1, %rcx\n    je Lkn_overflow\n" + ready + ":\n    cqto\n    idivq %rcx");
+        if (op == "%") { out.emit(s, "    movq %rdx, %rax"); }
+        return "integer";
+    }
+    let symbols = ["==", "!=", "<", "<=", ">", ">="];
+    let codes = ["e", "ne", "l", "le", "g", "ge"];
+    var i = 0;
+    while (i < length(symbols)) {
+        if (op == symbols[i]) {
+            out.emit(s, "    cmpq %rcx, %rax\n    set" + codes[i] + " %al\n    movzbq %al, %rax");
+            return "boolean";
+        }
+        i = i + 1;
+    }
+    return out.fail(s, node, "Native operator is not supported.");
+}
+
+export fn expression(s, id, level) {
+    if (s["failed"]) { return "invalid"; }
+    let node = s["nodes"][id];
+    if (level > 32) { return out.fail(s, node, "Native expression exceeds 32 levels."); }
+    let kind = node["kind"];
+    if (kind == "integer") {
+        var digits = node["text"];
+        while (length(digits) > 1 && text_slice(digits, 0, 1) == "0") {
+            digits = text_slice(digits, 1, length(digits));
+        }
+        out.emit(s, "    movabsq $" + digits + ", %rax"); return "integer";
+    }
+    if (kind == "boolean") {
+        var value = "0";
+        if (node["value"]) { value = "1"; }
+        out.emit(s, "    movq $" + value + ", %rax"); return "boolean";
+    }
+    if (kind == "text") {
+        let label = out.text_object(s, node["value"]);
+        out.emit(s, "    leaq " + label + "(%rip), %rax");
+        return "text";
+    }
+    if (kind == "list") {
+        out.call(s, "Lkn_list_new");
+        out.push(s);
+        let values = node["elements"];
+        var i = 0;
+        while (i < length(values)) {
+            out.pack(s, expression(s, values[i], level + 1));
+            out.emit(s, "    movq %rax, %rsi\n    movq (%rsp), %rdi");
+            out.call(s, "Lkn_list_append");
+            i = i + 1;
+        }
+        out.pop(s, "%rax");
+        return "list";
+    }
+    if (kind == "index") {
+        out.pack(s, expression(s, node["object"], level + 1)); out.push(s);
+        out.pack(s, expression(s, node["index"], level + 1));
+        out.emit(s, "    movq %rax, %rsi"); out.pop(s, "%rdi");
+        out.call(s, "Lkn_value_get"); return "value";
+    }
+    if (kind == "member") {
+        let alias = s["nodes"][node["object"]];
+        if (alias["kind"] != "name" || !map_has(s["aliases"], alias["name"])) {
+            return out.fail(s, node, "Native member requires an imported module alias.");
+        }
+        let globals = s["modules"][s["aliases"][alias["name"]]]["global_exports"];
+        if (!map_has(globals, node["name"])) { return out.fail(s, node, "Native module value is not exported."); }
+        out.emit(s, "    movq " + out.address(globals[node["name"]][0]) + ", %rax\n    testq %rax, %rax\n    jz Lkn_global_uninitialized");
+        return "value";
+    }
+    if (kind == "group") { return expression(s, node["value"], level + 1); }
+    if (kind == "name") {
+        let value = out.lookup(s, node["name"]);
+        if (type_of(value) != "list") { return out.fail(s, node, "Native name is not a local initialized binding."); }
+        out.emit(s, "    movq " + out.address(value[0]) + ", %rax");
+        if (value[0] < 0) { out.emit(s, "    testq %rax, %rax\n    jz Lkn_global_uninitialized"); }
+        return value[1];
+    }
+    if (kind == "assign") {
+        let value = out.lookup(s, node["name"]);
+        if (type_of(value) != "list") { return out.fail(s, node, "Native assignment requires an existing local binding."); }
+        if (!value[2]) { return out.fail(s, node, "Native assignment cannot change an immutable binding."); }
+        let assigned = expression(s, node["value"], level + 1);
+        if (value[1] == "value") { out.pack(s, assigned); }
+        else { out.require(s, node, assigned, value[1]); }
+        out.emit(s, "    movq %rax, " + out.address(value[0])); return value[1];
+    }
+    if (kind == "unary") {
+        let value = expression(s, node["operand"], level + 1);
+        if (node["operator"] == "-") {
+            out.require(s, node, value, "integer");
+            out.emit(s, "    negq %rax\n    jo Lkn_overflow"); return "integer";
+        }
+        out.require(s, node, value, "boolean");
+        out.emit(s, "    xorq $1, %rax"); return "boolean";
+    }
+    if (kind == "binary") { return binary(s, node, level); }
+    if (kind == "call") { return invocation(s, node, level); }
+    return out.fail(s, node, "Expression is outside native profile 3.");
+}

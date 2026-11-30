@@ -1,0 +1,21 @@
+{
+  "name": "Kelorin",
+  "languageId": "kelorin",
+  "extensions": [
+    ".kn"
+  ],
+  "mimeTypes": [
+    "text/x-kelorin"
+  ],
+  "sourceEncoding": "UTF-8",
+  "lineEndings": [
+    "LF",
+    "CRLF"
+  ],
+  "fileIcon": "./resources/kelorin-document-256.png",
+  "desktopIconFormats": {
+    "ico": "./resources/kelorin-document.ico",
+    "icns": "./resources/kelorin-document.icns"
+  },
+  "documentIdentity": "Canonical paper silhouette with exterior Kelorin logo badge at the lower right."
+}

@@ -1,0 +1,16 @@
+// ==========================================================================
+// KELORIN / Shared module state
+//
+// File     : examples/compiler/counter.kn
+// Purpose  : Shared module state.
+// Contract : Bounded operations with explicit validation and ownership.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+var value = 0;
+
+export fn next() {
+    value = value + 1;
+    return value;
+}

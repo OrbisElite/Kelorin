@@ -1,0 +1,19 @@
+// ==========================================================================
+// KELORIN / Tests
+//
+// File     : examples/project/tests.kn
+// Purpose  : Verify the included input through the public application
+//            interface.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "main.kn" as application;
+fn main() {
+    let input = application.read_input();
+    assert(result_is_ok(input));
+    assert(result_value(input)[0] == "Kelorin local project");
+    assert(length(result_value(input)) == 3);
+    print("Project tests passed");
+}

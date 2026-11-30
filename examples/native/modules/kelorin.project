@@ -1,0 +1,13 @@
+# ==========================================================================
+# KELORIN / Native example project
+#
+# File     : examples/native/modules/kelorin.project
+# Purpose  : Provide reproducible bytecode and native project entry points.
+# Contract : The example assertions serve as this project's smoke test.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+format = 1
+entry = main.kn
+test = main.kn

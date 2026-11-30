@@ -1,0 +1,16 @@
+// ==========================================================================
+// KELORIN / Text
+//
+// File     : examples/modules/text.kn
+// Purpose  : Expose a greeting while keeping the prefix local to this
+//            module.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+let prefix = "Hello, ";
+
+export fn greeting(name) {
+    return prefix + name;
+}

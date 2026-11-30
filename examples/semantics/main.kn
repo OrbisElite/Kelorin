@@ -1,0 +1,24 @@
+// ==========================================================================
+// KELORIN / Semantic inspection example
+//
+// File     : examples/semantics/main.kn
+// Purpose  : Inspect a closure and its exported interface without running it.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../compiler/selfhost/semantics.kn" as semantics;
+import "../../compiler/selfhost/interfaces.kn" as interfaces;
+
+fn main() {
+    let report = semantics.analyze(
+        "export fn answer() { return value; } let value = 42;", "example.kn");
+    assert(report["ok"]);
+    let summary = interfaces.describe(report);
+
+    print("Kelorin-authored semantic analysis");
+    print(summary["exports"][0]["name"]);
+    print(report["references"][0]["status"]);
+    print(length(report["captures"]));
+}

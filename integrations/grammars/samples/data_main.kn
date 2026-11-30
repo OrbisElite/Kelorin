@@ -1,0 +1,33 @@
+// ==========================================================================
+// KELORIN / Main
+//
+// File     : examples/data/main.kn
+// Purpose  : Summarize text using maps, lists, and reusable Kelorin modules.
+// Scope    : Independent, general-purpose Kelorin development.
+// Maintain : preserve first-seen key order and explicit case-sensitive
+//            matching.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../library/text.kn" as text;
+
+fn main() {
+    let words = text.split_nonempty("Kelorin global Kelorin developers", " ");
+    let counts = map();
+    var index = 0;
+    while (index < length(words)) {
+        let word = words[index];
+        if (map_has(counts, word)) {
+            map_set(counts, word, counts[word] + 1);
+        } else {
+            map_set(counts, word, 1);
+        }
+        index = index + 1;
+    }
+    let keys = map_keys(counts);
+    print(text_join(keys, ", "));
+    print(counts["Kelorin"]);
+    assert(length(keys) == 3);
+    assert(text.starts_with(keys[0], "Kel"));
+}

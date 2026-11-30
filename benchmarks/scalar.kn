@@ -1,0 +1,25 @@
+// ==========================================================================
+// KELORIN / Scalar workload
+//
+// File     : benchmarks/scalar.kn
+// Purpose  : Provide a repeatable arithmetic and control-flow workload.
+// Contract : Correctness is checked before timing; no cross-language claims.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn sum(limit) {
+    var index = 0;
+    var total = 0;
+    while (index < limit) {
+        total = total + index;
+        index = index + 1;
+    }
+    return total;
+}
+
+fn main() {
+    let value = sum(20000);
+    assert(value == 199990000);
+    print(value);
+}

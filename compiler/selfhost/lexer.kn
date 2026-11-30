@@ -1,0 +1,198 @@
+// ==========================================================================
+// KELORIN / Lexer
+//
+// File     : compiler/selfhost/lexer.kn
+// Purpose  : Tokenize a bounded source buffer using only Kelorin language
+//            APIs.
+// Scope    : Independent, general-purpose Kelorin development.
+// Contract : compatible result API plus structured analysis and byte spans.
+// Limits   : 16 KiB input and 2048 tokens, including the final end token.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+
+import "diagnostics.kn" as diagnostics;
+
+let words = ["fn", "let", "var", "if", "else", "while", "return",
+            "true", "false", "import", "as", "export"];
+
+// Decoded string values are separate from their original source byte spans.
+
+fn token(kind, text, line, column) {
+    let value = map();
+    map_set(value, "kind", kind);
+    map_set(value, "text", text);
+    map_set(value, "line", line);
+    map_set(value, "column", column);
+    return value;
+}
+
+fn peek(state, offset) {
+    let position = state["position"] + offset;
+    if (position >= length(state["source"])) { return 0; }
+    return state["source"][position];
+}
+
+fn advance(state) {
+    let value = peek(state, 0);
+    map_set(state, "position", state["position"] + 1);
+    if (value == 10) {
+        map_set(state, "line", state["line"] + 1);
+        map_set(state, "column", 1);
+    } else {
+        map_set(state, "column", state["column"] + 1);
+    }
+    return value;
+}
+
+fn letter(value) {
+    return (value >= 65 && value <= 90) ||
+        (value >= 97 && value <= 122) || value == 95;
+}
+
+fn digit(value) { return value >= 48 && value <= 57; }
+
+fn decoded(state, start, end) {
+    return result_value(bytes_to_text(bytes_slice(state["source"], start, end)));
+}
+
+fn failure(code, message) { return result_error(code, message); }
+
+fn scan(state) {
+    var skipping = true;
+    while (skipping) {
+        var value = peek(state, 0);
+        while (value == 32 || value == 9 || value == 13 || value == 10) {
+            advance(state);
+            value = peek(state, 0);
+        }
+        if (value == 47 && peek(state, 1) == 47) {
+            while (peek(state, 0) != 0 && peek(state, 0) != 10) { advance(state); }
+        } else { skipping = false; }
+    }
+    let line = state["line"];
+    let column = state["column"];
+    let start = state["position"];
+    map_set(state, "start_offset", start);
+    map_set(state, "start_line", line);
+    map_set(state, "start_column", column);
+    let first = peek(state, 0);
+    if (first == 0) { return result_ok(token("end", "", line, column)); }
+    if (letter(first)) {
+        while (letter(peek(state, 0)) || digit(peek(state, 0))) { advance(state); }
+        let text = decoded(state, start, state["position"]);
+
+        var kind = "name";
+        var index = 0;
+        while (index < length(words)) {
+            if (words[index] == text) { kind = text; }
+            index = index + 1;
+        }
+        return result_ok(token(kind, text, line, column));
+    }
+    if (digit(first)) {
+        while (digit(peek(state, 0))) { advance(state); }
+        return result_ok(token("integer", decoded(state, start, state["position"]), line, column));
+    }
+    if (first == 34) {
+        advance(state);
+        let contents = [];
+        while (peek(state, 0) != 0 && peek(state, 0) != 34) {
+            var value = advance(state);
+            if (value == 10 || value == 13) {
+                return failure("line_break", "String contains an unescaped line break.");
+            }
+            if (value == 92) {
+                if (peek(state, 0) == 0) {
+                    return failure("escape", "Unterminated escape sequence.");
+                }
+                value = advance(state);
+                if (value == 110) { value = 10; }
+                else if (value == 114) { value = 13; }
+                else if (value == 116) { value = 9; }
+                else if (value != 92 && value != 34) {
+                    return failure("escape", "Unknown string escape.");
+                }
+            }
+            list_append(contents, value);
+        }
+        if (peek(state, 0) == 0) { return failure("string", "Unterminated string."); }
+        advance(state);
+        let text = result_value(bytes_to_text(bytes(contents)));
+        return result_ok(token("text", text, line, column));
+    }
+    advance(state);
+    var combined = false;
+    if (peek(state, 0) == 61 &&
+        (first == 61 || first == 33 || first == 60 || first == 62)) {
+        advance(state);
+        combined = true;
+    } else if ((first == 38 && peek(state, 0) == 38) ||
+        (first == 124 && peek(state, 0) == 124)) {
+        advance(state);
+        combined = true;
+    }
+    if (first > 127) { return failure("character", "Unexpected character."); }
+    if (!combined && !text_contains("(){}[];,.+-*/%!<>=", result_value(bytes_to_text(bytes([first]))))) {
+        return failure("character", "Unexpected character.");
+    }
+    let text = decoded(state, start, state["position"]);
+    return result_ok(token(text, text, line, column));
+}
+
+// Analysis preserves the original scanner failure and its source coordinates.
+
+export fn analyze(source, path) {
+    assert(type_of(source) == "text");
+    assert(type_of(path) == "text");
+    let report = map();
+    let tokens = [];
+    let errors = [];
+    map_set(report, "ok", false);
+    map_set(report, "tokens", tokens);
+    map_set(report, "diagnostics", errors);
+    let data = bytes_from_text(source);
+    if (length(data) > capacity.source()) {
+        let point = diagnostics.position(0, 1, 1);
+        list_append(errors, diagnostics.create("source_limit", "Source exceeds the selected byte limit.", path, point, point));
+        return report;
+    }
+    let state = map();
+    map_set(state, "source", data);
+    map_set(state, "position", 0);
+    map_set(state, "line", 1);
+    map_set(state, "column", 1);
+    while (length(tokens) < capacity.tokens()) {
+        let scanned = scan(state);
+        if (!result_is_ok(scanned)) {
+            let start = diagnostics.position(state["start_offset"], state["start_line"], state["start_column"]);
+            let end = diagnostics.position(state["position"], state["line"], state["column"]);
+            list_append(errors, diagnostics.create(result_code(scanned), result_message(scanned), path, start, end));
+            return report;
+        }
+        let value = result_value(scanned);
+        map_set(value, "offset", state["start_offset"]);
+        map_set(value, "end_offset", state["position"]);
+        map_set(value, "end_line", state["line"]);
+        map_set(value, "end_column", state["column"]);
+        list_append(tokens, value);
+        if (value["kind"] == "end") {
+            map_set(report, "ok", true);
+            return report;
+        }
+    }
+    let point = diagnostics.position(state["position"], state["line"], state["column"]);
+    list_append(errors, diagnostics.create("token_limit", "Source exceeds the selected token limit.", path, point, point));
+    return report;
+}
+
+// Existing clients keep the same result codes and token fields.
+
+export fn tokenize(source) {
+    let report = analyze(source, "");
+    if (report["ok"]) { return result_ok(report["tokens"]); }
+    let error = report["diagnostics"][0];
+    return result_error(error["code"], error["message"]);
+}

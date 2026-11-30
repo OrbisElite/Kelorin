@@ -1,0 +1,227 @@
+// ==========================================================================
+// KELORIN / Kelorin-authored lowering
+//
+// File     : compiler/selfhost/lowering.kn
+// Purpose  : Translate retained syntax into verified environment-based instructions.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+
+import "parser.kn" as parser;
+import "ir.kn" as ir;
+import "ir_verify.kn" as verifier;
+
+fn job(jobs, action, node, body, target, patch) {
+    if (node < 0) { return; }
+    let value = map();
+    map_set(value, "action", action);
+    map_set(value, "node", node);
+    map_set(value, "body", body);
+    map_set(value, "target", target);
+    map_set(value, "patch", patch);
+    list_append(jobs, value);
+}
+
+fn visit(jobs, node, body) { job(jobs, "visit", node, body, 0, 0); }
+
+fn sequence(jobs, items, body) {
+    var index = length(items);
+    while (index > 0) { index = index - 1; visit(jobs, items[index], body); }
+}
+
+fn operator(value) {
+    let symbols = ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">="];
+    let operations = ["add", "sub", "mul", "div", "mod", "eq", "ne", "lt", "le", "gt", "ge"];
+    var index = 0;
+    while (index < length(symbols)) {
+        if (symbols[index] == value) { return operations[index]; }
+        index = index + 1;
+    }
+    return "invalid";
+}
+
+fn exported(state, body, node) {
+    if (map_has(node, "exported") && node["exported"]) { ir.emit(state, body, "export", node["name"], node); }
+}
+
+fn finish(state, action, body, node) {
+    if (action == "binding") {
+        var op = "let";
+        if (node["mutable"]) { op = "var"; }
+        ir.emit(state, body, op, node["name"], node);
+        exported(state, body, node);
+    } else if (action == "binary") { ir.emit(state, body, operator(node["operator"]), 0, node); }
+    else if (action == "unary") {
+        var op = "not";
+        if (node["operator"] == "-") { op = "neg"; }
+        ir.emit(state, body, op, 0, node);
+    } else if (action == "assign") { ir.emit(state, body, "set", node["name"], node); }
+    else if (action == "call") { ir.emit(state, body, "call", length(node["arguments"]), node); }
+    else if (action == "list") { ir.emit(state, body, "list", length(node["elements"]), node); }
+    else if (action == "member") { ir.emit(state, body, "member", node["name"], node); }
+    else if (action == "function_end") {
+        ir.emit(state, body, "unit", 0, node);
+        ir.emit(state, body, "return", 0, node);
+    } else { ir.emit(state, body, action, 0, node); }
+}
+
+// Resume jobs after their children. Bodies remain separate, while function creation
+// stays in its original lexical environment. The iterative queue also handles long
+// left-associated expressions without recursive lowering calls.
+
+fn lower(state, syntax) {
+    let jobs = [];
+    let nodes = syntax["nodes"];
+    visit(jobs, syntax["root"], 0);
+    while (length(jobs) > 0 && !state["failed"]) {
+        let work = list_pop(jobs);
+        let body = work["body"];
+        let id = work["node"];
+        let node = nodes[id];
+        let action = work["action"];
+        let kind = node["kind"];
+        if (action == "patch") { ir.patch(state, body, work["patch"]); }
+        else if (action == "if_condition") {
+            let branch = ir.emit(state, body, "jump_false", 0, node);
+            job(jobs, "if_then", id, body, 0, branch);
+            visit(jobs, node["then"], body);
+        } else if (action == "if_then") {
+            let end = ir.emit(state, body, "jump", 0, node);
+            ir.patch(state, body, work["patch"]);
+            job(jobs, "patch", id, body, 0, end);
+            visit(jobs, node["otherwise"], body);
+        } else if (action == "while_condition") {
+            let end = ir.emit(state, body, "jump_false", 0, node);
+            job(jobs, "while_body", id, body, work["target"], end);
+            visit(jobs, node["body"], body);
+        } else if (action == "while_body") {
+            ir.emit(state, body, "jump", work["target"], node);
+            ir.patch(state, body, work["patch"]);
+        } else if (action == "logical") {
+            var op = "and";
+            if (node["operator"] == "||") { op = "or"; }
+            let end = ir.emit(state, body, op, 0, node);
+            job(jobs, "patch", id, body, 0, end);
+            job(jobs, "boolean", id, body, 0, 0);
+            visit(jobs, node["right"], body);
+        } else if (action != "visit") { finish(state, action, body, node); }
+        else if (kind == "module") {
+            job(jobs, "halt", id, body, 0, 0);
+            sequence(jobs, node["items"], body);
+        } else if (kind == "block") {
+            ir.emit(state, body, "enter", 0, node);
+            job(jobs, "leave", id, body, 0, 0);
+            sequence(jobs, node["items"], body);
+        } else if (kind == "function") {
+            let bodies = state["module"]["bodies"];
+            if (length(bodies) >= capacity.bodies()) { ir.fail(state, "ir_body_limit", "Lowering exceeds the selected body limit.", node); }
+            else {
+                let parameters = [];
+                var index = 0;
+                while (index < length(node["parameters"])) {
+                    list_append(parameters, nodes[node["parameters"][index]]["name"]);
+                    index = index + 1;
+                }
+                let child = length(bodies);
+                list_append(bodies, ir.body("function", node["name"], parameters, body));
+                ir.emit(state, body, "function", child, node);
+                exported(state, body, node);
+                job(jobs, "function_end", id, child, 0, 0);
+                sequence(jobs, nodes[node["body"]]["items"], child);
+            }
+        } else if (kind == "binding") {
+            job(jobs, "binding", id, body, 0, 0);
+            if (node["initializer"] < 0) { ir.emit(state, body, "unit", 0, node); }
+            else { visit(jobs, node["initializer"], body); }
+        } else if (kind == "import") {
+            let paths = state["import_paths"];
+            let imports = state["module"]["imports"];
+            if (!map_has(paths, node["path"])) {
+                if (length(imports) >= 32) { ir.fail(state, "ir_import_limit", "Lowering exceeds 32 imports.", node); }
+                else { map_set(paths, node["path"], length(imports)); list_append(imports, node["path"]); }
+            }
+            if (!state["failed"]) {
+                ir.emit(state, body, "import", paths[node["path"]], node);
+                ir.emit(state, body, "let", node["alias"], node);
+            }
+        } else if (kind == "if") {
+            job(jobs, "if_condition", id, body, 0, 0);
+            visit(jobs, node["condition"], body);
+        } else if (kind == "while") {
+            job(jobs, "while_condition", id, body, length(state["module"]["bodies"][body]["code"]), 0);
+            visit(jobs, node["condition"], body);
+        } else if (kind == "return") {
+            job(jobs, "return", id, body, 0, 0);
+            if (node["value"] < 0) { ir.emit(state, body, "unit", 0, node); }
+            else { visit(jobs, node["value"], body); }
+        } else if (kind == "expression") {
+            job(jobs, "pop", id, body, 0, 0);
+            visit(jobs, node["value"], body);
+        } else if (kind == "group") { visit(jobs, node["value"], body); }
+        else if (kind == "integer") { ir.emit(state, body, "int", node["text"], node); }
+        else if (kind == "text") { ir.emit(state, body, "text", node["value"], node); }
+        else if (kind == "boolean") {
+            var op = "false";
+            if (node["value"]) { op = "true"; }
+            ir.emit(state, body, op, 0, node);
+        } else if (kind == "name") { ir.emit(state, body, "load", node["name"], node); }
+        else if (kind == "binary") {
+            if (node["operator"] == "&&" || node["operator"] == "||") { job(jobs, "logical", id, body, 0, 0); }
+            else { job(jobs, "binary", id, body, 0, 0); visit(jobs, node["right"], body); }
+            visit(jobs, node["left"], body);
+        } else if (kind == "unary") {
+            job(jobs, "unary", id, body, 0, 0);
+            visit(jobs, node["operand"], body);
+        } else if (kind == "assign") {
+            job(jobs, "assign", id, body, 0, 0);
+            visit(jobs, node["value"], body);
+        } else if (kind == "call") {
+            job(jobs, "call", id, body, 0, 0);
+            sequence(jobs, node["arguments"], body);
+            visit(jobs, node["object"], body);
+        } else if (kind == "list") {
+            job(jobs, "list", id, body, 0, 0);
+            sequence(jobs, node["elements"], body);
+        } else if (kind == "member") {
+            job(jobs, "member", id, body, 0, 0);
+            visit(jobs, node["object"], body);
+        } else if (kind == "index") {
+            job(jobs, "index", id, body, 0, 0);
+            visit(jobs, node["index"], body);
+            visit(jobs, node["object"], body);
+        }
+    }
+}
+
+// Advisory semantic findings do not gate lowering. Reads and writes retain their
+// names for runtime lookup, including forward captures and branch-dependent names.
+
+export fn build(source, path) {
+    let syntax = parser.parse(source, path);
+    let report = map();
+    map_set(report, "ok", false);
+    map_set(report, "diagnostics", syntax["diagnostics"]);
+    map_set(report, "module", -1);
+    map_set(report, "verification", -1);
+    if (!syntax["ok"]) { return report; }
+    let module = ir.create(path, length(bytes_from_text(source)));
+    list_append(module["bodies"], ir.body("module", "", [], -1));
+    let state = map();
+    map_set(state, "module", module);
+    map_set(state, "failed", false);
+    map_set(state, "diagnostics", []);
+    map_set(state, "instructions", 0);
+    map_set(state, "import_paths", map());
+    lower(state, syntax);
+    map_set(report, "diagnostics", state["diagnostics"]);
+    if (state["failed"]) { return report; }
+    let verification = verifier.verify(module);
+    map_set(report, "verification", verification);
+    if (!verification["ok"]) { map_set(report, "diagnostics", verification["diagnostics"]); return report; }
+    map_set(report, "module", module);
+    map_set(report, "ok", true);
+    return report;
+}

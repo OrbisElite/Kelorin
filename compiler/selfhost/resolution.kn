@@ -1,0 +1,94 @@
+// ==========================================================================
+// KELORIN / Lexical name resolution
+//
+// File     : compiler/selfhost/resolution.kn
+// Purpose  : Separate fixed targets from execution-dependent candidates.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "symbols.kn" as symbols;
+import "diagnostics.kn" as diagnostics;
+
+fn candidates(model, reference) {
+    let values = [];
+    var scope = reference["scope"];
+    var guaranteed = false;
+    while (scope >= 0 && !guaranteed) {
+        let names = model["scopes"][scope]["names"];
+        if (map_has(names, reference["name"])) {
+            let declarations = names[reference["name"]];
+            var index = 0;
+            while (index < length(declarations)) {
+                let id = declarations[index];
+                let symbol = model["symbols"][id];
+                let external = symbol["owner"] != reference["owner"];
+                let earlier = symbol["order"] < reference["order"];
+                if (external || earlier || reference["repeated"]) {
+                    list_append(values, id);
+                    if (symbol["kind"] == "builtin" || (!external && earlier &&
+                        !symbol["conditional"] && !symbol["repeated"])) { guaranteed = true; }
+                }
+                index = index + 1;
+            }
+        }
+        scope = model["scopes"][scope]["parent"];
+    }
+    return values;
+}
+
+// Candidate captures describe lexical dependencies, not allocation or lifetime
+// lowering. Captured environments remain mutable containers in the current VM.
+
+export fn resolve(model) {
+    var index = 0;
+    var edges = 0;
+    while (index < length(model["references"])) {
+        let reference = model["references"][index];
+        let values = candidates(model, reference);
+        edges = edges + length(values);
+        if (edges > 512) {
+            let node = model["syntax"]["nodes"][reference["node"]];
+            list_append(model["diagnostics"], diagnostics.create("resolution_limit",
+                "Semantic resolution exceeds 512 candidate edges.", model["path"], node, node));
+            return false;
+        }
+        map_set(reference, "candidates", values);
+        var status = "unresolved";
+        if (length(values) > 0) { status = "deferred"; }
+        if (length(values) == 1) {
+            let symbol = model["symbols"][values[0]];
+            if (symbol["kind"] == "builtin" || (symbol["owner"] == reference["owner"] &&
+                symbol["order"] < reference["order"] && !symbol["conditional"] &&
+                !symbol["repeated"])) {
+                status = "resolved";
+                map_set(reference, "symbol", values[0]);
+            }
+        }
+        map_set(reference, "status", status);
+        if (status == "unresolved") {
+            symbols.finding(model, "unresolved_name", "No visible declaration can supply this name if evaluated.", reference["node"], "if_evaluated");
+        }
+        if (status == "resolved" && reference["access"] == "write" &&
+            !model["symbols"][reference["symbol"]]["mutable"]) {
+            symbols.finding(model, "immutable_write", "The resolved binding cannot be reassigned if reached.", reference["node"], "if_evaluated");
+        }
+        var candidate = 0;
+        while (candidate < length(values)) {
+            let symbol = model["symbols"][values[candidate]];
+            if (reference["owner"] >= 0 && symbol["owner"] != reference["owner"]) {
+                let capture = map();
+                map_set(capture, "function", reference["owner"]);
+                map_set(capture, "reference", index);
+                map_set(capture, "symbol", values[candidate]);
+                map_set(capture, "access", reference["access"]);
+                map_set(capture, "status", status);
+                list_append(model["captures"], capture);
+            }
+            candidate = candidate + 1;
+        }
+        index = index + 1;
+    }
+    return true;
+}

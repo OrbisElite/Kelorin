@@ -1,0 +1,16 @@
+# ==========================================================================
+# KELORIN / Source attributes
+#
+# Purpose  : Declare Kelorin source identity for tooling that understands it.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+*.kn text eol=lf
+*.kn linguist-language=Kelorin
+*.kn linguist-detectable=true
+
+# Generated and host-local build trees stay outside language statistics.
+build/** linguist-vendored
+dist/** linguist-vendored

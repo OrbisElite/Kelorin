@@ -1,0 +1,238 @@
+================================================================================
+                                  KELORIN
+                       PROPRIETARY SOFTWARE LICENSE
+================================================================================
+
+                                  Version 1.0
+                           © Orbis Elite, Inc.
+
+          WORLDWIDE DEVELOPER USE · CONTROLLED SOFTWARE DISTRIBUTION
+
+This License establishes the rights and safeguards governing Kelorin software and related materials. It grants developers and organizations worldwide a clear right to use Kelorin to create and distribute their own software, while protecting the Kelorin compiler, runtime, source code, and official identity from unauthorized distribution or misrepresentation.
+
+Kelorin is an independent, general-purpose programming language created and stewarded by Orbis Elite, Inc. Its use is intended for software projects worldwide and is not limited to a particular product, organization, or platform.
+
+RELEASE REVIEW STATUS
+
+This project-specific License is a release draft and requires review by qualified legal counsel before public distribution. Confirm the licensing entity, jurisdiction, release scope, notices, and enforceability of each provision for the intended markets.
+
+01. AGREEMENT AND ACCEPTANCE
+
+This Kelorin Proprietary Software License (the “License”) is an agreement between the licensing entity named in the official Kelorin release (“Licensor”) and the person or organization exercising rights under it (“You”). You accept this License by installing, accessing, executing, copying, or distributing any covered Kelorin Material. If You accept on behalf of an organization, You confirm that You have authority to bind it; references to “You” then include that organization and its authorized personnel.
+
+You must have legal capacity to accept this License. If You do not accept it, do not exercise the permissions it grants. Rights that applicable law grants independently of this License are not removed by this acceptance clause.
+
+02. DEFINITIONS
+
+“Kelorin” means the independent general-purpose programming language named Kelorin, identified by the .kn source-file extension and the kelorin language identifier.
+
+“Kelorin Materials” means the compiler, interpreter, virtual machine, runtime, standard library, build tools, package tools, language server, source code, object code, bytecode specifications, language specifications, documentation, examples, tests, and other materials that an official Kelorin release identifies as governed by this License.
+
+“Redistributable Runtime Component” means a specific runtime or library file that an official release manifest expressly marks as redistributable with applications built using Kelorin. A component is not redistributable merely because it is technically bundled with a release.
+
+“Interoperability Materials” means the public file-type metadata, syntax grammar, editor language configuration, protocol descriptions, integration templates, and approved .kn source-file icon assets expressly listed in the release manifest as reusable for Kelorin recognition and support.
+
+“Your Application” means a program, library, service, or other work authored by You using Kelorin, excluding the Kelorin Materials themselves and any third-party components governed by separate terms.
+
+“Official Release” means a distribution published by or for Licensor and clearly identified as an official Kelorin release, including its version and governing license version.
+
+“Release Manifest” means the machine-readable inventory shipped with an Official Release that identifies included files, their roles, version information, and any special redistribution status.
+
+03. COVERED MATERIAL AND BOUNDARIES
+
+This License applies only to Kelorin Materials that are identified by an Official Release or accompanied by a notice selecting this License. A file with a separate license notice is governed by that separate notice for the relevant file. Third-party materials are not relicensed by this License, even if an Official Release distributes them alongside Kelorin Materials.
+
+Kelorin language ideas, syntax concepts, programming techniques, interfaces, file extensions, and general know-how are not granted as exclusive property by this License. This License covers only rights in the particular Kelorin Materials over which Licensor has authority to grant rights. It does not claim ownership of independently created work or of rights belonging to another person.
+
+04. GLOBAL DEVELOPMENT GRANT
+
+Subject to this License, Licensor grants You a non-exclusive, worldwide, royalty-free license, for the duration of the applicable rights, to:
+
+1. download, install, execute, and use the unmodified Kelorin Materials for personal, educational, research, organizational, and commercial software development;
+2. write, compile, run, test, debug, maintain, and deploy Your Applications for any lawful general-purpose use;
+3. distribute Your Applications, in source or compiled form, to users worldwide, including through commercial distribution, provided You comply with Section 5;
+4. use an Official Release offline after obtaining it, without creating an account or connecting to a service for the core compile and run functions documented for that release;
+5. make reasonable backup copies for Your own use and disaster recovery;
+6. allow Your employees and contractors to use the Kelorin Materials on Your behalf for Your development work, provided You remain responsible for their compliance; and
+7. exercise rights in Interoperability Materials expressly granted by Section 6.
+
+The development grant applies to individuals, companies, educational institutions, public bodies, independent projects, and other lawful users. It does not require Your Application to be approved by Licensor or built for a particular product, platform, organization, or service. No usage royalty is due under this License solely because You create or distribute Your Application.
+
+05. APPLICATION DISTRIBUTION AND RUNTIME COMPONENTS
+
+You may distribute Your Application under terms You choose, including commercial, proprietary, or open distribution terms, if those terms govern Your Application and do not purport to replace this License for Kelorin Materials.
+
+You may include a Redistributable Runtime Component only when the applicable Release Manifest expressly allows it. You may distribute that component in unmodified object or executable form, only as part of Your Application or its installer, and only for the purpose of executing Your Application. You must retain the component’s accompanying notices in a reasonable location, such as a notices file, about page, or installer notice.
+
+You must not bundle a compiler, interpreter, development kit, build tool, source package, or other Kelorin Material unless its Release Manifest expressly grants that redistribution right or Licensor separately authorizes it in a written instrument. If a release does not state whether a component may be redistributed, treat it as not redistributable under this License. This restriction does not prevent You from distributing Your own Application when it contains no Kelorin Material that is restricted from redistribution.
+
+You are responsible for documenting any separate terms that apply to Your Application and for ensuring that recipients can distinguish Your terms from the terms governing included components.
+
+06. INTEROPERABILITY AND SOURCE-FILE IDENTITY
+
+Licensor grants You a worldwide, royalty-free, non-exclusive license to copy, adapt, and redistribute the Interoperability Materials for the limited purpose of adding, maintaining, or documenting Kelorin language support, .kn source-file recognition, syntax display, file association, or developer-tool interoperability.
+
+You may include the approved .kn source-file icon in a Kelorin integration, installer, editor extension, file-association package, or source-file display. When practical, use the supplied icon without altering its core design. You may resize it or convert its file format to meet a tool’s technical requirements, provided the result remains a faithful representation and is not used to suggest approval of unrelated software.
+
+For source or binary redistribution of Interoperability Materials, retain the attribution © Orbis Elite, Inc. and a reference to this License in a notice, metadata field, or accompanying documentation. Where a format cannot carry a notice, include it in the package documentation. Do not remove required notices from files that already contain them.
+
+This grant permits independent maintainers to prepare and submit Kelorin support for developer tools and software catalogs. It does not represent that any particular maintainer, editor, operating system, file-type catalog, package index, or registry has accepted or published that support. Their respective submission and review processes remain in force.
+
+07. MODIFICATION AND INTERNAL USE
+
+You may configure the Kelorin Materials for Your own permitted use, including by setting local paths, build options, or environment-specific settings. You may not publish or distribute a modified copy of Kelorin Materials unless a release manifest or separate written authorization expressly permits that distribution.
+
+Nothing in this License prevents You from independently creating a compiler, runtime, tool, or implementation from the published language behavior, public specifications, or general knowledge, subject to applicable law and any rights in particular protected expression. This clause does not grant access to confidential information, private source code, trade secrets, or non-public technical material.
+
+You may create private patches for internal evaluation and testing. Those patches remain subject to this License and may not be represented as an official Kelorin release. Licensor has no obligation to review, accept, merge, support, or maintain a patch.
+
+08. RESTRICTIONS
+
+Except for permissions expressly granted by this License or rights that applicable law does not allow Licensor to restrict, You must not:
+
+1. sell, lease, rent, sublicense, publish, host for third-party access, or otherwise distribute Kelorin Materials as a standalone product or service;
+2. modify or create a distributed derivative of Kelorin Materials, except for the Interoperability Materials permissions in Section 6 and any additional permission stated in a Release Manifest;
+3. remove, hide, falsify, or materially alter an attribution, license, security, provenance, or component-origin notice supplied with Kelorin Materials;
+4. use Kelorin names, logos, or icons to claim that Licensor sponsors, certifies, guarantees, or endorses Your Application without written authorization;
+5. use technical access controls supplied with the Kelorin Materials to gain access to a release, account, or component that You are not authorized to use;
+6. knowingly use the Kelorin Materials in a way that violates applicable law or infringes another person’s rights; or
+7. claim that this License grants a right it does not expressly grant.
+
+A restriction in this section applies only to the extent permitted by applicable law. It does not prohibit an act that applicable law affirmatively permits despite a contractual restriction.
+
+09. KELORIN NAME AND VISUAL IDENTITY
+
+The name Kelorin, its official marks, and its official source-file icon identify the language and its official materials. Section 6 provides a limited use right for language support and source-file recognition. All other uses must be accurate, must not mislead users about origin or endorsement, and remain subject to applicable law and any separately published brand-use terms.
+
+You may accurately state that Your Application is written in, supports, or was built using Kelorin. You may not name an independent product in a manner likely to imply that it is the official compiler or an official Kelorin distribution without Licensor’s written permission.
+
+10. OWNERSHIP AND RESERVATION
+
+As between You and Licensor, Licensor or its identified rights holders retain the rights they hold in the Kelorin Materials. The Kelorin Materials are licensed, not sold. Except for the express grants in this License, no right or permission is granted by implication, estoppel, exhaustion, or otherwise.
+
+You retain the rights You hold in Your Applications, original source code, data, and other independently created materials. This License does not transfer those rights to Licensor. It also does not grant You ownership of the Kelorin Materials, official identity, or any rights held by third-party component authors.
+
+Nothing in this License determines ownership where the relevant rights holder has not been identified or lacks authority to grant the rights. Licensor should publish the rights-holder and provenance information for an Official Release before making ownership claims about its contents.
+
+11. CONTRIBUTIONS AND FEEDBACK
+
+This License does not require You to submit code, documentation, issues, test results, or feedback. A submission is not accepted for inclusion merely because it is sent or made visible. Contributions intended for inclusion must follow the contribution terms published for the relevant Kelorin project or be covered by a separate written agreement.
+
+Do not submit material that You cannot lawfully provide under those contribution terms. Do not include confidential information, personal data, credentials, or third-party code without appropriate authority. Until Licensor publishes clear contribution terms, submissions may be declined or returned without review.
+
+If You voluntarily provide suggestions or feedback without a separate agreement, You grant Licensor a non-exclusive, worldwide, royalty-free right to use that feedback to evaluate, improve, document, and promote Kelorin. This feedback permission does not transfer ownership of Your Applications or confidential materials, and it does not obligate Licensor to use the feedback.
+
+12. SEPARATE COMPONENTS AND NOTICES
+
+An Official Release may include components governed by separate licenses. The Release Manifest must identify those components and provide or point to their applicable notices. This License does not expand, narrow, replace, or interpret a separate component license.
+
+If terms conflict, the separate license controls only for the component to which it applies. The rest of the Kelorin Materials remain governed by this License. You are responsible for reviewing separate notices relevant to the way You use or distribute a component.
+
+Licensor should not describe a release as containing no third-party components unless that statement has been checked against the complete release inventory and build inputs.
+
+13. PRIVACY, CONNECTIVITY, AND SECURITY
+
+This License does not require You to provide personal information, create an online account, or grant network access for local use of an Official Release’s documented core compiler and runtime functions. Optional network features, if any, must be described separately by the release that contains them.
+
+This License is not a privacy notice and does not authorize collection, retention, or disclosure of personal information. Any such processing must be described in a separate notice and comply with applicable law.
+
+You are responsible for assessing the Kelorin Materials and Your Applications for the security and operational requirements of Your use. Licensor does not promise that a release is free from vulnerabilities or suitable for a particular security-sensitive environment.
+
+14. UPDATES, RELEASES, AND SUPPORT
+
+Licensor may publish updates, new versions, or replacement materials at its discretion. This License does not obligate Licensor to release, update, support, or continue any Kelorin Material, target, platform, package, or integration.
+
+Each Official Release should identify its version, supported environments, material changes, required build inputs, license version, component notices, and any change to redistribution status. Unless a release expressly states otherwise, the license terms attached to the version You obtained govern that version and are not replaced merely because a later version is published.
+
+A later license version applies to a previously obtained release only if You separately accept it or the release terms clearly and lawfully provide for that result. No update retroactively removes a permission already granted for an earlier version, except where this License terminates under Section 16 or applicable law requires otherwise.
+
+15. LIMITED WARRANTY AND DISCLAIMER
+
+To the maximum extent permitted by applicable law, the Kelorin Materials are provided “as is” and “as available,” without a warranty or condition of any kind, whether express, implied, statutory, or otherwise. This includes implied warranties of merchantability, fitness for a particular purpose, title, and non-infringement, and any warranty arising from a course of dealing or usage of trade.
+
+Licensor does not warrant that the Kelorin Materials will satisfy Your requirements, operate without interruption, be compatible with every system, remain available, produce particular output, or be free of errors or harmful components. You are responsible for selecting, testing, and using the materials and for backing up Your work.
+
+Some jurisdictions do not permit the exclusion of particular warranties. In those jurisdictions, this section applies only to the extent the exclusion is permitted, and any mandatory statutory rights remain unaffected.
+
+16. TERM AND TERMINATION
+
+This License begins when You accept it and continues for the duration of the rights granted, unless terminated under this section. The grant for a version that You lawfully obtained is intended to continue on its stated terms; it is not revocable at will.
+
+If You materially breach this License, Licensor may give written notice describing the breach and allow thirty (30) days to cure it where it can reasonably be cured. If You fail to cure within that period, the permissions for the affected Kelorin Materials terminate. A breach that cannot reasonably be cured, or conduct that must stop immediately under applicable law, may result in immediate termination to the extent lawful.
+
+After termination, You must stop exercising the terminated permissions and delete or destroy non-redistributable Kelorin Materials under Your control, except for copies that must be retained by law or are held in routine backups not reasonably accessible in ordinary operation. Upon reasonable written request, You will confirm compliance.
+
+Termination does not revoke rights in Your Applications. It does not require recipients to stop using an Application that was lawfully distributed under Section 5 with only authorized Redistributable Runtime Components. Sections addressing ownership, restrictions, separate component notices, warranty, liability, dispute handling, and general terms continue to apply to the extent needed to give them effect.
+
+17. LIMITATION OF LIABILITY
+
+To the maximum extent permitted by applicable law, Licensor and the persons or entities acting on its behalf will not be liable for indirect, incidental, special, exemplary, punitive, or consequential loss, or for loss of profits, revenue, business, anticipated savings, goodwill, data, or use, arising from or relating to the Kelorin Materials or this License, even if advised that such loss was possible.
+
+To the maximum extent permitted by applicable law, the aggregate liability of Licensor for all claims arising from or relating to the Kelorin Materials or this License will not exceed the greater of (a) the amount You paid directly to Licensor for the specific Kelorin Materials giving rise to the claim during the twelve (12) months before the event, or (b) one hundred United States dollars (US $100).
+
+The limitations in this section do not apply to liability that applicable law does not permit a party to exclude or limit. They do not reduce a mandatory consumer right or remedy. Where a limitation is unenforceable, it will apply to the maximum enforceable extent.
+
+18. YOUR RESPONSIBILITY AND THIRD-PARTY RIGHTS
+
+You are responsible for Your Applications, the content they process, their deployment, and Your compliance with applicable laws and third-party obligations. You must obtain permissions required for data, content, libraries, services, or other materials You incorporate.
+
+This License does not require You to indemnify Licensor. Any indemnity obligation must be set out in a separate written agreement accepted by You. Licensor is responsible for identifying any separate component notices it includes in an Official Release to the extent required by applicable law and the relevant component terms.
+
+19. EXPORT AND REGULATED USE
+
+You must comply with export, import, sanctions, and trade-control rules that apply to You and Your use or distribution of the Kelorin Materials. You must not make materials available where doing so is prohibited by applicable law.
+
+No regulatory approval, safety certification, accessibility certification, or suitability for a regulated environment is granted or implied by this License. You are responsible for determining whether Your use meets applicable requirements. Mandatory rights and obligations imposed by law remain in force.
+
+20. NOTICES AND CONTACT
+
+Licensor must publish a working contact channel for formal notices with each public Official Release before relying on notice-dependent provisions of this License. Notices from You must identify the relevant release, the provision involved, and a reply channel. A notice takes effect when delivered as required by applicable law and the published channel’s reasonable procedures.
+
+A release should identify the correct legal entity granting the permissions. If “Orbis Elite, Inc.” is not the exact registered name of the licensing entity in a relevant jurisdiction, Licensor should correct the entity name in the release before publication.
+
+21. GOVERNING TERMS AND DISPUTE HANDLING
+
+This draft selects no governing law, exclusive court, arbitration body, or mandatory dispute process. Any such provision for a public release must be selected with qualified legal advice and must respect applicable consumer protections, employment rules, public-policy limits, and mandatory local law.
+
+Nothing in this License prevents You from bringing a claim in a forum that applicable law makes available to You. Nothing requires a person to waive a non-waivable right or remedy.
+
+22. GENERAL PROVISIONS
+
+This License is the complete agreement between You and Licensor concerning the covered Kelorin Materials, except for a separate written agreement that expressly governs the same materials. A separate release notice may clarify which files are covered, but may not silently remove a right granted by this License.
+
+If a provision is held unenforceable, it will be narrowed only to the extent necessary to make it enforceable where permitted. If narrowing is not possible, that provision will be severed and the remaining provisions will continue, subject to applicable law.
+
+A failure or delay in exercising a right is not a waiver of that right. A waiver must be written and limited to the specific matter stated. You may not assign this License or transfer permissions separately from Your permitted use without Licensor’s written consent, except that an organization may authorize its personnel and contractors as provided in Section 4. Licensor may assign the right to administer this License with the relevant Kelorin Materials, subject to the rights already granted to You.
+
+This License does not create a partnership, employment, agency, fiduciary, or joint-venture relationship. Headings are for navigation and do not change the meaning of the provisions. “Including” means including without limitation. Singular words may include the plural where the context permits.
+
+23. LANGUAGE AND INTERPRETATION
+
+The English text is the controlling text unless an Official Release identifies another controlling version in a legally effective manner. Translations may be provided for convenience. If a translation conflicts with the controlling text, the controlling text governs to the extent permitted by applicable law.
+
+The parties intend this License to be interpreted according to its express grants and limits, without expanding a restriction beyond the rights Licensor is authorized to grant. No provision is intended to limit lawful independent development, mandatory interoperability rights, or Your ownership of independently authored materials.
+
+24. ATTRIBUTION
+
+Where this License or a Release Manifest requires attribution, use this exact notice:
+
+© Orbis Elite, Inc.
+
+The notice identifies the attribution requested for Kelorin Materials. It does not replace this License or establish rights in material that Licensor is not authorized to license.
+
+25. RELEASE CHECKLIST
+
+Before using this License for a public distribution, the release owner should complete and verify all of the following:
+
+- identify the exact legal licensing entity and its jurisdiction;
+- set the effective date and release version;
+- publish a monitored legal-notice channel;
+- inventory Kelorin Materials and identify separately licensed components;
+- mark redistributable runtime components explicitly in the Release Manifest;
+- confirm the scope and provenance of the .kn interoperability assets;
+- verify the source code and build inputs are authorized for distribution;
+- review any country-specific, consumer, privacy, export, accessibility, or regulated-use requirements;
+- have qualified counsel review the final license against the intended distribution model; and
+- publish a stable copy of the terms with each governed release.
+
+This checklist is release guidance, not an additional condition imposed on individual developers by this License.

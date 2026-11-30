@@ -1,0 +1,21 @@
+// ==========================================================================
+// KELORIN / Retained-node capacity acceptance
+// File     : compiler/selfhost/parser_capacity.kn
+// Purpose  : Prove the node ceiling fails through a structured diagnostic.
+// Isolation: Runs independently so test workloads retain normal VM budgets.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "parser.kn" as parser;
+fn main() {
+    var source = "";
+    var i = 0;
+    while (i < 256) { source = source + "1;"; i = i + 1; }
+    let report = parser.parse(source, "capacity.kn");
+    assert(!report["ok"]);
+    assert(report["root"] == -1);
+    assert(report["diagnostics"][0]["code"] == "node_limit");
+    assert(length(report["nodes"]) == 512);
+    print("Self-hosting syntax node capacity tests passed.");
+}

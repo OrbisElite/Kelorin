@@ -1,0 +1,15 @@
+// ==========================================================================
+// KELORIN / Tests
+//
+// File     : tests.kn
+// Purpose  : Verify the application's public behavior.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "main.kn" as application;
+fn main() {
+    assert(application.greeting() == "Hello, Kelorin!");
+    print("Project tests passed");
+}

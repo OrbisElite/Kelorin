@@ -1,0 +1,20 @@
+// ==========================================================================
+// KELORIN / Kelorin-authored compilation example
+//
+// File     : examples/compiler/main.kn
+// Purpose  : Kelorin-authored compilation example.
+// Contract : Bounded operations with explicit validation and ownership.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "counter.kn" as first;
+import "counter.kn" as second;
+
+fn main() {
+    assert(first.next() == 1);
+    assert(second.next() == 2);
+    print("Kelorin-authored compilation");
+    print("Hello, 世界");
+    print(second.next());
+}

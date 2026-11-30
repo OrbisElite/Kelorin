@@ -1,0 +1,192 @@
+// ==========================================================================
+// KELORIN / Native module planning
+//
+// File     : compiler/selfhost/native_modules.kn
+// Purpose  : Native module planning.
+// Contract : Isolated namespaces, explicit exports, bounded acyclic graphs.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+import "parser.kn" as parser;
+import "native_support.kn" as out;
+
+export fn inspect(source, path) {
+    capacity.enable();
+    let syntax = parser.parse(source, path);
+    if (!syntax["ok"]) { return syntax; }
+
+    let imports = [];
+    let nodes = syntax["nodes"];
+    let items = nodes[syntax["root"]]["items"];
+    var i = 0;
+    while (i < length(items)) {
+        let node = nodes[items[i]];
+        if (node["kind"] == "import") { list_append(imports, node["path"]); }
+        i = i + 1;
+    }
+    map_set(syntax, "imports", imports);
+    return syntax;
+}
+
+// Each module keeps independent functions, exports, and alias bindings.
+// Canonical identity resolution remains at the filesystem boundary.
+
+export fn plan(s, units, edges) {
+    let modules = [];
+    let schedule = [];
+    let identities = map();
+    var global_count = 0;
+    if (length(units) == 0 || length(units) > 32 || length(edges) != length(units)) {
+        out.fail(s, s["nodes"][s["root"]], "Native graph requires 1 through 32 modules and matching edges.");
+        return;
+    }
+    var index = 0;
+    while (index < length(units) && !s["failed"]) {
+        let unit = units[index];
+        let syntax = inspect(unit["source"], unit["path"]);
+        if (!syntax["ok"]) {
+            map_set(s, "failed", true);
+            map_set(s, "diagnostics", syntax["diagnostics"]);
+            return;
+        }
+        map_set(s, "path", unit["path"]);
+        map_set(s, "nodes", syntax["nodes"]);
+        map_set(s, "root", syntax["root"]);
+        let root = s["nodes"][s["root"]];
+        if (map_has(identities, unit["path"])) {
+            out.fail(s, root, "Native module identities must be unique.");
+            return;
+        }
+        map_set(identities, unit["path"], true);
+        if (length(edges[index]) != length(syntax["imports"])) {
+            out.fail(s, root, "Native imports require matching graph edges.");
+            return;
+        }
+        let functions = map();
+        let exports = map();
+        let aliases = map();
+        let names = map();
+        let globals = map();
+        let global_exports = map();
+        let initializers = [];
+        var item = 0;
+        var imported = 0;
+        while (item < length(root["items"]) && !s["failed"]) {
+            let id = root["items"][item];
+            let node = s["nodes"][id];
+            var name = "";
+            if (node["kind"] == "import") {
+                name = node["alias"];
+                let target = edges[index][imported];
+                if (type_of(target) != "integer" || target < 0 || target >= length(units)) {
+                    out.fail(s, node, "Native import target is unavailable.");
+                    return;
+                }
+                map_set(aliases, name, target);
+                imported = imported + 1;
+            } else if (node["kind"] == "function") {
+                name = node["name"];
+                if (length(schedule) >= 256) {
+                    out.fail(s, node, "Native program exceeds 256 functions.");
+                    return;
+                }
+                let arity = length(node["parameters"]);
+                if (arity > 16 || (name == "main" && (arity != 0 || index != 0 || node["exported"]))) {
+                    out.fail(s, node, "Native function arity or entry declaration exceeds its supported signature.");
+                    return;
+                }
+                let value = [length(schedule), arity, index, id];
+                map_set(functions, name, value);
+                if (node["exported"]) { map_set(exports, name, value); }
+                list_append(schedule, value);
+            } else if (node["kind"] == "binding") {
+                name = node["name"];
+                if (global_count >= 128) { out.fail(s, node, "Native program exceeds 128 globals."); return; }
+                global_count = global_count + 1;
+                let value = [-global_count, "value", node["mutable"]];
+                map_set(globals, name, value);
+                if (node["exported"]) { map_set(global_exports, name, value); }
+                list_append(initializers, id);
+            } else {
+                out.fail(s, node, "Native module accepts only function declarations, bindings, and imports; place execution in main.");
+                return;
+            }
+            if (map_has(names, name) || out.reserved(name)) {
+                out.fail(s, node, "Native declarations require unique, unexported entry names and cannot shadow builtins.");
+                return;
+            }
+            map_set(names, name, true);
+            item = item + 1;
+        }
+        let module = map();
+        map_set(module, "syntax", syntax);
+        map_set(module, "path", unit["path"]);
+        map_set(module, "functions", functions);
+        map_set(module, "exports", exports);
+        map_set(module, "aliases", aliases);
+        map_set(module, "globals", globals);
+        map_set(module, "global_exports", global_exports);
+        map_set(module, "initializers", initializers);
+        list_append(modules, module);
+        index = index + 1;
+    }
+    if (s["failed"]) { return; }
+    select(s, modules[0]);
+    if (!map_has(s["functions"], "main")) {
+        out.fail(s, s["nodes"][s["root"]], "Native program requires fn main().");
+        return;
+    }
+
+    // Completed dependencies may be shared; an active ancestor is a cycle.
+
+    let states = [];
+    let order = [];
+    index = 0;
+    while (index < length(modules)) { list_append(states, 0); index = index + 1; }
+    let stack = [[0, 0]];
+    list_set(states, 0, 1);
+    while (length(stack) > 0) {
+        let frame = stack[length(stack) - 1];
+        let current = frame[0];
+        let edge = frame[1];
+        if (edge == length(edges[current])) {
+            list_set(states, current, 2);
+            list_append(order, current);
+            list_pop(stack);
+        } else {
+            list_set(frame, 1, edge + 1);
+            let target = edges[current][edge];
+            if (states[target] == 1) {
+                out.fail(s, s["nodes"][s["root"]], "Cyclic native module imports are not supported.");
+                return;
+            }
+            if (states[target] == 0) {
+                list_set(states, target, 1);
+                list_append(stack, [target, 0]);
+            }
+        }
+    }
+    index = 0;
+    while (index < length(states)) {
+        if (states[index] != 2) {
+            out.fail(s, s["nodes"][s["root"]], "Native graph contains an unreachable module.");
+            return;
+        }
+        index = index + 1;
+    }
+    map_set(s, "modules", modules);
+    map_set(s, "schedule", schedule);
+    map_set(s, "initialization_order", order);
+    map_set(s, "global_count", global_count);
+}
+
+export fn select(s, module) {
+    map_set(s, "nodes", module["syntax"]["nodes"]);
+    map_set(s, "root", module["syntax"]["root"]);
+    map_set(s, "path", module["path"]);
+    map_set(s, "functions", module["functions"]);
+    map_set(s, "aliases", module["aliases"]);
+    map_set(s, "globals", module["globals"]);
+}

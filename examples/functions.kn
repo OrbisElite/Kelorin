@@ -1,0 +1,19 @@
+// ==========================================================================
+// KELORIN / Functions
+//
+// File     : examples/functions.kn
+// Purpose  : Demonstrate functions behavior with executable Kelorin source.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn twice(value) {
+    return value * 2;
+}
+
+fn main() {
+    let answer = twice(21);
+    print("The answer is:");
+    print(answer);
+}

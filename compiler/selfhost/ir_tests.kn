@@ -1,0 +1,307 @@
+// ==========================================================================
+// KELORIN / IR acceptance
+//
+// File     : compiler/selfhost/ir_tests.kn
+// Purpose  : Exercise lowering, malformed graphs, capacity, and serialization.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "lowering.kn" as lowering;
+import "ir_verify.kn" as verifier;
+import "ir_text.kn" as text;
+import "ir.kn" as ir;
+
+fn built(source) {
+    let report = lowering.build(source, "case.kn");
+    if (!report["ok"]) { print(report["diagnostics"][0]["code"]); }
+    assert(report["ok"]);
+    assert(report["verification"]["ok"]);
+    return report["module"];
+}
+
+fn rejected(module, expected) {
+    let report = verifier.verify(module);
+    assert(!report["ok"]);
+    if (report["diagnostics"][0]["code"] != expected) { print(report["diagnostics"][0]["code"]); }
+    assert(report["diagnostics"][0]["code"] == expected);
+}
+
+fn code(module) { return module["bodies"][0]["code"]; }
+
+fn instruction(op, arg) {
+    let point = map();
+    map_set(point, "offset", 0);
+    map_set(point, "end_offset", 0);
+    map_set(point, "line", 1);
+    map_set(point, "column", 1);
+    map_set(point, "end_line", 1);
+    map_set(point, "end_column", 1);
+    return ir.instruction(op, arg, point);
+}
+
+fn graph(instructions) {
+    let module = ir.create("graph.kn", 0);
+    let body = ir.body("module", "", [], -1);
+    map_set(body, "code", instructions);
+    list_append(module["bodies"], body);
+    return module;
+}
+
+export fn expressions() {
+    let module = built("var x = 1 + 2 * 3; x = x - 1; print(x);");
+    let values = code(module);
+    assert(values[0]["op"] == "int");
+    assert(values[3]["op"] == "mul");
+    assert(values[4]["op"] == "add");
+    assert(values[5]["op"] == "var");
+    assert(values[9]["op"] == "set");
+    assert(values[10]["op"] == "pop");
+    assert(values[length(values) - 1]["op"] == "halt");
+}
+
+export fn functions() {
+    let module = built("export fn outer(x) { fn next() { return x; } return next; }");
+    assert(length(module["bodies"]) == 3);
+    assert(module["bodies"][1]["parameters"][0] == "x");
+    assert(module["bodies"][2]["parent"] == 1);
+    assert(module["bodies"][1]["code"][0]["op"] == "function");
+    assert(module["bodies"][2]["code"][0]["op"] == "load");
+    assert(code(module)[1]["op"] == "export");
+    assert(verifier.verify(module)["bodies"][2]["reachable"] == 2);
+}
+
+export fn control_flow() {
+    let module = built("var x = 0; while (x < 3) { if (x == 1) x = x + 1; else x = x + 2; }");
+    let report = verifier.verify(module);
+    assert(report["ok"]);
+    assert(report["bodies"][0]["reachable"] == length(code(module)));
+    assert(report["bodies"][0]["maximum_stack"] == 2);
+}
+
+export fn short_circuit() {
+    let module = built("false && missing; true || missing; !false;");
+    let values = code(module);
+    assert(values[1]["op"] == "and");
+    assert(values[1]["arg"] == 4);
+    assert(values[3]["op"] == "boolean");
+    assert(values[6]["op"] == "or");
+    assert(values[6]["arg"] == 9);
+}
+
+export fn imports() {
+    let module = built("import \"absent.kn\" as a; import \"absent.kn\" as b; export let value = a.answer;");
+    assert(length(module["imports"]) == 1);
+    assert(code(module)[0]["op"] == "import");
+    assert(code(module)[2]["arg"] == 0);
+    assert(code(module)[5]["op"] == "member");
+}
+
+export fn values() {
+    let module = built("let x; [true, false, \"世界\", -9223372036854775808][0]; fn f() { { return; } }");
+    assert(code(module)[0]["op"] == "unit");
+    assert(module["bodies"][1]["code"][0]["op"] == "enter");
+    assert(module["bodies"][1]["code"][2]["op"] == "return");
+}
+
+export fn schema_errors() {
+    rejected(-1, "ir_schema");
+    rejected([], "ir_schema");
+    rejected(map(), "ir_schema");
+    let module = graph([instruction("halt", 0)]);
+    map_set(module, "schema", 2);
+    rejected(module, "ir_schema");
+    map_set(module, "schema", 1);
+    map_set(module["bodies"][0], "code", []);
+    rejected(module, "ir_body");
+}
+
+export fn operand_errors() {
+    rejected(graph([instruction("unknown", 0)]), "ir_opcode");
+    rejected(graph([instruction("int", "9223372036854775808"), instruction("halt", 0)]), "ir_operand");
+    rejected(graph([instruction("int", ""), instruction("halt", 0)]), "ir_operand");
+    rejected(graph([instruction("load", "invalid-name"), instruction("halt", 0)]), "ir_operand");
+    rejected(graph([instruction("call", 65), instruction("halt", 0)]), "ir_operand");
+    rejected(graph([instruction("halt", "0")]), "ir_operand");
+    rejected(graph([instruction("halt", 1)]), "ir_operand");
+}
+
+export fn stack_errors() {
+    rejected(graph([instruction("pop", 0), instruction("halt", 0)]), "ir_stack");
+    rejected(graph([instruction("int", "1"), instruction("halt", 0)]), "ir_termination");
+    rejected(graph([instruction("load", "f"), instruction("call", 1), instruction("pop", 0), instruction("halt", 0)]), "ir_stack");
+    rejected(graph([instruction("unit", 0), instruction("pop", 0)]), "ir_fallthrough");
+    rejected(graph([instruction("jump", 1)]), "ir_target");
+    rejected(graph([instruction("return", 0)]), "ir_termination");
+}
+
+export fn join_errors() {
+    rejected(graph([instruction("true", 0), instruction("jump_false", 3), instruction("unit", 0), instruction("halt", 0)]), "ir_join");
+    rejected(graph([instruction("true", 0), instruction("jump_false", 4),
+        instruction("enter", 0), instruction("jump", 5), instruction("enter", 0),
+        instruction("leave", 0), instruction("halt", 0)]), "ir_join");
+}
+
+export fn scope_errors() {
+    rejected(graph([instruction("leave", 0), instruction("halt", 0)]), "ir_scope");
+    rejected(graph([instruction("enter", 0), instruction("halt", 0)]), "ir_termination");
+    rejected(graph([instruction("enter", 0), instruction("export", "x"), instruction("leave", 0), instruction("halt", 0)]), "ir_scope");
+    let module = graph([instruction("halt", 0)]);
+    let body = ir.body("function", "f", [], 0);
+    map_set(body, "code", [instruction("unit", 0), instruction("return", 0)]);
+    list_append(module["bodies"], body);
+    rejected(module, "ir_function");
+}
+
+export fn function_errors() {
+    let module = built("fn f(x) { return x; }");
+    map_set(module["bodies"][1], "parent", 1);
+    rejected(module, "ir_body");
+    map_set(module["bodies"][1], "parent", 0);
+    map_set(module["bodies"][1], "parameters", ["x", "x"]);
+    rejected(module, "ir_parameter");
+    map_set(module["bodies"][1], "parameters", ["x"]);
+    list_set(code(module), 1, instruction("function", 1));
+    list_append(code(module), instruction("halt", 0));
+    rejected(module, "ir_function");
+}
+
+export fn export_errors() {
+    let module = built("fn f(){return 1;}");
+    list_set(module["bodies"][1]["code"], 0, instruction("export", "x"));
+    rejected(module, "ir_export");
+    let imported = built("import \"dependency.kn\" as d;");
+    map_set(code(imported)[0], "arg", 1);
+    rejected(imported, "ir_import");
+    list_set(imported["imports"], 0, "/absolute.kn");
+    rejected(imported, "ir_import");
+}
+
+export fn locations() {
+    let module = built("// 世界\n\"世界\";");
+    assert(code(module)[0]["line"] == 2);
+    assert(code(module)[0]["offset"] == 10);
+    assert(code(module)[0]["end_offset"] == 18);
+    map_set(code(module)[0], "end_offset", 1000);
+    rejected(module, "ir_location");
+    map_set(code(module)[0], "end_offset", 18);
+    map_set(code(module)[0], "line", "2");
+    rejected(module, "ir_location");
+}
+
+export fn serialization() {
+    let module = built("\"世界\\n\\t\\\"\";");
+    let first = text.encode(module);
+    let second = text.encode(module);
+    assert(result_is_ok(first));
+    assert(result_value(first) == result_value(second));
+    assert(text_contains(result_value(first), "e4b896e7958c0a0922"));
+    assert(text_contains(result_value(first), "KELORIN-IR 1\n"));
+    map_set(code(module)[0], "op", "unknown");
+    assert(!result_is_ok(text.encode(module)));
+}
+
+export fn syntax_failure() {
+    let report = lowering.build("let broken = ;", "broken.kn");
+    assert(!report["ok"]);
+    assert(report["module"] == -1);
+    assert(length(report["diagnostics"]) > 0);
+}
+
+export fn instruction_limit() {
+    var source = "";
+    var index = 0;
+    while (index < 256) { source = source + "{}"; index = index + 1; }
+    let report = lowering.build(source, "limit.kn");
+    assert(!report["ok"]);
+    assert(report["module"] == -1);
+    assert(report["diagnostics"][0]["code"] == "ir_instruction_limit");
+}
+
+export fn body_limit() {
+    var source = "";
+    var index = 0;
+    while (index < 32) { source = source + "fn f(){}"; index = index + 1; }
+    let report = lowering.build(source, "limit.kn");
+    assert(!report["ok"]);
+    assert(report["module"] == -1);
+    assert(report["diagnostics"][0]["code"] == "ir_body_limit");
+}
+
+export fn stack_limit() {
+    let values = [];
+    var index = 0;
+    while (index < 257) { list_append(values, instruction("unit", 0)); index = index + 1; }
+    list_append(values, instruction("halt", 0));
+    rejected(graph(values), "ir_stack_limit");
+}
+
+export fn scope_limit() {
+    let values = [];
+    var index = 0;
+    while (index < 33) { list_append(values, instruction("enter", 0)); index = index + 1; }
+    list_append(values, instruction("halt", 0));
+    rejected(graph(values), "ir_scope_limit");
+}
+
+export fn instruction_capacity() {
+    let values = [];
+    var index = 0;
+    while (index < 511) { list_append(values, instruction("jump", index + 1)); index = index + 1; }
+    list_append(values, instruction("halt", 0));
+    let module = graph(values);
+    let report = verifier.verify(module);
+    assert(report["ok"]);
+    assert(report["bodies"][0]["reachable"] == 512);
+    list_append(values, instruction("halt", 0));
+    rejected(module, "ir_limit");
+}
+
+export fn long_expression() {
+    var source = "let x=1;x";
+    var index = 0;
+    while (index < 80) { source = source + "+x"; index = index + 1; }
+    let module = built(source + ";");
+    assert(length(code(module)) == 165);
+}
+
+export fn unreachable_shape() {
+    rejected(graph([instruction("halt", 0), instruction("unknown", 0)]), "ir_opcode");
+    let module = graph([instruction("halt", 0), instruction("pop", 0)]);
+    assert(verifier.verify(module)["ok"]);
+    assert(verifier.verify(module)["bodies"][0]["reachable"] == 1);
+}
+
+// Self-loops are structurally valid. Verification promises bounded analysis, not
+// program termination; execution still uses the ordinary VM instruction budget.
+
+export fn cyclic_graph() {
+    let module = graph([instruction("jump", 0)]);
+    let report = verifier.verify(module);
+    assert(report["ok"]);
+    assert(report["bodies"][0]["reachable"] == 1);
+}
+
+export fn malformed_records() {
+    rejected(graph([0]), "ir_instruction");
+    let item = instruction("halt", 0);
+    map_remove(item, "arg");
+    rejected(graph([item]), "ir_instruction");
+    let module = graph([instruction("halt", 0)]);
+    map_set(module["bodies"][0], "parameters", false);
+    rejected(module, "ir_body");
+    map_set(module, "bodies", 0);
+    rejected(module, "ir_schema");
+}
+
+export fn serialization_limit() {
+    var value = "a";
+    var index = 0;
+    while (index < 15) { value = value + value; index = index + 1; }
+    let module = graph([instruction("text", value), instruction("pop", 0), instruction("halt", 0)]);
+    assert(verifier.verify(module)["ok"]);
+    let result = text.encode(module);
+    assert(!result_is_ok(result));
+    assert(result_code(result) == "ir_text_output_limit");
+}

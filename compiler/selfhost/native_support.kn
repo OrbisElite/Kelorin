@@ -1,0 +1,163 @@
+// ==========================================================================
+// KELORIN / Native emission support
+//
+// File     : compiler/selfhost/native_support.kn
+// Purpose  : Own labels, lexical slots, diagnostics, and bounded assembly text.
+// Contract : Source names and text never enter assembly as executable syntax.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "diagnostics.kn" as diagnostics;
+
+let names = ["print", "assert", "length", "type_of", "list_append", "list_pop",
+        "list_set", "text_slice", "text_contains", "bytes", "bytes_from_text",
+        "bytes_to_list", "bytes_slice", "bytes_to_text",
+        "result_ok", "result_error", "result_is_ok", "result_value", "result_code", "result_message",
+        "file_read_bytes", "file_read_text", "file_write_bytes", "file_write_text", "process_arguments", "file_write_parts", "path_canonical",
+        "map_keys", "text_join", "map", "map_set", "map_get", "map_has", "map_remove"];
+
+export fn decimal(value) {
+    if (value == 0) { return "0"; }
+    var n = value;
+    var out = "";
+    while (n > 0) {
+        let digit = n % 10;
+        out = text_slice("0123456789", digit, digit + 1) + out;
+        n = n / 10;
+    }
+    return out;
+}
+
+export fn fail(s, node, message) {
+    if (!s["failed"]) {
+        list_append(s["diagnostics"], diagnostics.create("native_profile", message, s["path"], node, node));
+    }
+    map_set(s, "failed", true);
+    return "invalid";
+}
+
+export fn emit(s, text) {
+    if (s["failed"]) { return; }
+    let size = s["size"] + length(bytes_from_text(text)) + 1;
+    if (size > s["assembly_limit"]) { fail(s, s["nodes"][s["root"]], "Native assembly exceeds its selected byte limit."); return; }
+    map_set(s, "size", size);
+    list_append(s["lines"], text);
+}
+
+export fn label(s) {
+    let id = s["label"];
+    map_set(s, "label", id + 1);
+    return "Lkn_" + decimal(id);
+}
+
+export fn lookup(s, name) {
+    var index = length(s["scopes"]);
+    while (index > 0) {
+        index = index - 1;
+        if (map_has(s["scopes"][index], name)) { return s["scopes"][index][name]; }
+    }
+    if (map_has(s["globals"], name)) { return s["globals"][name]; }
+    return -1;
+}
+
+export fn bind(s, node, name, kind, mutable) {
+    let scope = s["scopes"][length(s["scopes"]) - 1];
+    if (map_has(scope, name) || map_has(s["aliases"], name) || reserved(name)) {
+        fail(s, node, "Native bindings must be unique in their scope and cannot shadow functions."); return -1;
+    }
+    if (s["slots"] >= 128) { fail(s, node, "Native function exceeds 128 local slots."); return -1; }
+    let slot = s["slots"] + 1;
+    map_set(s, "slots", slot);
+    let value = [slot, kind, mutable];
+    map_set(scope, name, value);
+    return value;
+}
+
+export fn address(slot) {
+    if (slot < 0) { return "Lkn_global_" + decimal(-slot) + "(%rip)"; }
+    return "-" + decimal(slot * 8) + "(%rbp)";
+}
+
+// Internal and external calls both preserve the 16-byte stack alignment.
+
+export fn push(s) {
+    emit(s, "    pushq %rax");
+    map_set(s, "depth", s["depth"] + 1);
+}
+
+export fn pop(s, register) {
+    emit(s, "    popq " + register);
+    map_set(s, "depth", s["depth"] - 1);
+}
+
+export fn call(s, symbol) {
+    let pad = s["depth"] % 2;
+    if (pad == 1) { emit(s, "    subq $8, %rsp"); }
+    emit(s, "    call " + symbol);
+    if (pad == 1) { emit(s, "    addq $8, %rsp"); }
+}
+
+export fn require(s, node, actual, expected) {
+    if (actual == "value") { call(s, "Lkn_unbox_" + expected); return; }
+    if (actual != expected) { fail(s, node, "Native expression requires " + expected + " operands."); }
+}
+
+export fn literal(s, value) {
+    let data = bytes_from_text(value);
+    let name = label(s);
+    let parts = [];
+    var i = 0;
+    while (i < length(data)) { list_append(parts, decimal(data[i])); i = i + 1; }
+    // Numeric bytes preserve Unicode without assembler escaping.
+
+    list_append(parts, "10");
+    list_append(s["data"], name + ":\n    .byte " + text_join(parts, ","));
+    return [name, length(data) + 1];
+}
+
+// Reserve the implemented native builtin surface in every lexical scope.
+
+export fn reserved(name) {
+
+    var i = 0;
+    while (i < length(names)) {
+        if (names[i] == name) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+export fn text_object(s, value) {
+    if (map_has(s["text_pool"], value)) { return s["text_pool"][value]; }
+    let content = bytes_from_text(value);
+    let label = label(s);
+    let parts = [];
+    var i = 0;
+    while (i < length(content)) {
+        list_append(parts, decimal(content[i]));
+        i = i + 1;
+    }
+    var body = ".p2align 3\n" + label + ":\n    .quad " + decimal(length(content))
+        + ", " + decimal(length(value));
+    if (length(parts) > 0) { body = body + "\n    .byte " + text_join(parts, ","); }
+    list_append(s["data"], body);
+    map_set(s["text_pool"], value, label);
+    return label;
+}
+
+// Dynamic boundaries retain immutable tags while preserving payload identity.
+
+export fn pack(s, kind) {
+    if (kind == "value" || kind == "invalid") { return; }
+    if (kind == "unit") { emit(s, "    leaq Lkn_unit_value(%rip), %rax"); return; }
+    let kinds = ["unit", "integer", "boolean", "text", "bytes", "list", "map", "result"];
+    var i = 0;
+    while (i < length(kinds)) {
+        if (kinds[i] == kind) {
+            emit(s, "    movq %rax, %rdi\n    movq $" + decimal(i) + ", %rsi");
+            call(s, "Lkn_box"); return;
+        }
+        i = i + 1;
+    }
+}

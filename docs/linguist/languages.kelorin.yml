@@ -1,0 +1,14 @@
+# Proposed entry for a language-detection registry.
+# Omit language_id until the registry generates one.
+# © Orbis Elite, Inc.
+
+Kelorin:
+  type: programming
+  color: "#FF4D00"
+  extensions:
+    - ".kn"
+  tm_scope: source.kelorin
+  ace_mode: text
+  aliases:
+    - kn
+    - kelorin

@@ -1,0 +1,231 @@
+// ==========================================================================
+// KELORIN / Native build planning and code generation
+//
+// File     : compiler/selfhost/native_api.kn
+// Purpose  : Validate native profile 3 and emit deterministic x86-64 assembly.
+// Contract : Compilation never executes input. Unsupported constructs fail closed.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+import "parser.kn" as parser;
+import "native_support.kn" as out;
+import "native_expressions.kn" as expressions;
+import "native_runtime.kn" as runtime;
+import "native_modules.kn" as modules;
+import "native_data.kn" as data;
+import "native_maps.kn" as maps;
+import "native_values.kn" as values;
+import "native_results.kn" as results;
+import "native_collections.kn" as collections;
+import "native_files.kn" as files;
+
+fn tick(s) { out.emit(s, "    subq $1, Lkn_steps_left(%rip)\n    jc Lkn_steps"); }
+
+fn sequence(s, items, level) {
+    var returned = false;
+    var i = 0;
+    while (i < length(items) && !s["failed"]) {
+        let value = statement(s, items[i], level + 1);
+        returned = returned || value;
+        i = i + 1;
+    }
+    return returned;
+}
+
+fn block(s, id, level) {
+    if (s["nodes"][id]["kind"] != "block") {
+        out.fail(s, s["nodes"][id], "Native branch and loop bodies require braces."); return false;
+    }
+    return statement(s, id, level);
+}
+
+fn statement(s, id, level) {
+    if (s["failed"]) { return false; }
+    let node = s["nodes"][id];
+    if (level > 32) { out.fail(s, node, "Native statements exceed 32 levels."); return false; }
+    let kind = node["kind"];
+    if (kind == "block") {
+        list_append(s["scopes"], map());
+        let returned = sequence(s, node["items"], level);
+        list_pop(s["scopes"]);
+        return returned;
+    }
+    tick(s);
+    if (kind == "binding") {
+        if (node["initializer"] < 0) { out.fail(s, node, "Native bindings require an initializer."); return false; }
+        var value = expressions.expression(s, node["initializer"], 0);
+        if (value == "unit") { out.pack(s, value); value = "value"; }
+        if (value != "value" && value != "result" && value != "integer" && value != "boolean" && value != "text" && value != "bytes" && value != "list" && value != "map") { out.fail(s, node, "Native bindings require a supported scalar or data value."); return false; }
+        let slot = out.bind(s, node, node["name"], value, node["mutable"]);
+        if (!s["failed"]) { out.emit(s, "    movq %rax, " + out.address(slot[0])); }
+    } else if (kind == "expression") { expressions.expression(s, node["value"], 0); }
+    else if (kind == "empty") { return false; }
+    else if (kind == "return") {
+        if (s["entry"]) {
+            if (node["value"] >= 0) { expressions.expression(s, node["value"], 0); }
+        } else {
+            if (node["value"] < 0) { out.pack(s, "unit"); }
+            else { out.pack(s, expressions.expression(s, node["value"], 0)); }
+        }
+        out.emit(s, "    jmp " + s["epilogue"]); return true;
+    } else if (kind == "if") {
+        out.require(s, node, expressions.expression(s, node["condition"], 0), "boolean");
+        let other = out.label(s);
+        let end = out.label(s);
+        out.emit(s, "    testq %rax, %rax\n    jz " + other);
+        let first = block(s, node["then"], level + 1);
+        out.emit(s, "    jmp " + end + "\n" + other + ":");
+        var second = false;
+        if (node["otherwise"] >= 0) { if (s["nodes"][node["otherwise"]]["kind"] == "if") { second = statement(s, node["otherwise"], level + 1); }
+            else { second = block(s, node["otherwise"], level + 1); } }
+        out.emit(s, end + ":");
+        return first && second;
+    } else if (kind == "while") {
+        let start = out.label(s);
+        let end = out.label(s);
+        out.emit(s, start + ":");
+        tick(s);
+        out.require(s, node, expressions.expression(s, node["condition"], 0), "boolean");
+        out.emit(s, "    testq %rax, %rax\n    jz " + end);
+        block(s, node["body"], level + 1);
+        out.emit(s, "    jmp " + start + "\n" + end + ":");
+    } else { out.fail(s, node, "Statement is outside native profile 3."); }
+    return false;
+}
+
+export fn graph(units, edges, target) {
+    return graph_mode(units, edges, target, false);
+}
+
+export fn compiler_graph(units, edges, target) {
+    return graph_mode(units, edges, target, true);
+}
+
+// Compiler processes opt into a fixed larger arena and output envelope.
+// Ordinary native programs retain their original limits.
+
+fn graph_mode(units, edges, target, compiler) {
+    let source = units[0]["source"];
+    let path = units[0]["path"];
+    capacity.enable();
+    let syntax = parser.parse(source, path);
+    if (!syntax["ok"]) { return syntax; }
+    let s = map();
+    map_set(s, "failed", false);
+    map_set(s, "assembly_limit", 1048576);
+    map_set(s, "arena_limit", 67108864);
+    map_set(s, "step_limit", 1000000);
+    if (compiler) {
+        map_set(s, "assembly_limit", 8388608);
+        map_set(s, "arena_limit", 536870912);
+        map_set(s, "step_limit", 50000000);
+    }
+    map_set(s, "diagnostics", []);
+    map_set(s, "path", path);
+    map_set(s, "nodes", syntax["nodes"]);
+    map_set(s, "root", syntax["root"]);
+    map_set(s, "functions", map());
+    map_set(s, "lines", []);
+    map_set(s, "data", []);
+    map_set(s, "text_pool", map());
+    map_set(s, "label", 0);
+    map_set(s, "size", 0);
+    var prefix = "";
+    if (target == "x86_64-macos") { prefix = "_"; }
+    else if (target != "x86_64-linux") { out.fail(s, syntax["nodes"][syntax["root"]], "Unsupported native target."); }
+    map_set(s, "prefix", prefix);
+    modules.plan(s, units, edges);
+    if (s["failed"]) {
+        let report = map();
+        map_set(report, "ok", false);
+        map_set(report, "diagnostics", s["diagnostics"]);
+        return report;
+    }
+    if (!s["failed"]) {
+        out.emit(s, "# KELORIN / Native scalar and data profile 3\n# © Orbis Elite, Inc.\n\n.file \"kelorin-native\"\n.text\n.globl " + prefix + "main\n" + prefix + "main:\n    pushq %rbp\n    movq %rsp, %rbp\n    movq %rdi, Lkn_argc(%rip)\n    movq %rsi, Lkn_argv(%rip)\n    call Lkn_initialize\n    call Lkn_function_" + out.decimal(s["functions"]["main"][0]) + "\n    xorl %eax, %eax\n    leave\n    ret");
+    }
+    out.emit(s, "Lkn_initialize:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $1024, %rsp");
+    let order = s["initialization_order"];
+    var module_index = 0;
+    while (module_index < length(order) && !s["failed"]) {
+        let module = s["modules"][order[module_index]];
+        modules.select(s, module);
+        map_set(s, "scopes", [map()]); map_set(s, "slots", 0); map_set(s, "depth", 0);
+        var binding_index = 0;
+        while (binding_index < length(module["initializers"]) && !s["failed"]) {
+            let node = s["nodes"][module["initializers"][binding_index]];
+            if (node["initializer"] < 0) { out.pack(s, "unit"); }
+            else { out.pack(s, expressions.expression(s, node["initializer"], 0)); }
+            if (!s["failed"]) { out.emit(s, "    movq %rax, " + out.address(module["globals"][node["name"]][0])); }
+            binding_index = binding_index + 1;
+        }
+        module_index = module_index + 1;
+    }
+    out.emit(s, "    leave\n    ret");
+    let items = s["schedule"];
+    var i = 0;
+    while (i < length(items) && !s["failed"]) {
+        let function = items[i];
+        modules.select(s, s["modules"][function[2]]);
+        let node = s["nodes"][function[3]];
+        map_set(s, "scopes", [map()]);
+        map_set(s, "slots", 0);
+        map_set(s, "depth", 0);
+        map_set(s, "entry", node["name"] == "main");
+        map_set(s, "epilogue", out.label(s));
+        out.emit(s, "\nLkn_function_" + out.decimal(i) + ":\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $1024, %rsp\n    addq $1, Lkn_call_depth(%rip)\n    cmpq $128, Lkn_call_depth(%rip)\n    ja Lkn_calls");
+        let args = node["parameters"];
+        var arg = 0;
+        while (arg < length(args) && !s["failed"]) {
+            let param = s["nodes"][args[arg]];
+            let slot = out.bind(s, param, param["name"], "value", false);
+            if (!s["failed"]) { out.emit(s, "    movq " + out.decimal(16 + (length(args) - arg - 1) * 8) + "(%rbp), %rax\n    movq %rax, " + out.address(slot[0])); }
+            arg = arg + 1;
+        }
+        tick(s);
+        sequence(s, s["nodes"][node["body"]]["items"], 0);
+        out.pack(s, "unit");
+        out.emit(s, s["epilogue"] + ":\n    subq $1, Lkn_call_depth(%rip)\n    leave\n    ret");
+        i = i + 1;
+    }
+    if (!s["failed"]) {
+        runtime.emit(s);
+        data.emit(s);
+        maps.emit(s);
+        values.emit(s);
+        results.emit(s);
+        collections.emit(s);
+        files.emit(s);
+        out.emit(s, ".data\n.p2align 3\nLkn_call_depth: .quad 0\nLkn_steps_left: .quad " + out.decimal(s["step_limit"]));
+        i = 1;
+        while (i <= s["global_count"]) { out.emit(s, "Lkn_global_" + out.decimal(i) + ": .quad 0"); i = i + 1; }
+        if (target == "x86_64-macos") { out.emit(s, ".section __TEXT,__const"); }
+        else { out.emit(s, ".section .rodata"); }
+        i = 0;
+        while (i < length(s["data"])) { out.emit(s, s["data"][i]); i = i + 1; }
+        if (target == "x86_64-linux") { out.emit(s, ".section .note.GNU-stack,\"\",@progbits"); }
+    }
+    let report = map();
+    map_set(report, "ok", !s["failed"]);
+    map_set(report, "diagnostics", s["diagnostics"]);
+    if (!s["failed"]) {
+        map_set(report, "assembly_parts", s["lines"]);
+        map_set(report, "target", target);
+        map_set(report, "profile", 3);
+        map_set(report, "compiler_runtime", compiler);
+        map_set(report, "modules", length(units));
+        map_set(report, "functions", length(items));
+    }
+    return report;
+}
+
+// The single-source entry is retained for saved compiler API compatibility.
+
+export fn compile(source, path, target) {
+    let unit = map();
+    map_set(unit, "source", source);
+    map_set(unit, "path", path);
+    return graph([unit], [[]], target);
+}

@@ -1,0 +1,64 @@
+// ==========================================================================
+// KELORIN / Syntax failure acceptance
+// File     : compiler/selfhost/parser_errors.kn
+// Purpose  : Verify actionable failures and bounded module-item recovery.
+// Contract : Failed reports expose no usable module root.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "parser.kn" as parser;
+
+fn rejects(source, code) {
+    let report = parser.parse(source, "broken.kn");
+    assert(!report["ok"]);
+    assert(report["root"] == -1);
+    assert(length(report["diagnostics"]) > 0);
+    let error = report["diagnostics"][0];
+    assert(error["code"] == code);
+    assert(error["path"] == "broken.kn");
+    assert(error["severity"] == "error");
+    return report;
+}
+
+fn main() {
+    rejects("let value = ;", "expected_expression");
+    rejects("let value = 1", "expected_token");
+    rejects("fn example(a, a) {}", "duplicate_parameter");
+    rejects("return 1;", "return_scope");
+    rejects("{ import \"x.kn\" as x; }", "import_scope");
+    rejects("if (true) export let x = 1;", "export_scope");
+    rejects("export if (true) ;", "export_declaration");
+    rejects("import \"/x.kn\" as x;", "import_path");
+    rejects("import \"x.txt\" as x;", "import_path");
+    rejects("a[0] = 1;", "expected_token");
+    rejects("a.member = 1;", "expected_token");
+    rejects("(a) = 1;", "expected_token");
+    rejects("[1,];", "expected_expression");
+    rejects("f(1,);", "expected_expression");
+    rejects("fn f(a,) {}", "expected_token");
+    rejects("9223372036854775808;", "integer_range");
+    rejects("-09223372036854775808;", "integer_range");
+    rejects("{ let x = 1;", "expected_token");
+    let lexical = rejects("\n  \"bad\\q\";", "escape");
+    let error = lexical["diagnostics"][0];
+    assert(error["line"] == 2);
+    assert(error["column"] == 3);
+    assert(error["offset"] == 3);
+    assert(error["end_offset"] == 9);
+    let missing = rejects("\nlet x =", "expected_expression");
+    assert(missing["diagnostics"][0]["line"] == 2);
+    assert(missing["diagnostics"][0]["column"] == 8);
+
+    let recovery = rejects("let a = ; let b = ; let good = 1;", "expected_expression");
+    assert(length(recovery["diagnostics"]) == 2);
+    assert(recovery["complete"]);
+    let nested = rejects("fn broken() { let a = ; let b = ; } let c = ;", "expected_expression");
+    assert(length(nested["diagnostics"]) == 2);
+    let capped = rejects("?", "character");
+    assert(!capped["complete"]);
+    let many = rejects("let a=;let b=;let c=;let d=;let e=;let f=;let g=;let h=;let i=;", "expected_expression");
+    assert(length(many["diagnostics"]) == 8);
+    assert(!many["complete"]);
+    print("Self-hosting syntax diagnostic tests passed.");
+}

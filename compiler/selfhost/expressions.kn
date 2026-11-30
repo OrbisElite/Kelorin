@@ -1,0 +1,139 @@
+// ==========================================================================
+// KELORIN / Expression parser
+// File     : compiler/selfhost/expressions.kn
+// Purpose  : Retain precedence, associativity, and postfix expression structure.
+// Contract : Parse syntax only; source expressions are never executed.
+// Limits   : Shared syntax budgets; 64 call arguments and 256 list elements.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "syntax.kn" as syntax;
+
+fn rank(kind) {
+    if (kind == "||") { return 1; }
+    if (kind == "&&") { return 2; }
+    if (kind == "==" || kind == "!=") { return 3; }
+    if (kind == "<" || kind == "<=" || kind == ">" || kind == ">=") { return 4; }
+    if (kind == "+" || kind == "-") { return 5; }
+    if (kind == "*" || kind == "/" || kind == "%") { return 6; }
+    return 0;
+}
+
+fn sequence(state, close, limit) {
+    let values = [];
+    if (!syntax.at(state, close)) {
+        var more = true;
+        while (more && !state["failed"]) {
+            if (length(values) >= limit) {
+                syntax.fail(state, "element_limit", "Expression sequence exceeds its element limit.", syntax.current(state));
+            } else { list_append(values, expression(state)); }
+            more = syntax.take(state, ",");
+        }
+    }
+    syntax.expect(state, close, "Expected closing delimiter after expression sequence.");
+    return values;
+}
+
+fn primary(state) {
+    let first = state["position"];
+    let token = syntax.advance(state);
+    let kind = token["kind"];
+    var value = -1;
+    if (kind == "integer") {
+        if (!syntax.integer_valid(token["text"])) {
+            return syntax.fail(state, "integer_range", "Integer literal is outside the signed 64-bit range.", token);
+        }
+        value = syntax.node(state, "integer", first, syntax.field("text", token["text"]));
+    } else if (kind == "text") {
+        value = syntax.node(state, "text", first, syntax.field("value", token["text"]));
+    } else if (kind == "true" || kind == "false") {
+        value = syntax.node(state, "boolean", first, syntax.field("value", kind == "true"));
+    } else if (kind == "name") {
+        value = syntax.node(state, "name", first, syntax.field("name", token["text"]));
+    } else if (kind == "[") {
+        let elements = sequence(state, "]", 256);
+        value = syntax.node(state, "list", first, syntax.field("elements", elements));
+    } else if (kind == "(") {
+        let child = expression(state);
+        syntax.expect(state, ")", "Expected ')' after grouped expression.");
+        value = syntax.node(state, "group", first, syntax.field("value", child));
+    } else { return syntax.fail(state, "expected_expression", "Expected an expression.", token); }
+
+    // Postfix operators bind before unary/binary operators and chain leftward.
+
+    while (!state["failed"] && (syntax.at(state, "(") || syntax.at(state, "[") || syntax.at(state, "."))) {
+        let fields = syntax.field("object", value);
+        if (syntax.take(state, "[")) {
+            map_set(fields, "index", expression(state));
+            syntax.expect(state, "]", "Expected ']' after index.");
+            value = syntax.node(state, "index", first, fields);
+        } else if (syntax.take(state, ".")) {
+            let member = syntax.expect(state, "name", "Expected member name after '.'.");
+            map_set(fields, "name", member["text"]);
+            value = syntax.node(state, "member", first, fields);
+        } else {
+            syntax.advance(state);
+            map_set(fields, "arguments", sequence(state, ")", 64));
+            value = syntax.node(state, "call", first, fields);
+        }
+    }
+    return value;
+}
+
+fn unary(state) {
+    if (!syntax.enter(state)) { return -1; }
+    let first = state["position"];
+    var value = -1;
+    if (syntax.at(state, "-") || syntax.at(state, "!")) {
+        let operator = syntax.advance(state);
+        // Preserve the bootstrap's exact spelling rule for its minimum integer.
+
+        if (operator["kind"] == "-" && syntax.at(state, "integer") &&
+            syntax.current(state)["text"] == "9223372036854775808") {
+            syntax.advance(state);
+            value = syntax.node(state, "integer", first, syntax.field("text", "-9223372036854775808"));
+        } else {
+            let child = unary(state);
+            let fields = syntax.field("operator", operator["kind"]);
+            map_set(fields, "operand", child);
+            value = syntax.node(state, "unary", first, fields);
+        }
+    } else { value = primary(state); }
+    syntax.leave(state);
+    return value;
+}
+
+fn binary(state, minimum) {
+    if (!syntax.enter(state)) { return -1; }
+    let first = state["position"];
+    var left = unary(state);
+    while (!state["failed"] && rank(syntax.kind(state)) >= minimum) {
+        let operator = syntax.advance(state);
+        let right = binary(state, rank(operator["kind"]) + 1);
+        let fields = syntax.field("operator", operator["kind"]);
+        map_set(fields, "left", left);
+        map_set(fields, "right", right);
+        left = syntax.node(state, "binary", first, fields);
+    }
+    syntax.leave(state);
+    return left;
+}
+
+// Assignment is right-associative and accepts only an ungrouped binding name.
+
+export fn expression(state) {
+    if (!syntax.enter(state)) { return -1; }
+    let first = state["position"];
+    var value = -1;
+    if (syntax.at(state, "name") && state["tokens"][first + 1]["kind"] == "=") {
+        let name = syntax.advance(state);
+        syntax.advance(state);
+        let child = expression(state);
+        let fields = syntax.field("name", name["text"]);
+        map_set(fields, "value", child);
+        value = syntax.node(state, "assign", first, fields);
+    } else { value = binary(state, 1); }
+    syntax.leave(state);
+    return value;
+}

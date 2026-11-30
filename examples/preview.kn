@@ -1,0 +1,19 @@
+// ==========================================================================
+// KELORIN / Preview
+//
+// File     : examples/preview.kn
+// Purpose  : Demonstrate preview behavior with executable Kelorin source.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn greet(name) {
+    print("Welcome to Kelorin, " + name);
+}
+
+fn main() {
+    greet("developer");
+    print("Independent. General-purpose. Global.");
+    print("Unicode preview: café · 日本語 · العربية");
+}

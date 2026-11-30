@@ -1,0 +1,65 @@
+{
+  "attribution": "© Orbis Elite, Inc.",
+  "distribution": "0.11.0",
+  "date": "2026-10-21",
+  "host": {
+    "system": "Linux",
+    "release": "6.18.55",
+    "machine": "x86_64"
+  },
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "linker_driver": "cc (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0",
+  "workload": "scalar.kn: sum integers 0 through 19999, assert 199990000, print result",
+  "warmups_per_mode": 1,
+  "measured_runs_per_mode": 7,
+  "method": "Sequential subprocess wall time including process startup and captured output. Native and bytecode build costs excluded. No CPU affinity or environment isolation.",
+  "results": {
+    "source_vm": {
+      "samples_ms": [
+        13.774608,
+        14.76545,
+        14.577236,
+        13.611592,
+        13.2323,
+        12.726428,
+        12.769323
+      ],
+      "median_ms": 13.611592,
+      "minimum_ms": 12.726428,
+      "maximum_ms": 14.76545
+    },
+    "bytecode_vm": {
+      "samples_ms": [
+        13.013942,
+        13.428531,
+        14.67914,
+        14.196883,
+        12.279154,
+        15.536587,
+        12.092424
+      ],
+      "median_ms": 13.428531,
+      "minimum_ms": 12.092424,
+      "maximum_ms": 15.536587
+    },
+    "native": {
+      "samples_ms": [
+        0.824872,
+        1.086957,
+        0.685493,
+        0.898113,
+        0.682874,
+        0.754372,
+        0.753495
+      ],
+      "median_ms": 0.754372,
+      "minimum_ms": 0.682874,
+      "maximum_ms": 1.086957
+    }
+  },
+  "limitations": [
+    "One small scalar workload on one shared development host.",
+    "Not a comparison with other languages.",
+    "No general speed, memory, latency, or real-time claims."
+  ]
+}

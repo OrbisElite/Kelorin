@@ -1,0 +1,46 @@
+// ==========================================================================
+// KELORIN / Expression and declaration sequence acceptance
+// File     : compiler/selfhost/parser_sequences.kn
+// Purpose  : Check list and parameter boundaries against explicit limits.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "parser.kn" as parser;
+fn list_source() {
+    var values = "[";
+    var i = 0;
+    while (i < 255) { values = values + "1,"; i = i + 1; }
+    return values;
+}
+export fn list_accepted() {
+    assert(parser.parse(list_source() + "1];", "list.kn")["ok"]);
+}
+export fn list_rejected() {
+    let rejected = parser.parse(list_source() + "1,1];", "list.kn");
+    assert(!rejected["ok"]);
+    assert(rejected["diagnostics"][0]["code"] == "element_limit");
+}
+fn parameter_source() {
+    let names = ["a","b","c","d","e","f","g","h"];
+    var parameters = "fn f(";
+    var i = 0;
+    while (i < 8) {
+        var j = 0;
+        while (j < 8) {
+            if (i != 0 || j != 0) { parameters = parameters + ","; }
+            parameters = parameters + names[i] + names[j];
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return parameters;
+}
+export fn parameters_accepted() {
+    assert(parser.parse(parameter_source() + ") {}", "function.kn")["ok"]);
+}
+export fn parameters_rejected() {
+    let function = parser.parse(parameter_source() + ",extra) {}", "function.kn");
+    assert(!function["ok"]);
+    assert(function["diagnostics"][0]["code"] == "parameter_limit");
+}

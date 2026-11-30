@@ -1,0 +1,22 @@
+{
+  "attribution": "© Orbis Elite, Inc.",
+  "distribution": "0.13.0",
+  "date": "2026-10-24",
+  "host": "Linux-6.18.55-x86_64-with-glibc2.39",
+  "workload": "Native compiler rebuilds compiler/native/main.kn with --compiler at fixed canonical source paths.",
+  "method": "One local observation; a scratch-only assembly copy prints arena usage and visits after the compiler entry returns. Peak RSS is the child high-water value reported by this measurement process, including its preceding linker child. No cross-language or release performance comparison.",
+  "arena_bytes_used": 291791744,
+  "runtime_visits_used": 33319559,
+  "arena_limit": 536870912,
+  "runtime_visit_limit": 50000000,
+  "assembly_bytes": 1119737,
+  "output_sha256": "b1738936a6f4965b18a788e49779034113178414fd510bb90de9e2d6d09b774c",
+  "wall_seconds_observed": 0.326582,
+  "child_peak_rss_kib": 285468,
+  "instrumented_code_shipped": false,
+  "notes": [
+    "No reclaiming native allocator.",
+    "Wall time and RSS vary with host load and tooling.",
+    "Passing this compiler graph does not guarantee capacity for larger programs."
+  ]
+}

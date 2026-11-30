@@ -1,0 +1,85 @@
+// ==========================================================================
+// KELORIN / Compiler component entry points
+//
+// File     : compiler/selfhost/compiler_api.kn
+// Purpose  : Compiler component entry points.
+// Contract : Bounded operations with explicit validation and ownership.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "capacity.kn" as capacity;
+import "lowering.kn" as lowering;
+import "bytecode.kn" as bytecode;
+import "native_api.kn" as native;
+import "native_modules.kn" as native_modules;
+
+export fn lower(source, path) { return lowering.build(source, path); }
+
+export fn emit(modules, edges) {
+    let value = bytecode.encode(modules, edges);
+    let report = map();
+    map_set(report, "ok", result_is_ok(value));
+    if (result_is_ok(value)) { map_set(report, "bytes", result_value(value)); }
+    else {
+        map_set(report, "code", result_code(value));
+        map_set(report, "message", result_message(value));
+    }
+    return report;
+}
+
+// Generation work uses the same frontend, verifier, linker, and bytecode emitter.
+// Only fixed capacity changes; every validation pass remains active.
+
+export fn lower_compiler(source, path) {
+    capacity.enable();
+    return lower(source, path);
+}
+
+export fn emit_compiler(modules, edges) {
+    capacity.enable();
+    return emit(modules, edges);
+}
+
+// Captured source/import agreement is checked within the language compiler.
+// Snapshot operations never read the filesystem.
+
+export fn lower_snapshot(source, path, imports) {
+    capacity.enable();
+    let report = lower(source, path);
+    if (!report["ok"]) { return report; }
+    let actual = report["module"]["imports"];
+    var same = length(actual) == length(imports);
+    var index = 0;
+    while (same && index < length(actual)) {
+        same = actual[index] == imports[index];
+        index = index + 1;
+    }
+    if (!same) {
+        map_set(report, "ok", false);
+        map_set(report, "code", "snapshot_imports");
+        map_set(report, "message", "compiler generation changed the import graph");
+    }
+    return report;
+}
+
+export fn native_assembly(source, path, target) {
+    return native.compile(source, path, target);
+}
+
+export fn native_imports(source, path) {
+    let report = native_modules.inspect(source, path);
+    if (!report["ok"]) { return report; }
+    let result = map();
+    map_set(result, "ok", true);
+    map_set(result, "imports", report["imports"]);
+    return result;
+}
+
+export fn native_graph(units, edges, target) {
+    return native.graph(units, edges, target);
+}
+
+export fn native_compiler_graph(units, edges, target) {
+    return native.compiler_graph(units, edges, target);
+}

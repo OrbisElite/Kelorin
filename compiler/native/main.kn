@@ -1,0 +1,115 @@
+// ==========================================================================
+// KELORIN / Native compiler command
+//
+// File     : compiler/native/main.kn
+// Purpose  : Discover source modules and publish deterministic native assembly.
+// Contract : Canonical identities, bounded imports, explicit target and output.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../selfhost/native_api.kn" as native;
+import "../selfhost/native_modules.kn" as modules;
+
+fn required(value) {
+    if (!result_is_ok(value)) {
+        print(result_code(value));
+        print(result_message(value));
+        assert(false);
+    }
+    return result_value(value);
+}
+
+fn parent(path) {
+    let data = bytes_from_text(path);
+    var end = length(data);
+    while (end > 0 && data[end - 1] != 47) { end = end - 1; }
+    return required(bytes_to_text(bytes_slice(data, 0, end)));
+}
+
+fn accepted(report) {
+    if (!report["ok"]) {
+        let error = report["diagnostics"][0];
+        print(error["path"]);
+        print(error["line"]);
+        print(error["column"]);
+        print(error["code"]);
+        print(error["message"]);
+        assert(false);
+    }
+}
+
+fn load_graph(source) {
+    let first = required(path_canonical(source));
+    let paths = [first];
+    let identities = map();
+    map_set(identities, first, 0);
+    let units = [];
+    let edges = [];
+    var total = 0;
+    var index = 0;
+    while (index < length(paths)) {
+        let path = paths[index];
+        let source = required(file_read_text(path));
+        let size = length(bytes_from_text(source));
+        total = total + size;
+        if (size > 32768 || total > 262144) {
+            print("Native graph source limit exceeded."); assert(false);
+        }
+        let inspected = modules.inspect(source, path);
+        accepted(inspected);
+        let imports = inspected["imports"];
+        let row = [];
+        var i = 0;
+        while (i < length(imports)) {
+            let relative = imports[i];
+            if (length(relative) < 4 || relative[0] == "/" ||
+                text_slice(relative, length(relative) - 3, length(relative)) != ".kn" ||
+                text_contains(relative, "\\") || text_contains(relative, ":") ||
+                text_contains(relative, "\n") || text_contains(relative, "\r")) {
+                print("Native imports require relative .kn paths."); assert(false);
+            }
+            let identity = required(path_canonical(parent(path) + relative));
+            if (!map_has(identities, identity)) {
+                if (length(paths) >= 32) { print("Native graph exceeds 32 modules."); assert(false); }
+                map_set(identities, identity, length(paths));
+                list_append(paths, identity);
+            }
+            list_append(row, identities[identity]);
+            i = i + 1;
+        }
+        let unit = map();
+        map_set(unit, "path", path);
+        map_set(unit, "source", source);
+        list_append(units, unit);
+        list_append(edges, row);
+        index = index + 1;
+    }
+    return [units, edges];
+}
+
+fn main() {
+    let args = process_arguments();
+    if (length(args) == 0) {
+        print("Kelorin native compiler");
+        print("Usage: kelorin-native source.kn output.s x86_64-linux|x86_64-macos [--compiler]");
+        return;
+    }
+    if (length(args) < 3 || length(args) > 4 || (length(args) == 4 && args[3] != "--compiler")) {
+        print("Expected source, new assembly destination, target, and optional --compiler.");
+        assert(false);
+    }
+    if (args[2] != "x86_64-linux" && args[2] != "x86_64-macos") {
+        print("Unsupported native target."); assert(false);
+    }
+    let graph = load_graph(args[0]);
+    var report = map();
+    if (length(args) == 4) { report = native.compiler_graph(graph[0], graph[1], args[2]); }
+    else { report = native.graph(graph[0], graph[1], args[2]); }
+    accepted(report);
+    let parts = report["assembly_parts"];
+    var i = 0;
+    while (i < length(parts)) { list_set(parts, i, parts[i] + "\n"); i = i + 1; }
+    required(file_write_parts(args[1], parts));
+    print("Native assembly written.");
+}

@@ -1,0 +1,66 @@
+// ==========================================================================
+// KELORIN / Native compiler acceptance
+//
+// File     : examples/native/compiler/corpus.kn
+// Purpose  : Compare token spans, retained syntax and invalid-input diagnostics.
+// Contract : Inspect input as text without executing it.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../compiler/selfhost/lexer.kn" as lexer;
+import "../../../compiler/selfhost/parser.kn" as parser;
+
+fn inspect(source) {
+    let lexical = lexer.analyze(source, "corpus.kn"); print(lexical["ok"]);
+    if (lexical["ok"]) {
+        let tokens = lexical["tokens"]; var index = 0;
+        while (index < length(tokens)) {
+            let token = tokens[index];
+            print(token["kind"]); print(token["text"]);
+            print(token["line"]); print(token["column"]);
+            print(token["offset"]); print(token["end_offset"]); index = index + 1;
+        }
+    }
+    let syntax = parser.parse(source, "corpus.kn"); print(syntax["ok"]);
+    if (syntax["ok"]) {
+        let nodes = syntax["nodes"]; var index = 0;
+        while (index < length(nodes)) { print(nodes[index]["kind"]); index = index + 1; }
+        print(syntax["root"]);
+    } else {
+        let diagnostics = syntax["diagnostics"]; var index = 0;
+        while (index < length(diagnostics)) {
+            let item = diagnostics[index]; print(item["code"]); print(item["message"]);
+            print(item["line"]); print(item["column"]);
+            print(item["offset"]); print(item["end_offset"]); index = index + 1;
+        }
+    }
+}
+
+fn main() {
+    let cases = [
+        "",
+        "// comment\n",
+        "fn main() {}",
+        "let x = true;",
+        "export var x = [1, false, \"世界🙂\"];",
+        "let a;",
+        "import \"missing.kn\" as dependency; fn main() { dependency.value(); }",
+        "fn add(a,b) { return a+b*2; }",
+        "fn main() { if (true) {} else if (false) {} else {} }",
+        "fn main() { var x=0; while (x<3) {x=x+1;} }",
+        "fn main() {let x=[[1],map()]; print(x[0][0]);}",
+        "fn main() {let x=\"quote: \\\" slash: \\\\ newline: \\n\";}",
+        "fn main() {print(-9223372036854775808);}",
+        "fn main() {print(9223372036854775808);}",
+        "fn main( {",
+        "fn main() {let x=;}",
+        "@",
+        "let x=\"unterminated",
+        "fn main() {if () {}}",
+        "fn main() {let x=[1,];}",
+        "fn main() {return;}",
+        "fn main() {assert(true && !false || false);}"];
+    var index = 0;
+    while (index < length(cases)) { inspect(cases[index]); index = index + 1; }
+}

@@ -1,0 +1,28 @@
+// ==========================================================================
+// KELORIN / Native runtime assembly
+//
+// File     : compiler/selfhost/native_runtime.kn
+// Purpose  : Emit scalar output, finite execution counters, and failure exits.
+// Contract : Scalar output and failure exits use the host ABI; no bytecode VM.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+export fn emit(s) {
+    let prefix = s["prefix"];
+    out.emit(s, "Lkn_print_integer:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    leaq -1(%rbp), %rsi\n    movb $10, (%rsi)\n    movq $1, %rcx\n    xorq %r8, %r8\n    testq %rax, %rax\n    jns Lkn_digits\n    movq $1, %r8\n    negq %rax\nLkn_digits:\n    movq $10, %r9\nLkn_digit_loop:\n    xorq %rdx, %rdx\n    divq %r9\n    addb $48, %dl\n    decq %rsi\n    movb %dl, (%rsi)\n    incq %rcx\n    testq %rax, %rax\n    jnz Lkn_digit_loop\n    testq %r8, %r8\n    jz Lkn_number_ready\n    decq %rsi\n    movb $45, (%rsi)\n    incq %rcx\nLkn_number_ready:\n    movq %rcx, %rdx\n    call Lkn_write_stdout\n    leave\n    ret");
+    let yes = out.literal(s, "true");
+    let no = out.literal(s, "false");
+    out.emit(s, "Lkn_print_boolean:\n    leaq " + yes[0] + "(%rip), %rsi\n    movq $5, %rdx\n    testq %rax, %rax\n    jnz Lkn_write_stdout\n    leaq " + no[0] + "(%rip), %rsi\n    movq $6, %rdx\nLkn_write_stdout:\n    movq $1, %rdi\nLkn_write:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq %rdx, -24(%rbp)\nLkn_write_loop:\n    movq -8(%rbp), %rdi\n    movq -16(%rbp), %rsi\n    movq -24(%rbp), %rdx\n    call " + prefix + "write\n    testq %rax, %rax\n    jle Lkn_io\n    addq %rax, -16(%rbp)\n    subq %rax, -24(%rbp)\n    jnz Lkn_write_loop\n    leave\n    ret");
+    let labels = ["overflow", "division", "assertion", "calls", "steps"];
+    let messages = ["integer overflow", "division by zero", "assertion failed", "call limit exceeded", "execution limit exceeded"];
+    var i = 0;
+    while (i < length(labels)) {
+        let text = out.literal(s, "Kelorin native: " + messages[i]);
+        out.emit(s, "Lkn_" + labels[i] + ":\n    leaq " + text[0] + "(%rip), %rsi\n    movq $" + out.decimal(text[1]) + ", %rdx\n    jmp Lkn_failure");
+        i = i + 1;
+    }
+    out.emit(s, "Lkn_failure:\n    andq $-16, %rsp\n    movq $2, %rdi\n    call Lkn_write\n    movq $1, %rdi\n    call " + prefix + "exit\n    ud2\nLkn_io:\n    andq $-16, %rsp\n    movq $2, %rdi\n    call " + prefix + "exit\n    ud2");
+}

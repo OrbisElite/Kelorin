@@ -1,0 +1,4 @@
+LIBRARY KelorinSource
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

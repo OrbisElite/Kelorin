@@ -1,0 +1,151 @@
+// ==========================================================================
+// KELORIN / Compiler backend acceptance
+//
+// File     : compiler/selfhost/backend_tests.kn
+// Purpose  : Compiler backend acceptance.
+// Contract : Bounded operations with explicit validation and ownership.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "lowering.kn" as lowering;
+import "linker.kn" as linker;
+import "bytecode.kn" as bytecode;
+
+fn module(source, path) {
+    let report = lowering.build(source, path);
+    assert(report["ok"]);
+    return report["module"];
+}
+
+fn rejected(modules, edges, code) {
+    let result = bytecode.encode(modules, edges);
+    assert(!result_is_ok(result));
+    assert(result_code(result) == code);
+}
+
+export fn single() {
+    let item = module("fn main(){print(7);}", "main.kn");
+    let result = bytecode.encode([item], [[]]);
+    assert(result_is_ok(result));
+    let data = result_value(result);
+    assert(result_value(bytes_to_text(bytes_slice(data, 0, 8))) == "KELBC004");
+    assert(length(data) > 8);
+}
+
+export fn deterministic() {
+    let item = module("let message=\"世界\"; print(message);", "main.kn");
+    let a = result_value(bytecode.encode([item], [[]]));
+    let b = result_value(bytecode.encode([item], [[]]));
+    assert(length(a) == length(b));
+    var i = 0;
+    while (i < length(a)) { assert(a[i] == b[i]); i = i + 1; }
+}
+
+export fn shared_import() {
+    let a = module("import \"b.kn\" as b; import \"b.kn\" as c; print(b.value);", "a.kn");
+    let b = module("export let value=7;", "b.kn");
+    let result = linker.build([a, b], [[1], []]);
+    assert(result_is_ok(result));
+    assert(length(result_value(result)["modules"]) == 2);
+}
+
+export fn nested_functions() {
+    let item = module("fn outer(x){fn inner(){return x;}return inner;} print(outer(4)());", "main.kn");
+    let result = linker.build([item], [[]]);
+    assert(result_is_ok(result));
+    assert(length(result_value(result)["functions"]) == 2);
+}
+
+export fn shapes() {
+    rejected(0, [], "link_shape");
+    rejected([], [], "link_limit");
+    rejected([0], [[]], "ir_schema");
+    let a = module("", "a.kn");
+    rejected([a], [], "link_limit");
+    rejected([a], [0], "link_edges");
+}
+
+export fn identities() {
+    let a = module("", "a.kn");
+    rejected([a, a], [[], []], "link_identity");
+    map_set(a, "path", "");
+    rejected([a], [[]], "link_identity");
+}
+
+export fn edges() {
+    let a = module("import \"b.kn\" as b;", "a.kn");
+    rejected([a], [[]], "link_edges");
+    rejected([a], [[1]], "link_target");
+    rejected([a], [[-1]], "link_target");
+    rejected([a], [[true]], "link_target");
+}
+
+export fn cycles() {
+    let a = module("import \"b.kn\" as b;", "a.kn");
+    let b = module("import \"a.kn\" as a;", "b.kn");
+    rejected([a], [[0]], "link_cycle");
+    rejected([a, b], [[1], [0]], "link_cycle");
+}
+
+export fn unreachable() {
+    let a = module("", "a.kn");
+    let b = module("", "b.kn");
+    rejected([a, b], [[], []], "link_unreachable");
+}
+
+export fn mutation() {
+    let a = module("print(7);", "a.kn");
+    assert(result_is_ok(bytecode.encode([a], [[]])));
+    map_set(a["bodies"][0]["code"][0], "op", "broken");
+    rejected([a], [[]], "ir_opcode");
+}
+
+export fn output_limit() {
+    let a = module("print(\"x\");", "a.kn");
+    var text = "x";
+    var i = 0;
+    while (i < 16) { text = text + text; i = i + 1; }
+    map_set(a["bodies"][0]["code"][1], "arg", text);
+    rejected([a], [[]], "ir_text_limit");
+    map_set(a["bodies"][0]["code"][1], "arg", text_slice(text, 0, 65500));
+    rejected([a], [[]], "bytecode_limit");
+}
+
+export fn graph_limit() {
+    let items = [];
+    let edges = [];
+    var i = 0;
+    while (i < 17) { list_append(items, 0); list_append(edges, []); i = i + 1; }
+    rejected(items, edges, "link_limit");
+}
+
+export fn instruction_capacity() {
+    let modules = [];
+    let edges = [[1], [2], [3], [4], []];
+    let paths = ["a.kn", "b.kn", "c.kn", "d.kn", "e.kn"];
+    var index = 0;
+    while (index < 5) {
+        var source = "";
+        if (index < 4) { source = "import \"next.kn\" as next;"; }
+        let item = module(source, paths[index]);
+        let code = item["bodies"][0]["code"];
+        let halt = list_pop(code);
+        let sample = module("1;", "sample.kn")["bodies"][0]["code"];
+        let literal = sample[0];
+        let pop = sample[1];
+        map_set(literal, "offset", 0);
+        map_set(literal, "end_offset", 0);
+        map_set(literal, "column", 1);
+        map_set(literal, "end_column", 1);
+        map_set(pop, "offset", 0);
+        map_set(pop, "end_offset", 0);
+        map_set(pop, "column", 1);
+        map_set(pop, "end_column", 1);
+        while (length(code) < 510) { list_append(code, literal); list_append(code, pop); }
+        list_append(code, halt);
+        list_append(modules, item);
+        index = index + 1;
+    }
+    rejected(modules, edges, "link_capacity");
+}

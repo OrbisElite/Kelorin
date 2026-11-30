@@ -1,0 +1,115 @@
+// ==========================================================================
+// KELORIN / Canonical IR inspection format
+//
+// File     : compiler/selfhost/ir_text.kn
+// Purpose  : Serialize verified modules into deterministic escaped text records.
+// Contract : Bounded inspection; input source is never executed or imported.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "ir_verify.kn" as verifier;
+
+fn decimal(value) {
+    if (value == 0) { return "0"; }
+    var number = value;
+    var sign = "";
+    if (number < 0) { sign = "-"; number = 0 - number; }
+    let digits = "0123456789";
+    var result = "";
+    while (number > 0) {
+        let digit = number % 10;
+        result = text_slice(digits, digit, digit + 1) + result;
+        number = number / 10;
+    }
+    return sign + result;
+}
+
+fn hex(value) {
+    let data = bytes_from_text(value);
+    let digits = "0123456789abcdef";
+    let parts = [];
+    var index = 0;
+    while (index < length(data)) {
+        let high = data[index] / 16;
+        let low = data[index] % 16;
+        list_append(parts, text_slice(digits, high, high + 1) + text_slice(digits, low, low + 1));
+        index = index + 1;
+    }
+    return text_join(parts, "");
+}
+
+// Reserve metadata space before allocating escaped strings. This conservative
+// bound keeps each joined text result within the runtime's 64 KiB text ceiling.
+
+fn fits(module) {
+    var size = 128 + 2 * length(bytes_from_text(module["path"]));
+    var index = 0;
+    while (index < length(module["imports"])) {
+        size = size + 8 + 2 * length(bytes_from_text(module["imports"][index]));
+        index = index + 1;
+    }
+    var body = 0;
+    while (body < length(module["bodies"]) && size <= 65536) {
+        let item = module["bodies"][body];
+        size = size + 80 + 2 * length(bytes_from_text(item["name"]));
+        index = 0;
+        while (index < length(item["parameters"])) {
+            size = size + 4 + 2 * length(bytes_from_text(item["parameters"][index]));
+            index = index + 1;
+        }
+        index = 0;
+        while (index < length(item["code"]) && size <= 65536) {
+            size = size + 96;
+            if (type_of(item["code"][index]["arg"]) == "text") {
+                size = size + 2 * length(bytes_from_text(item["code"][index]["arg"]));
+            }
+            index = index + 1;
+        }
+        body = body + 1;
+    }
+    return size <= 65536;
+}
+
+// Reverify mutable input on every call. Hex-encoded UTF-8 keeps tabs, newlines,
+// quotes, and record-like source text from injecting additional records.
+// This inspection format is not an executable bytecode or package container.
+
+export fn encode(module) {
+    let checked = verifier.verify(module);
+    if (!checked["ok"]) { return result_error(checked["diagnostics"][0]["code"], "Cannot serialize invalid intermediate representation."); }
+    if (!fits(module)) { return result_error("ir_text_output_limit", "Inspection text exceeds the conservative 64 KiB output budget."); }
+    let lines = ["KELORIN-IR 1", "M\t" + hex(module["path"]) + "\t" + decimal(module["source_bytes"])];
+    var index = 0;
+    while (index < length(module["imports"])) {
+        list_append(lines, "I\t" + hex(module["imports"][index]));
+        index = index + 1;
+    }
+    var body = 0;
+    while (body < length(module["bodies"])) {
+        let item = module["bodies"][body];
+        let fields = ["B", item["kind"], hex(item["name"]), decimal(item["parent"]), decimal(length(item["parameters"]))];
+        index = 0;
+        while (index < length(item["parameters"])) {
+            list_append(fields, hex(item["parameters"][index]));
+            index = index + 1;
+        }
+        list_append(lines, text_join(fields, "\t"));
+        index = 0;
+        while (index < length(item["code"])) {
+            let instruction = item["code"][index];
+            var kind = "N";
+            var arg = "";
+            if (type_of(instruction["arg"]) == "text") { kind = "T"; arg = hex(instruction["arg"]); }
+            else { arg = decimal(instruction["arg"]); }
+            list_append(lines, text_join(["O", instruction["op"], kind, arg,
+                decimal(instruction["line"]), decimal(instruction["column"]),
+                decimal(instruction["offset"]), decimal(instruction["end_offset"]),
+                decimal(instruction["end_line"]), decimal(instruction["end_column"])], "\t"));
+            index = index + 1;
+        }
+        list_append(lines, "E");
+        body = body + 1;
+    }
+    return result_ok(text_join(lines, "\n") + "\n");
+}

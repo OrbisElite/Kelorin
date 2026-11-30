@@ -1,0 +1,41 @@
+{
+  "name": "kelorin-textmate",
+  "displayName": "Kelorin TextMate Grammar",
+  "description": "TextMate grammar for the Kelorin programming language (.kn).",
+  "version": "0.5.0",
+  "publisher": "orbis-elite",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "kelorin",
+    "kn",
+    "textmate",
+    "grammar"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "kelorin",
+        "aliases": [
+          "Kelorin",
+          "kelorin"
+        ],
+        "extensions": [
+          ".kn"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kelorin",
+        "scopeName": "source.kelorin",
+        "path": "./kelorin.tmLanguage.json"
+      }
+    ]
+  }
+}

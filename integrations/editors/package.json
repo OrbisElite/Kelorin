@@ -1,0 +1,66 @@
+{
+  "name": "kelorin-language",
+  "displayName": "Kelorin Language",
+  "description": "Kelorin source recognition, syntax highlighting, editing rules, snippets, and file icons.",
+  "version": "0.5.0",
+  "publisher": "orbis-elite",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes"
+  ],
+  "keywords": [
+    "kelorin",
+    "kn"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "kelorin",
+        "aliases": [
+          "Kelorin",
+          "kelorin"
+        ],
+        "extensions": [
+          ".kn"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./Icons/kelorin-document.svg",
+          "dark": "./Icons/kelorin-document.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kelorin",
+        "scopeName": "source.kelorin",
+        "path": "./kelorin.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "kelorin",
+        "path": "./snippets.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "kelorin",
+        "label": "Kelorin",
+        "path": "./kelorin-icon-theme.json"
+      }
+    ]
+  }
+}

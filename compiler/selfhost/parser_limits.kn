@@ -1,0 +1,31 @@
+// ==========================================================================
+// KELORIN / Syntax resource acceptance
+// File     : compiler/selfhost/parser_limits.kn
+// Purpose  : Exercise grammar limits without increasing runtime budgets.
+// Contract : Limit failures are structured and never claim a complete tree.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "parser.kn" as parser;
+
+fn repeats(text, count) {
+    var value = "";
+    var i = 0;
+    while (i < count) { value = value + text; i = i + 1; }
+    return value;
+}
+fn rejects(source, code) {
+    let result = parser.parse(source, "limit.kn");
+    assert(!result["ok"]);
+    assert(result["root"] == -1);
+    assert(result["diagnostics"][0]["code"] == code);
+}
+fn main() {
+    rejects(repeats("!", 33) + "true;", "nesting_limit");
+    rejects(repeats("{", 33) + ";" + repeats("}", 33), "nesting_limit");
+    rejects("call(" + repeats("1,", 64) + "1);", "element_limit");
+    let accepted = parser.parse("call(" + repeats("1,", 63) + "1);", "limit.kn");
+    assert(accepted["ok"]);
+    print("Self-hosting syntax recursion and arity tests passed.");
+}

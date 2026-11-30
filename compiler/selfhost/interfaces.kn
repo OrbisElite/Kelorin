@@ -1,0 +1,104 @@
+// ==========================================================================
+// KELORIN / Module interface inspection
+//
+// File     : compiler/selfhost/interfaces.kn
+// Purpose  : Check direct import members against caller-supplied summaries.
+// Contract : Inspection only; existing execution semantics remain authoritative.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+// Interface summaries are detached values. No filesystem access, module loading,
+// source execution, or transitive graph discovery occurs in this component.
+
+export fn describe(model) {
+    let summary = map();
+    map_set(summary, "schema", 1);
+    map_set(summary, "path", model["path"]);
+    map_set(summary, "ok", model["ok"] && model["complete"]);
+    map_set(summary, "exports", []);
+    var index = 0;
+    while (model["ok"] && index < length(model["exports"])) {
+        let symbol = model["symbols"][model["exports"][index]];
+        let entry = map();
+        map_set(entry, "name", symbol["name"]);
+        map_set(entry, "kind", symbol["kind"]);
+        map_set(entry, "mutable", symbol["mutable"]);
+        map_set(entry, "arity", symbol["arity"]);
+        list_append(summary["exports"], entry);
+        index = index + 1;
+    }
+    return summary;
+}
+
+fn imported(model, initial) {
+    var object = initial;
+    let nodes = model["syntax"]["nodes"];
+    while (nodes[object]["kind"] == "group") { object = nodes[object]["value"]; }
+    if (nodes[object]["kind"] != "name") { return -1; }
+    var index = 0;
+    while (index < length(model["references"])) {
+        let reference = model["references"][index];
+        if (reference["node"] == object && length(reference["candidates"]) == 1) {
+            let symbol = reference["candidates"][0];
+            var item = 0;
+            while (item < length(model["imports"])) {
+                if (model["imports"][item]["symbol"] == symbol) { return item; }
+                item = item + 1;
+            }
+        }
+        index = index + 1;
+    }
+    return -1;
+}
+
+// The dependencies map is keyed by the exact import string in this module.
+// Values must be unmodified results of describe; missing values remain pending.
+// Presence means a declaration is exported, not that initialization will succeed.
+
+export fn check(model, dependencies) {
+    let report = map();
+    map_set(report, "ok", model["ok"] && model["complete"]);
+    map_set(report, "members", []);
+    if (!report["ok"]) { return report; }
+    var index = 0;
+    while (index < length(model["members"])) {
+        let member = model["members"][index];
+        let item = map();
+        map_set(item, "node", member["node"]);
+        map_set(item, "name", member["name"]);
+        map_set(item, "status", "dynamic");
+        map_set(item, "import", -1);
+        map_set(item, "export", -1);
+        let dependency = imported(model, member["object"]);
+        if (dependency >= 0) {
+            map_set(item, "import", dependency);
+            map_set(item, "status", "pending");
+            let path = model["imports"][dependency]["path"];
+            if (map_has(dependencies, path)) {
+                let summary = dependencies[path];
+                if (!summary["ok"]) { map_set(item, "status", "invalid_dependency"); }
+                else {
+                    map_set(item, "status", "missing_export");
+                    var entry = 0;
+                    var matches = 0;
+                    while (entry < length(summary["exports"])) {
+                        if (summary["exports"][entry]["name"] == member["name"]) {
+                            matches = matches + 1;
+                            map_set(item, "export", entry);
+                        }
+                        entry = entry + 1;
+                    }
+                    if (matches == 1) { map_set(item, "status", "present"); }
+                    if (matches > 1) {
+                        map_set(item, "status", "ambiguous_export");
+                        map_set(item, "export", -1);
+                    }
+                }
+            }
+        }
+        list_append(report["members"], item);
+        index = index + 1;
+    }
+    return report;
+}

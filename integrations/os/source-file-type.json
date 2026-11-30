@@ -1,0 +1,12 @@
+{
+  "description": "Kelorin source file",
+  "extension": ".kn",
+  "uniformTypeIdentifier": "org.kelorin.source",
+  "conformsTo": "public.source-code",
+  "mimeType": "text/x-kelorin",
+  "icon": "../resources/kelorin-document-256.png",
+  "desktopIcons": {
+    "ico": "../resources/kelorin-document.ico",
+    "icns": "../resources/kelorin-document.icns"
+  }
+}

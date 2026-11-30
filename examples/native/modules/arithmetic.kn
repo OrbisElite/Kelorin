@@ -1,0 +1,17 @@
+// ==========================================================================
+// KELORIN / Native arithmetic module
+//
+// File     : examples/native/modules/arithmetic.kn
+// Purpose  : Demonstrate private helpers and an explicit public function.
+// Contract : Integer arguments and checked integer arithmetic.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn square(value) {
+    return value * value;
+}
+
+export fn squared_sum(first, second) {
+    return square(first) + square(second);
+}

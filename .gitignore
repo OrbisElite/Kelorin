@@ -1,0 +1,32 @@
+# ==========================================================================
+# KELORIN / Source control exclusions
+#
+# Purpose  : Keep build outputs, host clutter, and secrets out of the tree.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+build/
+dist/
+target/
+.cargo-cache/
+
+.DS_Store
+**/.DS_Store
+
+*.kbc
+!tests/fixtures/**/*.kbc
+
+.env
+.env.*
+*.pem
+*.p12
+*.key
+secrets/
+
+*.swp
+*~
+.idea/
+.vscode/
+*.code-workspace

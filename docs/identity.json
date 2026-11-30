@@ -1,0 +1,46 @@
+{
+  "attribution": "© Orbis Elite, Inc.",
+  "collection": "Current flat vector identity",
+  "embedded_exports": [
+    {
+      "path": "Assets/Source/Png/Brand-light-transparent/kelorin-source-brand-light-transparent-64.png",
+      "sha256": "9779713dc536b2de84aa9ff3d3dee574c6a6795eafc4ad87242c9d9c6ec70408"
+    },
+    {
+      "path": "Assets/Wordmarks/Png/Brand-light-transparent/kelorin-wordmark-brand-light-transparent-256.png",
+      "sha256": "ce7bceb21c2ef285fa2bc2016e2ba3d90d1a8f7cb08ff6a5e26f465d7d5b7d19"
+    },
+    {
+      "path": "Assets/Source/Png/Brand-dark-transparent/kelorin-source-brand-dark-transparent-256.png",
+      "sha256": "763313e5d7963ca4b7fe92b659899e0afa1a67fd139bb0d9269949259f70e364"
+    },
+    {
+      "path": "Assets/Logos/Horizontal/Png/Brand-dark-transparent/kelorin-logo-horizontal-brand-dark-transparent-512.png",
+      "sha256": "ed8d0abd4e612cc186bb72eb4d027e505bc7833d451a161f90c09cd6a873c6b0"
+    }
+  ],
+  "document_icon_master": "integrations/resources/kelorin-document.svg",
+  "document_icon_master_sha256": "9a3eb83249fbddd89056edcc3e765b3a21d5f2a70853681985b84fa167c9b78f",
+  "document_icon_frames": {
+    "ico": [
+      16,
+      24,
+      32,
+      48,
+      64,
+      128,
+      256
+    ],
+    "icns": [
+      16,
+      32,
+      64,
+      128,
+      256,
+      512,
+      1024
+    ]
+  },
+  "document_identity_rule": "Canonical .kn document artwork uses a paper silhouette, readable KELORIN lettering, and a transparent exterior logo badge at the lower right. Gallery labeled variants remain available but are not the association icon.",
+  "generation": "Desktop association icons use integrations/resources/kelorin-document.*. Preview pixel arrays decode from the supplied PNG exports. Exterior live-thumbnail badging uses the approved symbol resource."
+}

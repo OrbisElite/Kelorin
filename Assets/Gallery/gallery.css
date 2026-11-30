@@ -1,0 +1,70 @@
+/*
+ * KELORIN | Asset gallery presentation
+ *
+ * Purpose
+ *   Defines responsive cards, preview surfaces, and export controls.
+ *
+ * Maintenance
+ *   Retain visible keyboard focus and legible selection states.
+ *
+ * © Orbis Elite, Inc.
+ */
+*{box-sizing:border-box}
+body{margin:0;background:#101216;color:#f6f7f9;font:15px system-ui,sans-serif}
+header{max-width:1480px;margin:auto;padding:64px 32px 28px}
+header small{color:#ff6c2f;letter-spacing:.15em;text-transform:uppercase}
+h1{font-size:clamp(32px,5vw,60px);letter-spacing:-.04em;margin:15px 0}
+header p{color:#aeb5bf;max-width:800px;line-height:1.65}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:28px}
+button,input,select{font:inherit;color:inherit;background:#1c2026;border:1px solid #343b45;border-radius:8px;padding:10px 14px}
+button{cursor:pointer;text-transform:capitalize}
+button.active{background:#ff4d00;border-color:#ff4d00;color:#fff}
+.controls{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px}
+.grid{max-width:1480px;margin:auto;padding:8px 32px 48px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
+article{border:1px solid #30363f;border-radius:12px;overflow:hidden;background:#191d23}
+.art{height:240px;display:flex;align-items:center;justify-content:center;padding:24px}
+.art img{width:100%;height:100%;object-fit:contain}
+.light{background:#f4f5f7}
+.dark{background:#15171b}
+.checker{background-color:#dce1e6;background-image:linear-gradient(45deg,#c7cfd7 25%,transparent 25%),linear-gradient(-45deg,#c7cfd7 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#c7cfd7 75%),linear-gradient(-45deg,transparent 75%,#c7cfd7 75%);background-size:24px 24px;background-position:0 0,0 12px,12px -12px,-12px 0}
+.card-body{padding:20px}
+.card-body small{text-transform:uppercase;letter-spacing:.09em;color:#ffa174;font-size:11px}
+h2{font-size:17px;line-height:1.4;margin:10px 0}
+p{color:#abb4c0}
+a{color:#ff986c;text-decoration:none}
+a:hover{text-decoration:underline}
+footer{max-width:1480px;margin:auto;padding:0 32px 40px;color:#aeb5bf}
+[hidden]{display:none!important}
+.download-controls{display:grid;gap:9px;margin-top:20px}
+.download-controls label{font-size:12px;color:#adb5c0;letter-spacing:.04em}
+.download-controls select{width:100%;min-width:0;padding:10px 12px}
+.download-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.download-links a{padding:10px 12px;border:1px solid #414752;border-radius:6px;font-size:13px;font-weight:600}
+.download-links a[data-png-download]{color:#fff;background:#9b3002;border-color:#b43a05}
+.download-links a:hover{background:#343a44;text-decoration:none}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ff986c;outline-offset:4px}
+@media(max-width:400px){header{padding:36px 20px 24px}
+.grid{padding:8px 20px 32px;grid-template-columns:minmax(0,1fr)}
+footer{padding:0 20px 32px}
+.controls>*{max-width:100%}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}
+}
+
+/* Refined export palette */
+article{overflow:visible;box-shadow:0 16px 40px #0002}
+.art{border-radius:12px 12px 0 0;overflow:hidden}
+.size-picker{position:relative;min-width:200px}
+.size-picker summary{list-style:none;cursor:pointer;padding:14px 42px 14px 16px;border:1px solid #605044;border-radius:10px;background:linear-gradient(135deg,#302823,#181c23);box-shadow:inset 0 1px #ffffff0d;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.size-picker summary::-webkit-details-marker{display:none}
+.size-picker summary:after{content:'⌄';position:absolute;right:16px;color:#ffa174}
+.size-picker[open] summary{border-color:#ff986c;box-shadow:0 0 0 3px #ff4d0018}
+.size-options{position:absolute;z-index:20;top:calc(100% + 8px);left:0;right:0;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:280px;overflow:auto;border:1px solid #735340;border-radius:12px;background:linear-gradient(145deg,#292a30,#14171c);box-shadow:0 20px 50px #0009}
+.size-options button{font-size:12px;padding:12px 6px;border-color:transparent;background:#ffffff05;text-transform:none;font-variant-numeric:tabular-nums}
+.size-options button:hover{background:#ffffff12;border-color:#8a6650}
+.size-options button[aria-pressed=true]{color:#ffd9c5;background:#ff4d0026;border-color:#d96d37}
+summary:focus-visible{outline:2px solid #ff986c;outline-offset:4px}
+.download-links a{flex:1;text-align:center;border-radius:9px;padding:13px 10px}
+.download-links a[data-png-download]{background:linear-gradient(135deg,#be440f,#752706);border-color:#d46d3e}
+#download-status{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:40;max-width:calc(100% - 32px);padding:14px 20px;background:#191d23;border:1px solid #735340;border-radius:12px;box-shadow:0 12px 40px #0008;font-size:13px;overflow-wrap:anywhere;pointer-events:none}
+#download-status:empty{display:none}

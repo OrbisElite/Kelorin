@@ -1,0 +1,34 @@
+// ==========================================================================
+// KELORIN / Results
+//
+// File     : library/results.kn
+// Purpose  : Combine successful operations while preserving recoverable
+//            errors.
+// Scope    : Independent, general-purpose Kelorin development.
+// Maintain : callbacks execute only on success; result payloads retain
+//            value semantics.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export fn map_result(value, transform) {
+    assert(type_of(value) == "result");
+    assert(type_of(transform) == "function");
+    if (!result_is_ok(value)) { return value; }
+    return result_ok(transform(result_value(value)));
+}
+
+export fn and_then(value, operation) {
+    assert(type_of(value) == "result");
+    assert(type_of(operation) == "function");
+    if (!result_is_ok(value)) { return value; }
+    let next = operation(result_value(value));
+    assert(type_of(next) == "result");
+    return next;
+}
+
+export fn unwrap_or(value, fallback) {
+    assert(type_of(value) == "result");
+    if (result_is_ok(value)) { return result_value(value); }
+    return fallback;
+}

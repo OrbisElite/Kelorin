@@ -1,0 +1,25 @@
+// ==========================================================================
+// KELORIN / Main
+//
+// File     : examples/project/main.kn
+// Purpose  : Read a local UTF-8 input and handle failures explicitly.
+// Scope    : Independent, general-purpose Kelorin development.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../library/files.kn" as files;
+
+export fn read_input() { return files.read_lines("input.txt"); }
+
+fn main() {
+    let input = read_input();
+    if (result_is_ok(input)) {
+        let lines = result_value(input);
+        print(lines[0]);
+        print(length(lines));
+    } else {
+        print(result_code(input));
+        print(result_message(input));
+    }
+}

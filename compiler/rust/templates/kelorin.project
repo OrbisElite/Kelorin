@@ -1,0 +1,13 @@
+# ==========================================================================
+# KELORIN / Kelorin
+#
+# File     : compiler/rust/templates/kelorin.project
+# Purpose  : select source entry points for an offline project.
+# Scope    : Independent, general-purpose Kelorin development.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+format = 1
+entry = main.kn
+test = tests.kn

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- © Orbis Elite, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title id="title">Kelorin source</title>
+  <desc id="description">Kelorin vector identity. © Orbis Elite, Inc.</desc>
+  <defs><clipPath id="document-clip"><path d="M248 80 H672 L848 256 V872 Q848 944 776 944 H248 Q176 944 176 872 V152 Q176 80 248 80 Z"/></clipPath></defs><path d="M248 80 H672 L848 256 V872 Q848 944 776 944 H248 Q176 944 176 872 V152 Q176 80 248 80 Z" fill="#000000" stroke="#FFFFFF" stroke-width="12" stroke-linejoin="round"/><path fill="#FFFFFF" d="M672 80 L848 256 H716 Q672 256 672 212 Z"/><g transform="translate(330 156) scale(0.52)"><g fill="#FFFFFF"><path d="M0 335 L520 0 V175 L115 434 V570 L505 830 V1000 L0 675 Z"/><path d="M230 500 L330 402 L430 500 L330 598 Z"/><path d="M435 395 L700 215 V350 L535 465 Z"/><path d="M435 605 L535 535 L700 680 V825 Z"/></g></g><g clip-path="url(#document-clip)"><rect x="176" y="752" width="672" height="192" fill="#FFFFFF"/></g><g transform="translate(388 798) scale(1)"><g fill="#000000"><circle cx="12" cy="88" r="12"/><path d="M40 0 H62 V56 L93 34 H123 L83 66 L125 100 H94 L62 73 V100 H40 Z"/><path d="M142 34 H164 V43 Q174 31 192 31 Q248 31 248 75 V100 H226 V76 Q226 52 199 52 Q164 52 164 76 V100 H142 Z"/></g></g>
+</svg>
