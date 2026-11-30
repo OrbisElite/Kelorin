@@ -44,7 +44,7 @@
 | **Native profile** | 3 |
 | **Stage** | Development release — self-hosting in progress |
 | **Steward** | Orbis Elite, Inc. |
-| **Repository** | Private — access by invitation from Orbis Elite, Inc. |
+| **Repository** | Public — [github.com/OrbisElite/Kelorin](https://github.com/OrbisElite/Kelorin) |
 
 Kelorin does not claim production security for untrusted code, universal host
 compatibility, or performance superiority without measured evidence. Scope is
@@ -245,8 +245,8 @@ Acceptance records: [docs/native-acceptance.md](docs/native-acceptance.md) ·
 | --- | --- |
 | Language | [Specification](LANGUAGE_SPECIFICATION.md) · [Modules](docs/modules.md) · [Built-ins](docs/builtins.md) · [Collections](docs/collections.md) · [Results & files](docs/results-and-files.md) · [Projects](docs/projects.md) |
 | Compiler | [Design](COMPILER_DESIGN.md) · [Generations](docs/compiler-generations.md) · [Kelorin compiler](docs/kelorin-compiler.md) · [Native backend](docs/native-backend.md) · [Self-hosting](docs/self-hosting.md) |
-| Engineering | [Foundation](Kelorin_Foundation.md) · [Building](docs/building.md) · [Guide](docs/engineering-guide.md) · [Release readiness](docs/release-readiness.md) · [Release notes](docs/release-notes.md) · [Status](DEVELOPMENT_STATUS.md) |
-| Identity | [Source support](LANGUAGE_SUPPORT.md) · [Desktop & editor](docs/desktop-and-editor.md) · [File icons](docs/file-icons.md) · [Language recognition](docs/github-language-recognition.md) · [Gallery](Assets/Gallery/index.html) · [Brand guide](Assets/Gallery/guide.html) |
+| Engineering | [Foundation](Kelorin_Foundation.md) · [Building](docs/building.md) · [Guide](docs/engineering-guide.md) · [Release readiness](docs/release-readiness.md) · [Release notes](docs/release-notes.md) · [Status](DEVELOPMENT_STATUS.md) · [Diagnostics plan](docs/diagnostics-plan.md) · [Native lifetime plan](docs/native-lifetime-plan.md) |
+| Identity | [Source support](LANGUAGE_SUPPORT.md) · [Desktop & editor](docs/desktop-and-editor.md) · [File icons](docs/file-icons.md) · [Language recognition](docs/github-language-recognition.md) · [Website & i18n](docs/website-and-i18n.md) · [Docs site](site/index.html) · [Gallery](Assets/Gallery/index.html) · [Brand guide](Assets/Gallery/guide.html) |
 
 | Path | Role |
 | --- | --- |
@@ -262,8 +262,10 @@ Acceptance records: [docs/native-acceptance.md](docs/native-acceptance.md) ·
 identity, and release direction. English is the reference language for
 documentation, interfaces, diagnostics, and examples.
 
-This repository is **private**. Access is by invitation from Orbis Elite, Inc.
-Language direction remains with the project steward.
+This repository is **public**. Language direction remains with the project
+steward, Orbis Elite, Inc. The MIT TextMate grammar for `.kn` recognition is
+published separately at [OrbisElite/kelorin-textmate](https://github.com/OrbisElite/kelorin-textmate).
+Multilingual documentation preview: [site/index.html](site/index.html).
 
 The accompanying [LICENSE](LICENSE) is a project-specific proprietary draft and
 requires qualified legal review before public distribution. [NOTICE](NOTICE)

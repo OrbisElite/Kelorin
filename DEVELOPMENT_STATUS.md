@@ -76,10 +76,14 @@ No native browser visual review is claimed for the guide in this update.
 
 ## Continuation checkpoint
 
-Next: strengthen diagnostics and compiler source snapshots, implement and measure
-a reclaiming native lifetime policy, complete exterior live-preview badge acceptance,
-and broaden language/library support. Keep the seed, reference, bytecode, native,
-preview and desktop suites. See `docs/roadmap.md`.
+Public repository: `https://github.com/OrbisElite/Kelorin`. Public grammar package:
+`https://github.com/OrbisElite/kelorin-textmate`. Multilingual docs preview: `site/`.
+
+Next: implement diagnostics locations and native lifetime reclamation per
+`docs/diagnostics-plan.md` and `docs/native-lifetime-plan.md`, complete exterior
+live-preview badge acceptance, submit language-registry recognition when usage
+evidence is ready, and broaden language/library support. Keep the seed, reference,
+bytecode, native, preview and desktop suites. See `docs/roadmap.md`.
 
 ## Architecture boundaries
 

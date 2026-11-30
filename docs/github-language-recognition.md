@@ -31,10 +31,14 @@ external registry decision. Kelorin prepares:
 3. Proposed `languages.yml` fields in `integrations/grammars/README.md`
 4. This acceptance record
 
-A private repository alone cannot satisfy public usage thresholds. Grow public
-`.kn` usage, then open a language-registry pull request with search evidence.
-After merge and platform deployment, `.kn` files gain the Kelorin label and
-grammar-based highlighting on that host.
+The Kelorin language repository is public. The MIT grammar package is published
+at [OrbisElite/kelorin-textmate](https://github.com/OrbisElite/kelorin-textmate)
+for registry `add-grammar` and editor reuse.
+
+Grow public `.kn` usage across repositories, then open a language-registry pull
+request with search evidence, the grammar URL, and samples. After merge and
+platform deployment, `.kn` files gain the Kelorin label and grammar-based
+highlighting on that host.
 
 ## Editor and tool matrix
 
