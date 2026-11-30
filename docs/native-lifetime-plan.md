@@ -2,8 +2,9 @@
 
 © Orbis Elite, Inc.
 
-Status: active engineering plan for the next native work package after 0.13.0.
-This document does not claim the collector is already shipping.
+Status: Phase A (non-escaping `while` watermark reclaim) and Phase B (statement
+sites) are implemented in tree. Later phases remain open. This document does not
+claim a general tracing collector.
 
 ## Current model (0.13.0)
 

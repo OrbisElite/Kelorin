@@ -2,7 +2,8 @@
 
 © Orbis Elite, Inc.
 
-Status: active engineering plan. Complements [native-lifetime-plan.md](native-lifetime-plan.md).
+Status: first delivery landed (statement sites on native failures). Complements
+[native-lifetime-plan.md](native-lifetime-plan.md).
 
 ## Current behavior
 

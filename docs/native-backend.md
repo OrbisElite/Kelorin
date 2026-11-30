@@ -136,7 +136,7 @@ long before their entry ceiling because lookup is linear.
 Arithmetic, assertions, bounds, missing keys, empty-list pops, invalid byte values,
 allocation limits, and execution limits terminate with a diagnostic and status 1.
 A write failure returned to the output routine exits with status 2; host signal
-policies still apply. Runtime diagnostics lack source locations; compilation
+policies still apply. Runtime failures report statement sites (`module/line/column`); compilation
 diagnostics retain available module paths and source positions.
 
 ## Publication and reproducibility
@@ -173,7 +173,7 @@ separate existing publication contract.
 | `compiler/rust/kelorin_compiler.rs` | Captured files, canonical discovery, compiler invocation |
 | `compiler/rust/native.rs` | Host process launch and artifact publication |
 
-The active bytecode compiler graph contains 25 `.kn` modules and reproduces
+The active bytecode compiler graph contains 26 `.kn` modules and reproduces
 three identical generations. The separate native driver compiles and reproduces
 itself; details and boundaries are in [native self-hosting](native-selfhosting.md).
 See [acceptance](native-acceptance.md) and [building](building.md).

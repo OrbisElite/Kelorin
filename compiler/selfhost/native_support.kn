@@ -51,6 +51,26 @@ export fn label(s) {
     return "Lkn_" + decimal(id);
 }
 
+// Record a statement site for native runtime failures. Index 0 means unset.
+export fn site(s, node) {
+    if (s["failed"]) { return; }
+    let id = s["site_count"] + 1;
+    map_set(s, "site_count", id);
+    map_set(s, "current_site", id);
+    var module = 0;
+    if (map_has(s, "module_index")) { module = s["module_index"]; }
+    list_append(s["sites"], [module, node["line"], node["column"]]);
+    emit(s, "    movl $" + decimal(id) + ", Lkn_site(%rip)");
+}
+
+export fn restore_site(s) {
+    if (s["failed"]) { return; }
+    if (!map_has(s, "current_site")) { return; }
+    let id = s["current_site"];
+    if (id <= 0) { return; }
+    emit(s, "    movl $" + decimal(id) + ", Lkn_site(%rip)");
+}
+
 export fn lookup(s, name) {
     var index = length(s["scopes"]);
     while (index > 0) {

@@ -9,8 +9,11 @@ Ordinary executables reserve a zero-initialized 64 MiB arena. The explicit
 compiler profile reserves 512 MiB; application defaults are unchanged. Allocation rounds
 up to 16-byte alignment with checked arithmetic and explicit exhaustion errors.
 Scope exit, rebinding, list pop, map removal and replacement do not reclaim
-storage; objects and superseded buffers remain charged until process exit.
-The arena limit excludes code, static data, stacks and loader memory.
+storage by default; objects and superseded buffers remain charged until process
+exit, except for a narrow native path: a `while` body that the emitter proves
+non-escaping restores the arena watermark at each iteration end. Escaping
+mutations, outer assignments of non-scalar values, and user calls disable that
+path. The arena limit excludes code, static data, stacks and loader memory.
 
 ## Representation
 
@@ -57,13 +60,15 @@ Text/bytes have at most 65,536 payload bytes; collections at most 65,536 entries
 Allocation may fail before a live collection reaches its ceiling. Repeated boxing
 and copying consume the arena. Missing keys, invalid indices, empty pops,
 incompatible types and invalid result access fail with diagnostics and status 1.
-Native runtime diagnostics currently lack source locations.
+Native runtime failures append `at module M, line L, column C` after the primary
+message, using statement-level source sites (module index, never absolute paths).
 
 Map lookup is linear and charges searched entries. Joining and key snapshots have
 bounded linear work. The visit budget is not an instruction counter or deadline.
 Native and VM accounting differ; tests do not claim identical exhaustion thresholds.
 
 Native file descriptors now close deterministically in supported service paths.
-Next work includes reclaiming compiler-scale storage and broader host resources.
-This contract is not a general ownership system, long-running service policy,
-formal memory-safety proof or robotics/real-time guarantee.
+Next work includes broader reclaiming for compiler-scale storage, optional
+tracing for cycles, and richer diagnostic codes. This contract is not a general
+ownership system, long-running service policy, formal memory-safety proof or
+robotics/real-time guarantee.

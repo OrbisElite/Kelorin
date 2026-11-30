@@ -4,7 +4,7 @@
 
 ## Current delivery
 
-Compiler **0.13.0**, bytecode **4**, native value profile **3**. The 25 active
+Compiler **0.13.0**, bytecode **4**, native value profile **3**. The 26 active
 `.kn` bytecode-compiler components reproduce exact bytecode generations. The native
 driver in `compiler/native/main.kn` builds from a seed and reproduces native compiler
 executables without the bootstrap VM. It emits assembly from bounded relative
@@ -79,8 +79,10 @@ No native browser visual review is claimed for the guide in this update.
 Public repository: `https://github.com/OrbisElite/Kelorin`. Public grammar package:
 `https://github.com/OrbisElite/kelorin-textmate`. Multilingual docs preview: `site/`.
 
-Next: implement diagnostics locations and native lifetime reclamation per
-`docs/diagnostics-plan.md` and `docs/native-lifetime-plan.md`, complete exterior
+Done in-tree: statement-level native failure sites and non-escaping `while`
+arena watermark reclaim (see `docs/diagnostics-plan.md`,
+`docs/native-lifetime-plan.md`, `tests/native-diagnostics.sh`,
+`tests/native-memory.sh`). Next: broaden reclaim and diagnostic codes, complete exterior
 live-preview badge acceptance, submit language-registry recognition when usage
 evidence is ready, and broaden language/library support. Keep the seed, reference,
 bytecode, native, preview and desktop suites. See `docs/roadmap.md`.

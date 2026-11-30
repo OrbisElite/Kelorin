@@ -4,7 +4,7 @@
 
 ## Current distribution update
 
-Version 0.13.0 has 25 active bytecode-compiler modules and native value profile 3.
+Version 0.13.0 has 26 active bytecode-compiler modules and native value profile 3.
 The native `.kn` file driver and native compiler reproduction now execute on the
 development host. System assembler/linker dependencies remain. Older
 numbered distribution records below are historical. Current limits and evidence

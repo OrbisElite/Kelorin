@@ -60,6 +60,10 @@ const COMPONENTS: &[(&str, &str)] = &[
         include_str!("../selfhost/native_support.kn"),
     ),
     (
+        "native_scopes.kn",
+        include_str!("../selfhost/native_scopes.kn"),
+    ),
+    (
         "native_expressions.kn",
         include_str!("../selfhost/native_expressions.kn"),
     ),

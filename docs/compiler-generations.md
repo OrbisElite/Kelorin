@@ -4,7 +4,7 @@
 
 ## Current distribution update
 
-Version 0.13.0 has 25 active bytecode-compiler modules and native value profile 3.
+Version 0.13.0 has 26 active bytecode-compiler modules and native value profile 3.
 The native `.kn` file driver and native compiler reproduction now execute on the
 development host. System assembler/linker dependencies remain. Older
 numbered distribution records below are historical. Current limits and evidence
@@ -14,7 +14,7 @@ are maintained in [native compilation](native-backend.md),
 
 ## Delivered capability
 
-Kelorin 0.13.0 can compile the 25 modules of its active Kelorin-authored compiler
+Kelorin 0.13.0 can compile the 26 modules of its active Kelorin-authored compiler
 into executable format-4 bytecode. That compiler builds a second generation,
 which builds a third generation. Each adjacent pair must match byte for byte.
 The resulting compiler can be saved, selected for source/project commands, and

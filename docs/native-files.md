@@ -66,7 +66,7 @@ Recoverable operation errors use result codes including `not_found`, `already_ex
 `io_error`, and `cleanup_failed`. Argument-count/type violations and excessive fragment
 budgets are runtime failures, not success values. Invalid result access also fails.
 Applications must inspect `result_is_ok` before requesting the payload. Error messages
-are English; codes carry programmatic meaning. Native errors currently lack source
+are English; codes carry programmatic meaning. Native errors include statement-level source
 locations.
 
 ## Bootstrap compatibility

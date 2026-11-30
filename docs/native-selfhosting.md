@@ -86,8 +86,9 @@ bytecode runner or incremental daemon.
 | Active calls / local slots | 128 / 128 | Same |
 | Text or bytes / collection entries | 65,536 / 65,536 | Same |
 
-The arena is reserved storage, not a resident-memory ceiling. There is no native
-collector or per-scope arena reclamation. The visit counter is not elapsed time or
+The arena is reserved storage, not a resident-memory ceiling. There is no tracing
+collector; only proven non-escaping `while` bodies restore an arena watermark.
+The visit counter is not elapsed time or
 an instruction counter. General long-running services need a different lifetime
 policy. The bootstrap allocation ledger releases uncaptured binding storage but
 still includes cumulative work; it is neither live heap size nor process RSS.
@@ -128,6 +129,6 @@ concurrency and broader library facilities remain future work.
 Source files are read individually, not as a transactional multi-file snapshot.
 Canonicalization does not create a filesystem sandbox. Diagnostics print the first
 reported location/code/message and use an assertion failure for nonzero termination;
-structured CLI diagnostics are a next development gate. Native runtime errors lack
-source locations. See [file services](native-files.md), [acceptance](native-acceptance.md)
+structured CLI diagnostics remain a next development gate. Native runtime errors
+now cite statement sites (`module/line/column`). See [file services](native-files.md), [acceptance](native-acceptance.md)
 and [release readiness](release-readiness.md).

@@ -1,0 +1,166 @@
+// ==========================================================================
+// KELORIN / Native non-escaping scope analysis
+//
+// File     : compiler/selfhost/native_scopes.kn
+// Purpose  : Decide when a while-body may safely release its arena watermark.
+// Contract : Fail closed. Only syntactic, local, non-escaping bodies qualify.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+fn local_has(locals, name) {
+    var index = length(locals);
+    while (index > 0) {
+        index = index - 1;
+        if (map_has(locals[index], name)) { return true; }
+    }
+    return false;
+}
+
+fn local_fresh(locals, name) {
+    var index = length(locals);
+    while (index > 0) {
+        index = index - 1;
+        if (map_has(locals[index], name)) { return locals[index][name]; }
+    }
+    return false;
+}
+
+fn fresh_call(name) {
+    return name == "map" || name == "map_keys" || name == "text_slice" || name == "text_join"
+        || name == "bytes" || name == "bytes_from_text" || name == "bytes_slice"
+        || name == "bytes_to_list" || name == "bytes_to_text" || name == "result_ok"
+        || name == "result_error" || name == "process_arguments" || name == "file_read_bytes"
+        || name == "file_read_text" || name == "file_write_bytes" || name == "file_write_text"
+        || name == "file_write_parts" || name == "path_canonical";
+}
+
+fn mutator(name) {
+    return name == "list_append" || name == "list_set" || name == "map_set";
+}
+
+fn fresh_expression(s, id, locals) {
+    let node = s["nodes"][id];
+    let kind = node["kind"];
+    if (kind == "list" || kind == "text" || kind == "integer" || kind == "boolean") { return true; }
+    if (kind == "group") { return fresh_expression(s, node["value"], locals); }
+    if (kind == "name") { return local_fresh(locals, node["name"]); }
+    if (kind == "call") {
+        let object = s["nodes"][node["object"]];
+        if (object["kind"] == "name" && out.reserved(object["name"]) && fresh_call(object["name"])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn walk_args(s, args, locals) {
+    var i = 0;
+    while (i < length(args)) {
+        if (!walk_expression(s, args[i], locals)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn walk_expression(s, id, locals) {
+    let node = s["nodes"][id];
+    let kind = node["kind"];
+    if (kind == "integer" || kind == "boolean" || kind == "text") { return true; }
+    if (kind == "group") { return walk_expression(s, node["value"], locals); }
+    if (kind == "name") {
+        if (local_has(locals, node["name"])) { return true; }
+        if (type_of(out.lookup(s, node["name"])) == "list") { return true; }
+        if (map_has(s["functions"], node["name"]) || out.reserved(node["name"])) { return true; }
+        return false;
+    }
+    if (kind == "list") { return walk_args(s, node["elements"], locals); }
+    if (kind == "index") {
+        return walk_expression(s, node["object"], locals) && walk_expression(s, node["index"], locals);
+    }
+    if (kind == "member") {
+        let object = s["nodes"][node["object"]];
+        if (object["kind"] != "name" || !map_has(s["aliases"], object["name"])) { return false; }
+        return true;
+    }
+    if (kind == "unary") { return walk_expression(s, node["operand"], locals); }
+    if (kind == "binary") {
+        return walk_expression(s, node["left"], locals) && walk_expression(s, node["right"], locals);
+    }
+    if (kind == "assign") {
+        if (!walk_expression(s, node["value"], locals)) { return false; }
+        if (local_has(locals, node["name"])) { return true; }
+        let binding = out.lookup(s, node["name"]);
+        if (type_of(binding) != "list") { return false; }
+        // Outer integer/boolean slots cannot hold arena pointers.
+        return binding[1] == "integer" || binding[1] == "boolean";
+    }
+    if (kind == "call") {
+        let object = s["nodes"][node["object"]];
+        let args = node["arguments"];
+        if (object["kind"] == "member") { return false; }
+        if (object["kind"] != "name") { return false; }
+        let name = object["name"];
+        if (!out.reserved(name)) { return false; }
+        if (!walk_args(s, args, locals)) { return false; }
+        if (mutator(name)) {
+            if (length(args) < 1) { return false; }
+            let target = s["nodes"][args[0]];
+            if (target["kind"] != "name") { return false; }
+            if (!local_fresh(locals, target["name"])) { return false; }
+        }
+        return true;
+    }
+    return false;
+}
+
+fn walk_statement(s, id, locals) {
+    let node = s["nodes"][id];
+    let kind = node["kind"];
+    if (kind == "block") {
+        list_append(locals, map());
+        var i = 0;
+        while (i < length(node["items"])) {
+            if (!walk_statement(s, node["items"][i], locals)) { list_pop(locals); return false; }
+            i = i + 1;
+        }
+        list_pop(locals);
+        return true;
+    }
+    if (kind == "empty") { return true; }
+    if (kind == "expression") { return walk_expression(s, node["value"], locals); }
+    if (kind == "return") {
+        if (node["value"] < 0) { return true; }
+        return walk_expression(s, node["value"], locals);
+    }
+    if (kind == "binding") {
+        if (node["initializer"] < 0) { return false; }
+        if (!walk_expression(s, node["initializer"], locals)) { return false; }
+        let fresh = fresh_expression(s, node["initializer"], locals);
+        map_set(locals[length(locals) - 1], node["name"], fresh);
+        return true;
+    }
+    if (kind == "if") {
+        if (!walk_expression(s, node["condition"], locals)) { return false; }
+        if (!walk_statement(s, node["then"], locals)) { return false; }
+        if (node["otherwise"] >= 0) {
+            if (!walk_statement(s, node["otherwise"], locals)) { return false; }
+        }
+        return true;
+    }
+    if (kind == "while") {
+        if (!walk_expression(s, node["condition"], locals)) { return false; }
+        return walk_statement(s, node["body"], locals);
+    }
+    return false;
+}
+
+// body_id must be the braced while body (a block node).
+export fn eligible(s, body_id) {
+    if (s["failed"]) { return false; }
+    let node = s["nodes"][body_id];
+    if (node["kind"] != "block") { return false; }
+    return walk_statement(s, body_id, []);
+}

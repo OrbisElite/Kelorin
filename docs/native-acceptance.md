@@ -58,7 +58,7 @@ thumbnail, browser and signing behavior retain separate acceptance gates.
 
 Generation identity establishes repeatability for the tested source/target/linker,
 not correctness for all programs, full-platform independence or production readiness.
-The native arena is not reclaiming; full language coverage and long-running systems
+The native arena reclaims only proven non-escaping `while` bodies; full language coverage and long-running systems
 remain open. No new cross-language performance or real-time guarantee is claimed.
 Approved media, LICENSE, NOTICE, preview code, integrations, packages and preserved
 reference sources remain byte-identical to the preceding archive.

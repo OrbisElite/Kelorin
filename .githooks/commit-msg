@@ -1,0 +1,20 @@
+#!/bin/sh
+# ==========================================================================
+# KELORIN / Commit message gate
+#
+# Purpose  : Reject commits that still carry Cursor co-author trailers.
+# Contract : Fail closed so foreign branding cannot land on main history.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+msg_file=$1
+[ -n "$msg_file" ] || exit 0
+[ -f "$msg_file" ] || exit 0
+
+if grep -Ei '^[[:space:]]*Co-authored-by:.*(Cursor|cursoragent|@cursor\.com)' "$msg_file" >/dev/null 2>&1; then
+  printf '%s\n' 'Kelorin rejects Cursor co-author trailers. Use only: Yudhi Isman and Orbis Elite <orbiselite@gmail.com>.' >&2
+  exit 1
+fi
+
+exit 0

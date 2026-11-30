@@ -61,4 +61,6 @@ All Kelorin commits use:
 Yudhi Isman and Orbis Elite <orbiselite@gmail.com>
 ```
 
-See `.githooks/prepare-commit-msg` for the local reminder hook.
+Local hooks in `.githooks/` strip and reject foreign `Co-authored-by` trailers
+(including Cursor / cursoragent) so GitHub never attributes Kelorin history to
+another product. Enable with `git config core.hooksPath .githooks` in a clone.

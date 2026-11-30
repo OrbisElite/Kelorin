@@ -77,6 +77,8 @@ test: all build/runtime-tests
 	sh tests/native-values.sh
 	sh tests/native-contract.sh
 	sh tests/native-files.sh
+	sh tests/native-diagnostics.sh
+	sh tests/native-memory.sh
 	sh tests/native-generations.sh
 	./build/runtime-tests
 	sh tests/preview.sh
@@ -92,6 +94,8 @@ test-native: engine
 	sh tests/native-values.sh
 	sh tests/native-contract.sh
 	sh tests/native-files.sh
+	sh tests/native-diagnostics.sh
+	sh tests/native-memory.sh
 	sh tests/native-generations.sh
 
 test-desktop:

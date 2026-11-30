@@ -127,6 +127,7 @@ fn invocation(s, node, level) {
         i = i + 1;
     }
     out.emit(s, "    call Lkn_function_" + out.decimal(target[0]));
+    out.restore_site(s);
     if (length(args) + pad > 0) {
         out.emit(s, "    addq $" + out.decimal((length(args) + pad) * 8) + ", %rsp");
     }

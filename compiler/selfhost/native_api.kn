@@ -13,6 +13,7 @@ import "parser.kn" as parser;
 import "native_support.kn" as out;
 import "native_expressions.kn" as expressions;
 import "native_runtime.kn" as runtime;
+import "native_scopes.kn" as scopes;
 import "native_modules.kn" as modules;
 import "native_data.kn" as data;
 import "native_maps.kn" as maps;
@@ -52,6 +53,7 @@ fn statement(s, id, level) {
         list_pop(s["scopes"]);
         return returned;
     }
+    out.site(s, node);
     tick(s);
     if (kind == "binding") {
         if (node["initializer"] < 0) { out.fail(s, node, "Native bindings require an initializer."); return false; }
@@ -86,10 +88,23 @@ fn statement(s, id, level) {
         let start = out.label(s);
         let end = out.label(s);
         out.emit(s, start + ":");
+        out.site(s, node);
         tick(s);
         out.require(s, node, expressions.expression(s, node["condition"], 0), "boolean");
         out.emit(s, "    testq %rax, %rax\n    jz " + end);
+        var reclaim = false;
+        if (scopes.eligible(s, node["body"])) {
+            reclaim = true;
+            out.emit(s, "    movq Lkn_arena_used(%rip), %rax");
+            out.push(s);
+        }
         block(s, node["body"], level + 1);
+        if (reclaim) {
+            out.pop(s, "%rax");
+            let mark = "Lkn_reclaim_" + out.decimal(s["reclaim_count"]);
+            map_set(s, "reclaim_count", s["reclaim_count"] + 1);
+            out.emit(s, mark + ":\n    movq %rax, Lkn_arena_used(%rip)");
+        }
         out.emit(s, "    jmp " + start + "\n" + end + ":");
     } else { out.fail(s, node, "Statement is outside native profile 3."); }
     return false;
@@ -130,6 +145,11 @@ fn graph_mode(units, edges, target, compiler) {
     map_set(s, "lines", []);
     map_set(s, "data", []);
     map_set(s, "text_pool", map());
+    map_set(s, "sites", []);
+    map_set(s, "site_count", 0);
+    map_set(s, "current_site", 0);
+    map_set(s, "module_index", 0);
+    map_set(s, "reclaim_count", 0);
     map_set(s, "label", 0);
     map_set(s, "size", 0);
     var prefix = "";
@@ -152,10 +172,12 @@ fn graph_mode(units, edges, target, compiler) {
     while (module_index < length(order) && !s["failed"]) {
         let module = s["modules"][order[module_index]];
         modules.select(s, module);
+        map_set(s, "module_index", order[module_index]);
         map_set(s, "scopes", [map()]); map_set(s, "slots", 0); map_set(s, "depth", 0);
         var binding_index = 0;
         while (binding_index < length(module["initializers"]) && !s["failed"]) {
             let node = s["nodes"][module["initializers"][binding_index]];
+            out.site(s, node);
             if (node["initializer"] < 0) { out.pack(s, "unit"); }
             else { out.pack(s, expressions.expression(s, node["initializer"], 0)); }
             if (!s["failed"]) { out.emit(s, "    movq %rax, " + out.address(module["globals"][node["name"]][0])); }
@@ -169,6 +191,7 @@ fn graph_mode(units, edges, target, compiler) {
     while (i < length(items) && !s["failed"]) {
         let function = items[i];
         modules.select(s, s["modules"][function[2]]);
+        map_set(s, "module_index", function[2]);
         let node = s["nodes"][function[3]];
         map_set(s, "scopes", [map()]);
         map_set(s, "slots", 0);
@@ -184,6 +207,7 @@ fn graph_mode(units, edges, target, compiler) {
             if (!s["failed"]) { out.emit(s, "    movq " + out.decimal(16 + (length(args) - arg - 1) * 8) + "(%rbp), %rax\n    movq %rax, " + out.address(slot[0])); }
             arg = arg + 1;
         }
+        out.site(s, node);
         tick(s);
         sequence(s, s["nodes"][node["body"]]["items"], 0);
         out.pack(s, "unit");
@@ -198,11 +222,19 @@ fn graph_mode(units, edges, target, compiler) {
         results.emit(s);
         collections.emit(s);
         files.emit(s);
-        out.emit(s, ".data\n.p2align 3\nLkn_call_depth: .quad 0\nLkn_steps_left: .quad " + out.decimal(s["step_limit"]));
+        out.emit(s, ".data\n.p2align 3\nLkn_call_depth: .quad 0\nLkn_steps_left: .quad " + out.decimal(s["step_limit"]) + "\nLkn_site: .long 0");
         i = 1;
         while (i <= s["global_count"]) { out.emit(s, "Lkn_global_" + out.decimal(i) + ": .quad 0"); i = i + 1; }
         if (target == "x86_64-macos") { out.emit(s, ".section __TEXT,__const"); }
         else { out.emit(s, ".section .rodata"); }
+        // Site 0 is reserved (unset). Records are module, line, column.
+        out.emit(s, ".p2align 2\nLkn_sites:\n    .long 0, 0, 0");
+        i = 0;
+        while (i < length(s["sites"])) {
+            let site = s["sites"][i];
+            out.emit(s, "    .long " + out.decimal(site[0]) + ", " + out.decimal(site[1]) + ", " + out.decimal(site[2]));
+            i = i + 1;
+        }
         i = 0;
         while (i < length(s["data"])) { out.emit(s, s["data"][i]); i = i + 1; }
         if (target == "x86_64-linux") { out.emit(s, ".section .note.GNU-stack,\"\",@progbits"); }
