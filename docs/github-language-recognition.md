@@ -55,12 +55,18 @@ them through its own registration channel.
 
 ## Commit identity
 
-All Kelorin commits use:
+All Kelorin commits use this exact author and committer name:
 
 ```text
-Yudhi Isman and Orbis Elite <orbiselite@gmail.com>
+Yudhi Isman and Orbis Elite <orbiselite+commits@gmail.com>
 ```
 
+The display name must remain exactly `Yudhi Isman and Orbis Elite`. The
+`+commits` Gmail address delivers to the same Orbis Elite inbox while staying
+unlinked from the GitHub username chip, so GitHub renders that full name instead
+of `orbis-elite`. Do not substitute another product name, username, or
+`Co-authored-by` trailer.
+
 Local hooks in `.githooks/` strip and reject foreign `Co-authored-by` trailers
-(including Cursor / cursoragent) so GitHub never attributes Kelorin history to
-another product. Enable with `git config core.hooksPath .githooks` in a clone.
+so Kelorin history never attributes work to another product. Enable with
+`git config core.hooksPath .githooks` in a clone.
