@@ -1,0 +1,13 @@
+---
+description: Orbis Elite-only branding on GitHub and in git identity
+alwaysApply: true
+---
+
+# Orbis Elite GitHub / git identity
+
+- Allowed public identity only: **Orbis Elite**, **Yudhi Isman**, **Kelorin**, and project-native Orbis Elite names.
+- Never put third-party company or product names in commits, commit trailers, PR titles/bodies, repo metadata, docs, UI copy, file/folder names, or GitHub contributor-facing text.
+- **Forbidden examples**: Cursor, cursoragent, Co-authored-by trailers naming Cursor or any non-Orbis tool vendor, and any other foreign brand as author/committer/co-author.
+- Author/committer must be Orbis Elite and/or Yudhi Isman emails only (for example `orbiselite@gmail.com` / `orbiselite+commits@gmail.com`).
+- Do not use `git commit --trailer` with vendor co-authors. If the environment injects one, strip it before commit or amend **only** when the amend rules allow and the commit is still local.
+- When cleaning GitHub Contributors, remove vendor co-author trailers from history (rewrite + force-push only with explicit owner approval on the affected repo).
