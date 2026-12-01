@@ -2,7 +2,7 @@
   "name": "kelorin-language",
   "displayName": "Kelorin Language",
   "description": "Kelorin source recognition, syntax highlighting, editing rules, snippets, and file icons.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "orbis-elite",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -16,6 +16,10 @@
     "kelorin",
     "kn"
   ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:kelorin"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
@@ -25,6 +29,21 @@
     }
   },
   "contributes": {
+    "configuration": {
+      "title": "Kelorin",
+      "properties": {
+        "kelorin.executable": {
+          "type": "string",
+          "default": "kelorin",
+          "description": "Path to the Kelorin CLI used for language services and diagnostics."
+        },
+        "kelorin.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the Kelorin language server (kelorin lsp) for .kn diagnostics."
+        }
+      }
+    },
     "languages": [
       {
         "id": "kelorin",

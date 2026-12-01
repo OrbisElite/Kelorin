@@ -28,5 +28,15 @@ secrets/
 *.swp
 *~
 .idea/
-.vscode/
 *.code-workspace
+
+# Editor recommendations are tracked; local user settings stay private.
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+platform/**/node_modules/
+platform/**/.next/
+platform/**/data/
+platform/**/*.sqlite
+platform/**/*.sqlite-*

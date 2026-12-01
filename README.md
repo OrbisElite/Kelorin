@@ -134,11 +134,16 @@ Language surface: [LANGUAGE_SPECIFICATION.md](LANGUAGE_SPECIFICATION.md)
 | Bytecode | Deterministic format-4 programs; source and saved bytecode share one runtime |
 | Self-hosting | Kelorin-authored compiler core with exact multi-generation bytecode reproduction |
 | Native | Bounded native emission; native compiler seed can rebuild without the bytecode VM |
-| Identity | `.kn` document artwork with exterior Kelorin logo; editor package 0.5.0 |
+| Identity | `.kn` document artwork with exterior Kelorin logo; editor package **0.6.0** |
+| Host I/O | env, stdio bytes, clock/sleep, blocking TCP; thin `library/{env,time,net,files}.kn` |
+| Editor | Colorful TextMate grammar + optional `kelorin lsp` diagnostics via VSIX |
 
-Still deliberate future work: full static typing, concurrency, broader standard
-library surface, reclaiming native lifetimes, production package distribution,
-and complete visual acceptance on every supported desktop host.
+**Five-minute start:** `sh scripts/get-started.sh` then [docs/first-kn.md](docs/first-kn.md).
+
+Still deliberate future work: full static typing, worker concurrency, package
+registry client, marketplace publication, and complete visual acceptance on every
+supported desktop host. Public `kelorinlabs.com` Control Panel ships after the
+language release gate.
 
 ---
 

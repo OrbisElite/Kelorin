@@ -2,40 +2,44 @@
 
 © Orbis Elite, Inc.
 
-Declarative editor support for independent, general-purpose Kelorin development.
-No runtime extension code, external dependencies, network requests, or telemetry.
+Editor support for Kelorin: syntax highlighting, icons, snippets, and optional
+`kelorin lsp` diagnostics. No telemetry.
 
 ## Installation
 
-Use the editor's **Extensions: Install from VSIX** command and select
-`Kelorin-Language.vsix`. Open any `.kn` file and confirm the language mode is
-**Kelorin**. The package supplies syntax coloring, bracket pairs, line comments,
-snippets, and the approved Kelorin document icon.
+1. Build or download the CLI (`make engine` → `build/kelorin`).
+2. Command Palette → **Extensions: Install from VSIX**
+3. Select `Packages/Kelorin-Language.vsix` (version **0.6.0**+)
+4. Open any `.kn` file and confirm the language mode is **Kelorin**
 
-The language icon works with compatible file icon themes. A selected theme can
-override language icons. For an explicit mapping, select **Preferences: File Icon
-Theme → Kelorin**. This optional theme maps `.kn` to the labeled document artwork
-with the exterior Kelorin logo at the lower right, and uses neutral icons for
-other files and folders. It replaces the selected file icon theme rather than
-merging with it. No editor preference is changed automatically.
+For icons: **Preferences: File Icon Theme → Kelorin**.
+
+## Syntax colors
+
+The TextMate grammar maps:
+
+| Construct | Scope family (theme-dependent color) |
+| --- | --- |
+| `fn` / `let` / `var` | storage.type |
+| `if` / `while` / `return` | keyword.control |
+| Strings | string.quoted |
+| Numbers / `true` / `false` | constant |
+| Builtins (47) | support.function.builtin |
+| Calls / definitions | entity.name.function |
+| Comments | comment.line |
+
+If text is still plain white, the file is almost certainly **Plain Text** — switch
+language mode to Kelorin or reinstall the VSIX.
+
+## Language server
+
+Settings:
+
+- `kelorin.executable` — path to the `kelorin` binary (default `kelorin`)
+- `kelorin.lsp.enabled` — start `kelorin lsp` (default `true`)
 
 ## Scope
 
-The package targets the editor extension API declared in `package.json`.
-It contains no debugger, language server, compiler installer, or formatter.
-It is a local development package, not a published or marketplace-verified release.
-The publisher field is a local package identity, not proof of account ownership.
-
-## Document identity
-
-`.kn` Explorer icons use the approved paper silhouette, readable **KELORIN**
-label, and transparent exterior logo badge at the lower right. Source contents
-are never altered. File-manager live thumbnails remain a separate desktop
-surface; they keep the accepted portrait preview while the exterior live badge
-is still under host acceptance.
-
-## Verification
-
-Package contents, contribution paths, language mapping, syntax declarations,
-icon mappings, and archive integrity are checked. Interactive installation and
-visual rendering require an actual compatible editor and remain pending.
+Local development package. Publisher field is package identity, not marketplace
+proof. Grammar sources also live in `integrations/grammars/` and
+[OrbisElite/kelorin-textmate](https://github.com/OrbisElite/kelorin-textmate).

@@ -47,7 +47,7 @@ highlighting on that host.
 | Compatible editor (VSIX) | Install `Packages/Kelorin-Language.vsix`; select Kelorin file icon theme |
 | TextMate / Sublime-class | Load `integrations/grammars/kelorin.tmLanguage.json` |
 | Desktop file managers | Install adapters under `integrations/` per `LANGUAGE_SUPPORT.md` |
-| Language servers | Protocol notes in `integrations/lsp/`; executable server remains future work |
+| Language servers | `kelorin lsp` + VSIX 0.6.0 client; see `integrations/lsp/PROTOCOL.md` |
 
 No single archive can force every product worldwide to recognize a new language.
 Kelorin ships the canonical grammar, icons, and adapters; each host must adopt

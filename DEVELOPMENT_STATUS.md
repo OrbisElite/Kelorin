@@ -81,19 +81,17 @@ Public repository: `https://github.com/OrbisElite/Kelorin`. Public grammar packa
 
 Worldwide foundation delivered in-tree:
 
-- Broader native arena reclaim (nested scopes) — `tests/native-lifetime.sh`
-- Stable native diagnostic codes — `docs/diagnostics-plan.md`, `tests/native-diagnostics.sh`
-- Host surface: env/stdio/clock/sleep/TCP — `tests/io.sh`, `tests/native-net.sh`,
-  `library/env.kn`, `library/time.kn`, `library/net.kn` (47 builtins)
-- Native non-capturing function values; function ceiling 384; concurrency draft —
-  `docs/concurrency-model.md`
-- Minimal `kelorin lsp` diagnostics server — `integrations/lsp/PROTOCOL.md`, `tests/lsp.sh`
-- Offline package lock format — `docs/package-lock.md`, `examples/kelorin.lock`
+- Broader native arena reclaim; coded diagnostics; host I/O; non-capturing functions
+- Editor **0.6.0** VSIX (colorful scopes + `kelorin lsp` client) —
+  `Packages/Kelorin-Language.vsix`; grammar synced to `OrbisElite/kelorin-textmate`
+- Five-minute start — `scripts/get-started.sh`, `docs/first-kn.md`
+- Platform source for **kelorinlabs.com** — `platform/kelorinlabs` (luxury landing,
+  register/login, permanent 8-digit Developer ID, Personal/Corporate accounts,
+  Orbis Elite **Control Panel** for draft/publish/archive/delete)
 
-Next: worker concurrency implementation per the draft, richer LSP navigation,
-registry recognition when usage evidence is ready, exterior live-preview badge
-acceptance, and broader libraries. Keep seed, reference, bytecode, native, preview,
-and desktop suites green. See `docs/roadmap.md`.
+Next: deploy kelorinlabs.com after the language release gate; worker concurrency
+per draft; richer LSP navigation; registry recognition with usage evidence;
+exterior live-preview badge acceptance. Keep suites green. See `docs/roadmap.md`.
 
 ## Architecture boundaries
 

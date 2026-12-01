@@ -1,0 +1,7 @@
+{
+  "files.associations": {
+    "*.kn": "kelorin"
+  },
+  "kelorin.executable": "${workspaceFolder}/build/kelorin",
+  "kelorin.lsp.enabled": true
+}
