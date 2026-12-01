@@ -1,0 +1,27 @@
+# © Orbis Elite, Inc.
+name: Linux verify
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.75.0 (Linux acceptance pin)
+        uses: dtolnay/rust-toolchain@1.75.0
+      - name: make test
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version
+          make test
+      - name: Record identity
+        run: |
+          ./build/kelorin identity --json | tee linux-identity.json
+      - name: Upload identity evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-identity
+          path: linux-identity.json

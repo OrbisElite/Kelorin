@@ -1,0 +1,13 @@
+// © Orbis Elite, Inc.
+
+import "util.kn" as util;
+import "data.kn" as data;
+import "net.kn" as net;
+
+fn main() {
+    assert(util.accumulate(0, 10) == 80);
+    assert(util.row(8) == 8);
+    assert(data.summarize(["a", "bb"]) == 3);
+    assert(net.score(["a", "a", "bb"]) == 5);
+    print("hardening corpus ok");
+}

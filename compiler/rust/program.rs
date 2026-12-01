@@ -25,6 +25,12 @@ pub struct Diagnostic {
     pub line: u32,
     pub column: u32,
     pub message: String,
+    /// Stable machine code when known (parser/native/runtime).
+    pub code: Option<String>,
+    pub end_line: u32,
+    pub end_column: u32,
+    /// Additional diagnostics aggregated into one CLI failure (project check, etc.).
+    pub related: Vec<Diagnostic>,
 }
 impl Diagnostic {
     pub fn new(path: &str, line: u32, column: u32, message: impl Into<String>) -> Self {
@@ -33,8 +39,87 @@ impl Diagnostic {
             line,
             column,
             message: message.into(),
+            code: None,
+            end_line: line,
+            end_column: column,
+            related: Vec::new(),
         }
     }
+
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
+    pub fn with_span(mut self, end_line: u32, end_column: u32) -> Self {
+        self.end_line = if end_line == 0 { self.line } else { end_line };
+        self.end_column = if end_column == 0 {
+            self.column
+        } else {
+            end_column
+        };
+        self
+    }
+
+    pub fn with_related(mut self, related: Vec<Diagnostic>) -> Self {
+        self.related = related;
+        self
+    }
+
+    /// NDJSON / structured CLI object (one diagnostic).
+    pub fn to_json(&self) -> String {
+        let code = self
+            .code
+            .as_deref()
+            .map(|c| format!("\"{}\"", json_escape(c)))
+            .unwrap_or_else(|| "null".into());
+        let related = if self.related.is_empty() {
+            String::new()
+        } else {
+            let body = self
+                .related
+                .iter()
+                .map(Diagnostic::to_json)
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(",\"related\":[{body}]")
+        };
+        format!(
+            "{{\"schema\":1,\"severity\":\"error\",\"path\":\"{}\",\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"code\":{},\"message\":\"{}\"{related}}}",
+            json_escape(&self.path),
+            self.line,
+            self.column,
+            self.end_line,
+            self.end_column,
+            code,
+            json_escape(&self.message)
+        )
+    }
+
+    /// Flatten primary + related for multi-diagnostic CLI text output.
+    pub fn flatten(&self) -> Vec<&Diagnostic> {
+        let mut out = vec![self];
+        for item in &self.related {
+            out.extend(item.flatten());
+        }
+        out
+    }
+}
+
+fn json_escape(value: &str) -> String {
+    let mut out = String::new();
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -280,7 +365,7 @@ impl Program {
         fn n(w: &mut impl Write, v: usize) -> std::io::Result<()> {
             w.write_all(&(v as u32).to_le_bytes())
         }
-        w.write_all(b"KELBC004")?;
+        w.write_all(crate::identity::BYTECODE_MAGIC)?;
         n(w, self.constants.len())?;
         for text in &self.constants {
             n(w, text.len())?;
@@ -319,7 +404,7 @@ impl Program {
             Ok(u32::from_le_bytes(b) as usize)
         }
         let mut magic = [0; 8];
-        if r.read_exact(&mut magic).is_err() || &magic != b"KELBC004" {
+        if r.read_exact(&mut magic).is_err() || &magic != crate::identity::BYTECODE_MAGIC {
             return Err(error("unsupported bytecode; compile source again"));
         }
         let mut p = Self::default();

@@ -83,3 +83,7 @@ export fn native_graph(units, edges, target) {
 export fn native_compiler_graph(units, edges, target) {
     return native.compiler_graph(units, edges, target);
 }
+
+export fn native_service_graph(units, edges, target) {
+    return native.service_graph(units, edges, target);
+}

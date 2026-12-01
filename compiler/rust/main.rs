@@ -11,17 +11,63 @@
 #![forbid(unsafe_code)]
 mod compiler_bridge;
 mod data;
+mod format;
 mod frontend;
+mod identity;
 mod io;
 mod kelorin_compiler;
 mod lsp;
 mod native;
+mod navigate;
 mod program;
 mod project;
 mod runtime;
+mod sha256;
 use program::*;
-use std::{fs::OpenOptions, io::Write, path::Path};
-const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin check program.kn\n  kelorin compile program.kn -o program.kbc\n  kelorin execute program.kbc [-- arguments...]\n  kelorin native check program.kn\n  kelorin native build program.kn -o program\n  kelorin native emit program.kn --target=x86_64-macos -o program.s\n  kelorin lsp\n  kelorin init directory\n  kelorin selfhost verify compiler/selfhost\n  kelorin selfhost native compiler/native/main.kn -o kelorin-native\n  kelorin selfhost build compiler/selfhost -o compiler.kbc\n  kelorin project run|check|test directory\n  kelorin project build directory -o program.kbc\n  kelorin project native directory -o program\nPrefix source/project commands with --compiler=kelorin to select the bounded .kn compiler.\nUse --compiler-bytecode=compiler.kbc to select a saved compiler generation.\nProject commands use the selected directory as their working directory.";
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::Path,
+};
+const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin check program.kn\n  kelorin compile program.kn -o program.kbc\n  kelorin execute program.kbc [-- arguments...]\n  kelorin format program.kn [--check]\n  kelorin native check program.kn\n  kelorin native build program.kn -o program\n  kelorin native emit program.kn --target=x86_64-macos -o program.s\n  kelorin lsp\n  kelorin identity [--json]\n  kelorin init directory\n  kelorin selfhost verify compiler/selfhost\n  kelorin selfhost native compiler/native/main.kn -o kelorin-native\n  kelorin selfhost build compiler/selfhost -o compiler.kbc\n  kelorin project run|check|test directory\n  kelorin project build directory -o program.kbc\n  kelorin project native directory -o program\nPrefix source/project commands with --compiler=kelorin to select the bounded .kn compiler.\nUse --compiler-bytecode=compiler.kbc to select a saved compiler generation.\nUse --diagnostic-format=json for machine-readable failures.\nProject commands use the selected directory as their working directory.";
+
+fn write_bytecode_atomic(path: &Path, bytes: &[u8], at: &str) -> Outcome<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let staging = parent.join(format!(
+        ".kelorin-bytecode-{}.tmp",
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&staging);
+    {
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staging)
+            .map_err(|_| Diagnostic::new(at, 1, 1, "cannot create bytecode staging"))?;
+        f.write_all(bytes)
+            .and_then(|_| f.flush())
+            .map_err(|_| {
+                let _ = fs::remove_file(&staging);
+                Diagnostic::new(at, 1, 1, "cannot write bytecode")
+            })?;
+    }
+    // hard_link refuses an existing destination (no TOCTOU overwrite via rename).
+    match fs::hard_link(&staging, path) {
+        Ok(()) => {
+            let _ = fs::remove_file(&staging);
+            Ok(())
+        }
+        Err(_) => {
+            let _ = fs::remove_file(&staging);
+            Err(Diagnostic::new(
+                at,
+                1,
+                1,
+                "output already exists or cannot be published",
+            ))
+        }
+    }
+}
 enum Compiler {
     Bootstrap,
     Kelorin,
@@ -58,17 +104,14 @@ fn process(source: &str, output: Option<&str>, run: bool, compiler: &Compiler) -
         runtime::run(&p)?
     } else if let Some(path) = output {
         let at = &p.constants[p.modules[0].path];
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|_| Diagnostic::new(at, 1, 1, "output already exists or cannot be created"))?;
-        (if let Some(value) = &compiled {
-            f.write_all(&value.bytes).and_then(|_| f.flush())
+        if let Some(value) = &compiled {
+            write_bytecode_atomic(Path::new(path), &value.bytes, at)?;
         } else {
-            p.save(&mut f)
-        })
-        .map_err(|_| Diagnostic::new(at, 1, 1, "cannot write bytecode"))?;
+            let mut bytes = Vec::new();
+            p.save(&mut bytes)
+                .map_err(|_| Diagnostic::new(at, 1, 1, "cannot serialize bytecode"))?;
+            write_bytecode_atomic(Path::new(path), &bytes, at)?;
+        }
     }
     Ok(())
 }
@@ -112,6 +155,7 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
             if a == "project" && action == "native" && flag == "-o" =>
         {
             let (entry, _) = project::open(directory)?;
+            project::verify_lock_if_present()?;
             native::process(
                 Path::new(&entry),
                 Path::new(out),
@@ -171,11 +215,47 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
         [a, path, flag, out] if a == "compile" && flag == "-o" => {
             process(path, Some(out), false, compiler)
         }
+        [a, path] if a == "format" => {
+            let changed = format::format_file(Path::new(path), false)?;
+            if changed {
+                println!("Formatted {path}");
+            }
+            Ok(())
+        }
+        [a, path, flag] if a == "format" && flag == "--check" => {
+            format::format_file(Path::new(path), true).map(|_| ())
+        }
+        [a, flag, path] if a == "format" && flag == "--check" => {
+            format::format_file(Path::new(path), true).map(|_| ())
+        }
         [a, action, directory] if a == "project" => {
             let (entry, test) = project::open(directory)?;
+            project::verify_lock_if_present()?;
             if action == "check" {
-                process(&entry, None, false, compiler)?;
-                process(&test, None, false, compiler)
+                let mut failures = Vec::new();
+                if let Err(error) = process(&entry, None, false, compiler) {
+                    failures.push(error);
+                }
+                if let Err(error) = process(&test, None, false, compiler) {
+                    failures.push(error);
+                }
+                match failures.len() {
+                    0 => Ok(()),
+                    1 => Err(failures.remove(0)),
+                    _ => {
+                        let primary = failures.remove(0);
+                        let mut related = failures;
+                        related.insert(0, primary.clone());
+                        Err(Diagnostic::new(
+                            "kelorin",
+                            1,
+                            1,
+                            format!("{} diagnostic failures", related.len()),
+                        )
+                        .with_code("diagnostic_aggregate")
+                        .with_related(related))
+                    }
+                }
             } else {
                 process(
                     if action == "test" { &test } else { &entry },
@@ -189,6 +269,7 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
             if a == "project" && action == "build" && flag == "-o" =>
         {
             let (entry, _) = project::open(directory)?;
+            project::verify_lock_if_present()?;
             process(&entry, Some(out), false, compiler)
         }
         _ => Err(Diagnostic::new("kelorin", 1, 1, "invalid command")),
@@ -204,6 +285,14 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+    let mut json_diagnostics = false;
+    if let Some(index) = args
+        .iter()
+        .position(|arg| arg == "--diagnostic-format=json")
+    {
+        args.remove(index);
+        json_diagnostics = true;
     }
     let compiler = if args.first().map(String::as_str) == Some("--compiler=kelorin") {
         args.remove(0);
@@ -227,11 +316,19 @@ fn main() {
         Compiler::Bootstrap
     };
     if args == ["--version"] {
-        println!("Kelorin 0.13.0 — host bootstrap — bytecode 4");
+        println!("{}", identity::version_line());
         return;
     }
     if args == ["--help"] {
         println!("{USAGE}");
+        return;
+    }
+    if args == ["identity"] {
+        println!("{}", identity::version_line());
+        return;
+    }
+    if args == ["identity", "--json"] {
+        println!("{}", identity::identity_json());
         return;
     }
     let valid = match args.as_slice() {
@@ -241,7 +338,8 @@ fn main() {
             true
         }
         [a] => a == "lsp",
-        [a, _] => matches!(a.as_str(), "run" | "check" | "execute" | "init"),
+        [a, _] => matches!(a.as_str(), "run" | "check" | "execute" | "init" | "format"),
+        [a, x, y] if a == "format" && (x == "--check" || y == "--check") => true,
         [a, action, flag, option] => {
             (a == "compile" && flag == "-o")
                 || (a == "native" && action == "check" && option.starts_with("--target="))
@@ -278,7 +376,13 @@ fn main() {
         Ok(thread) => match thread.join() {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
-                eprintln!("{e}");
+                if json_diagnostics {
+                    eprintln!("{}", e.to_json());
+                } else {
+                    for item in e.flatten() {
+                        eprintln!("{item}");
+                    }
+                }
                 std::process::exit(1)
             }
             Err(_) => {

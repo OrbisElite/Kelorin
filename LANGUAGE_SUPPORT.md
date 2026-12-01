@@ -17,7 +17,7 @@ not replace or redraw the approved identity.
 | MIME integration | Per-user MIME, thumbnailer, and read-only viewer launchers | Isolated installation, rendering, and recoverable removal tested |
 | Application bundle | Source viewer and native preview/thumbnail extensions | Source provided; native build and acceptance pending |
 | Shell extension | Stream-based COM thumbnail/preview provider and viewer | Source and registration scripts provided; native testing pending |
-| Editor support | Syntax grammar and language configuration | Metadata only; no published extension or running language server |
+| Editor support | VSIX 0.6.5+ (`Packages/Kelorin-Language.vsix`), grammar, icon themes, optional `kelorin lsp` | Local VSIX installable; marketplace publish via `integrations/editors/publish.sh` when `VSCE_PAT` is set |
 
 The proposed MIME label is `text/x-kelorin`; the local source type is
 `org.kelorin.source`. This archive does not establish inclusion in a public

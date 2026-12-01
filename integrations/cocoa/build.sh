@@ -28,6 +28,7 @@ cp "$root/build/KelorinDocument.icns" "$bundle/Contents/Resources/KelorinSource.
 cp "$root/Assets/Developer/Desktop/kelorin-developer-brand-dark-transparent.icns" "$bundle/Contents/Resources/KelorinDeveloper.icns"
 cp "$root/build/KelorinDocument.icns" "$bundle/Contents/Resources/KelorinDocument.icns"
 cp "$root/Assets/Symbols/Desktop/kelorin-symbol-orange-transparent.icns" "$bundle/Contents/Resources/KelorinBadge.icns"
+cp "$root/Assets/Symbols/Desktop/kelorin-symbol-white-transparent.icns" "$bundle/Contents/Resources/KelorinBadgeWhite.icns"
 architecture=$(uname -m)
 case "$architecture" in arm64) minimum=11.0;; *) minimum=10.15;; esac
 xcrun --sdk macosx clang -isysroot "$kn_sdk" -arch "$architecture" -fobjc-arc "-mmacosx-version-min=$minimum" -framework Cocoa \
@@ -39,6 +40,7 @@ for kind in Thumbnail Preview; do
     cp "$root/integrations/cocoa/$kind.plist" "$extension/Contents/Info.plist"
     cp "$bundle/Contents/Resources/KelorinSource.icns" "$extension/Contents/Resources/KelorinSource.icns"
     cp "$bundle/Contents/Resources/KelorinBadge.icns" "$extension/Contents/Resources/KelorinBadge.icns"
+    cp "$bundle/Contents/Resources/KelorinBadgeWhite.icns" "$extension/Contents/Resources/KelorinBadgeWhite.icns"
     xcrun --sdk macosx clang -isysroot "$kn_sdk" -arch "$architecture" -fobjc-arc -fapplication-extension "-mmacosx-version-min=$minimum" \
         -e _NSExtensionMain -framework Foundation -framework Cocoa -framework Quartz -framework QuickLookThumbnailing \
         "$root/integrations/cocoa/$kind.m" "$root/integrations/cocoa/SourceView.m" -o "$extension/Contents/MacOS/Kelorin$kind"

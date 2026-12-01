@@ -1,0 +1,17 @@
+// © Orbis Elite, Inc.
+// Extra module for a denser multi-file corpus (maps + lists + text).
+
+export fn score(parts) {
+    let seen = map();
+    var i = 0;
+    var total = 0;
+    while (i < length(parts)) {
+        let key = parts[i];
+        if (!map_has(seen, key)) {
+            map_set(seen, key, 1);
+            total = total + length(key);
+        }
+        i = i + 1;
+    }
+    return total + length(map_keys(seen));
+}

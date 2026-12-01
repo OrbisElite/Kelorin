@@ -1,0 +1,13 @@
+# Proposed GitHub Linguist entry for Kelorin.
+# Do not open an upstream PR until usage evidence meets the registry gate
+# documented in docs/github-language-recognition.md.
+Kelorin:
+  type: programming
+  color: "#FF4D00"
+  extensions:
+    - ".kn"
+  tm_scope: source.kelorin
+  ace_mode: text
+  aliases:
+    - kn
+    - kelorin

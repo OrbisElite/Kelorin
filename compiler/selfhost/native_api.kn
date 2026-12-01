@@ -116,10 +116,21 @@ export fn compiler_graph(units, edges, target) {
     return graph_mode(units, edges, target, true);
 }
 
+export fn service_graph(units, edges, target) {
+    return graph_limits(units, edges, target, 2097152, 268435456, 10000000, false);
+}
+
 // Compiler processes opt into a fixed larger arena and output envelope.
 // Ordinary native programs retain their original limits.
 
 fn graph_mode(units, edges, target, compiler) {
+    if (compiler) {
+        return graph_limits(units, edges, target, 8388608, 536870912, 50000000, true);
+    }
+    return graph_limits(units, edges, target, 1048576, 67108864, 1000000, false);
+}
+
+fn graph_limits(units, edges, target, assembly_limit, arena_limit, step_limit, compiler) {
     let source = units[0]["source"];
     let path = units[0]["path"];
     capacity.enable();
@@ -127,14 +138,9 @@ fn graph_mode(units, edges, target, compiler) {
     if (!syntax["ok"]) { return syntax; }
     let s = map();
     map_set(s, "failed", false);
-    map_set(s, "assembly_limit", 1048576);
-    map_set(s, "arena_limit", 67108864);
-    map_set(s, "step_limit", 1000000);
-    if (compiler) {
-        map_set(s, "assembly_limit", 8388608);
-        map_set(s, "arena_limit", 536870912);
-        map_set(s, "step_limit", 50000000);
-    }
+    map_set(s, "assembly_limit", assembly_limit);
+    map_set(s, "arena_limit", arena_limit);
+    map_set(s, "step_limit", step_limit);
     map_set(s, "diagnostics", []);
     map_set(s, "path", path);
     map_set(s, "nodes", syntax["nodes"]);

@@ -11,8 +11,8 @@
 import "native_support.kn" as out;
 import "diagnostics.kn" as diagnostics;
 
-// Values never expose raw addresses to source programs. All allocated objects
-// live until process exit; the fixed arena cannot grow beyond its byte budget.
+// Values never expose raw addresses to source programs. Bump allocate plus an
+// exact-size freelist. Freelist walk uses only rax/rcx/rdx (already volatile).
 
 export fn emit(s) {
     out.emit(s, text_join([
@@ -20,6 +20,26 @@ export fn emit(s) {
         "    addq $15, %rdi",
         "    jc Lkn_memory",
         "    andq $-16, %rdi",
+        "    movq Lkn_freelist(%rip), %rax",
+        "    xorq %rdx, %rdx",
+        "Lkn_allocate_scan:",
+        "    testq %rax, %rax",
+        "    jz Lkn_allocate_bump",
+        "    cmpq (%rax), %rdi",
+        "    jne Lkn_allocate_next",
+        "    movq 8(%rax), %rcx",
+        "    testq %rdx, %rdx",
+        "    jz Lkn_allocate_unlink_head",
+        "    movq %rcx, 8(%rdx)",
+        "    ret",
+        "Lkn_allocate_unlink_head:",
+        "    movq %rcx, Lkn_freelist(%rip)",
+        "    ret",
+        "Lkn_allocate_next:",
+        "    movq %rax, %rdx",
+        "    movq 8(%rax), %rax",
+        "    jmp Lkn_allocate_scan",
+        "Lkn_allocate_bump:",
         "    movq Lkn_arena_used(%rip), %rax",
         "    movq %rax, %rcx",
         "    addq %rdi, %rcx",
@@ -29,6 +49,19 @@ export fn emit(s) {
         "    movq %rcx, Lkn_arena_used(%rip)",
         "    leaq Lkn_arena(%rip), %rdx",
         "    addq %rdx, %rax",
+        "    ret",
+        "",
+        "Lkn_free:",
+        "    addq $15, %rsi",
+        "    jc Lkn_free_done",
+        "    andq $-16, %rsi",
+        "    cmpq $16, %rsi",
+        "    jb Lkn_free_done",
+        "    movq %rsi, (%rdi)",
+        "    movq Lkn_freelist(%rip), %rax",
+        "    movq %rax, 8(%rdi)",
+        "    movq %rdi, Lkn_freelist(%rip)",
+        "Lkn_free_done:",
         "    ret",
         "",
         "Lkn_print_text:",
@@ -223,7 +256,7 @@ export fn emit(s) {
         "Lkn_list_append:",
         "    pushq %rbp",
         "    movq %rsp, %rbp",
-        "    subq $48, %rsp",
+        "    subq $64, %rsp",
         "    movq %rdi, -8(%rbp)",
         "    movq %rsi, -16(%rbp)",
         "    movq (%rdi), %rcx",
@@ -244,8 +277,18 @@ export fn emit(s) {
         "    movq -8(%rbp), %rdx",
         "    movq (%rdx), %rcx",
         "    movq 16(%rdx), %rsi",
-        "    movq %rax, %rdi",
+        "    movq %rsi, -40(%rbp)",
+        "    movq 8(%rdx), %rax",
+        "    movq %rax, -48(%rbp)",
+        "    movq -32(%rbp), %rdi",
         "    rep movsq",
+        "    movq -40(%rbp), %rdi",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_append_install",
+        "    movq -48(%rbp), %rax",
+        "    leaq (,%rax,8), %rsi",
+        "    call Lkn_free",
+        "Lkn_append_install:",
         "    movq -8(%rbp), %rdi",
         "    movq -24(%rbp), %rcx",
         "    movq %rcx, 8(%rdi)",
@@ -350,7 +393,7 @@ export fn emit(s) {
         i = i + 1;
     }
     list_append(s["data"], "Lkn_newline: .byte 10");
-    out.emit(s, ".data\n.p2align 3\nLkn_arena_used: .quad 0");
+    out.emit(s, ".data\n.p2align 3\nLkn_arena_used: .quad 0\nLkn_freelist: .quad 0");
     if (s["prefix"] == "_") {
         out.emit(s, ".zerofill __DATA,__bss,Lkn_arena," + out.decimal(s["arena_limit"]) + ",4");
     } else {

@@ -1,0 +1,25 @@
+// © Orbis Elite, Inc.
+// Shared helpers for the hardening corpus project.
+
+export fn accumulate(start, steps) {
+    var i = 0;
+    var total = start;
+    while (i < steps) {
+        {
+            let piece = text_slice("hardening-corpus-kelorin", 0, 8);
+            total = total + length(piece);
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+export fn row(n) {
+    let items = [];
+    var k = 0;
+    while (k < n) {
+        list_append(items, k);
+        k = k + 1;
+    }
+    return length(items);
+}

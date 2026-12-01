@@ -92,11 +92,15 @@ fn main() {
     let args = process_arguments();
     if (length(args) == 0) {
         print("Kelorin native compiler");
-        print("Usage: kelorin-native source.kn output.s x86_64-linux|x86_64-macos [--compiler]");
+        print("Usage: kelorin-native source.kn output.s x86_64-linux|x86_64-macos [--compiler|--service]");
         return;
     }
-    if (length(args) < 3 || length(args) > 4 || (length(args) == 4 && args[3] != "--compiler")) {
-        print("Expected source, new assembly destination, target, and optional --compiler.");
+    if (length(args) < 3 || length(args) > 4) {
+        print("Expected source, new assembly destination, target, and optional --compiler or --service.");
+        assert(false);
+    }
+    if (length(args) == 4 && args[3] != "--compiler" && args[3] != "--service") {
+        print("Expected source, new assembly destination, target, and optional --compiler or --service.");
         assert(false);
     }
     if (args[2] != "x86_64-linux" && args[2] != "x86_64-macos") {
@@ -104,8 +108,13 @@ fn main() {
     }
     let graph = load_graph(args[0]);
     var report = map();
-    if (length(args) == 4) { report = native.compiler_graph(graph[0], graph[1], args[2]); }
-    else { report = native.graph(graph[0], graph[1], args[2]); }
+    if (length(args) == 4 && args[3] == "--service") {
+        report = native.service_graph(graph[0], graph[1], args[2]);
+    } else if (length(args) == 4) {
+        report = native.compiler_graph(graph[0], graph[1], args[2]);
+    } else {
+        report = native.graph(graph[0], graph[1], args[2]);
+    }
     accepted(report);
     let parts = report["assembly_parts"];
     var i = 0;

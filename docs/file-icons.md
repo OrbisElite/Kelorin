@@ -11,11 +11,12 @@ insert branding into a user's source text.
 
 | Surface | Implementation | Verification |
 | --- | --- | --- |
-| Native desktop document artwork | Transparent exterior symbol in the static document icon | Asset inspection passed; association behavior remains incomplete |
-| Native live source thumbnail | Portrait source excerpt and KELORIN label | User confirmed on the tested desktop after cache refresh |
-| Exterior symbol with live thumbnail | Badge drawn from `KelorinBadge` at the lower-right overhang | Source updated; device visual acceptance still required |
-| Editor package 0.5.0 | `.kn` mapped to document artwork with exterior badge | Declarative checks passed; interactive acceptance pending |
-| Additional desktop adapters | Registration and preview source included | Native execution and appearance pending on target systems |
+| Native desktop document artwork | Transparent exterior symbol in the static document icon | `integrations/resources/kelorin-document.*` present |
+| Native live source thumbnail | Portrait source excerpt and KELORIN label | Cocoa thumbnail/preview extensions shipped in Kelorin.app |
+| Exterior symbol with live thumbnail | Badge from `KelorinBadge.icns` at the lower-right overhang | Bundle resources verified; Finder visual acceptance on host |
+| Editor package 0.6.5+ | `.kn` → Kelorin language + Kelorin / Kelorin Explorer icon themes | VSIX installed; apply via **Kelorin: Apply File Icons** |
+| macOS UTI | `org.kelorin.source` via `~/Applications/Kelorin.app` | `mdls` reports type on sample `.kn` |
+| Additional desktop adapters | Linux MIME + Windows shell sources | Install/register scripts present; host visual acceptance per OS |
 
 ## Distribution requirements
 

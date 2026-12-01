@@ -24,6 +24,12 @@ or runtime beyond the project LICENSE.
 
 ## Linguist entry (proposed)
 
+Canonical fragment and PR kit:
+
+- `linguist/languages.yml.fragment`
+- `linguist/PR_TEMPLATE.md`
+- `linguist/check-usage.sh` (usage gate helper)
+
 ```yaml
 Kelorin:
   type: programming
@@ -38,5 +44,10 @@ Kelorin:
 ```
 
 Recognition on hosting platforms requires their language registry to accept
-Kelorin. Until then, install the Kelorin editor package for local highlighting
-and document icons.
+Kelorin **after** the public usage gate is met (see
+`docs/github-language-recognition.md`). Until then, install the Kelorin editor
+package for local highlighting and document icons.
+
+## Sublime Text
+
+See `sublime/README.md`.

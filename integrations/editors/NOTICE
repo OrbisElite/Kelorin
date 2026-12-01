@@ -26,3 +26,9 @@ English is the reference language for project documentation and interfaces.
 Translations should identify their language and preserve a reference to the
 English edition. The implementation status and verified platform scope are
 recorded in DEVELOPMENT_STATUS.md and LANGUAGE_SUPPORT.md.
+
+Third-party notice (explorer icon font):
+Icons/explorer-icons.woff is derived from the MIT-licensed file-icon font
+distributed with the editor host's built-in file icon theme. The Kelorin
+glyph font (Icons/kelorin-icons.woff) and Kelorin artwork are Orbis Elite
+materials. The MIT grant applies only to the derived explorer font binary.

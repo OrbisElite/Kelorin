@@ -18,7 +18,12 @@ trap 'rm -rf "$temp"' EXIT
 fixture="$temp/Project with spaces"
 mkdir -p "$fixture/integrations" "$temp/Tools" "$temp/SDK"
 cp -R "$root/integrations/cocoa" "$fixture/integrations/cocoa"
-for item in Symbols/Desktop/kelorin-symbol-orange-transparent.icns Source/Desktop/kelorin-source-brand-light-transparent.icns Developer/Desktop/kelorin-developer-brand-dark-transparent.icns; do
+for item in \
+    Symbols/Desktop/kelorin-symbol-orange-transparent.icns \
+    Symbols/Desktop/kelorin-symbol-white-transparent.icns \
+    Source/Desktop/kelorin-source-brand-light-transparent.icns \
+    Developer/Desktop/kelorin-developer-brand-dark-transparent.icns
+do
     mkdir -p "$fixture/Assets/$(dirname "$item")"
     cp "$root/Assets/$item" "$fixture/Assets/$item"
 done

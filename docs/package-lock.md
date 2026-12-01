@@ -45,7 +45,8 @@ disk or on an internal mirror.
 1. Paths are relative to the repository root and must stay inside the tree.
 2. Digests are mandatory for every package entry.
 3. Network resolution, publishing, and automatic updates remain future work.
-4. Tools may verify digests before compile; mismatch is a hard failure.
+4. `kelorin project check|run|test|build` verifies digests when `kelorin.lock`
+   is present in the project directory; mismatch is a hard failure.
 
 ## Example
 

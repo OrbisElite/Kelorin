@@ -174,7 +174,7 @@ export fn release(s) {
     out.pop(s, "%rax");
     let mark = "Lkn_reclaim_" + out.decimal(s["reclaim_count"]);
     map_set(s, "reclaim_count", s["reclaim_count"] + 1);
-    out.emit(s, mark + ":\n    movq %rax, Lkn_arena_used(%rip)");
+    out.emit(s, mark + ":\n    movq %rax, Lkn_arena_used(%rip)\n    movq $0, Lkn_freelist(%rip)");
 }
 
 export fn capture(s) {

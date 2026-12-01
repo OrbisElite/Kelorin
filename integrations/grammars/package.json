@@ -2,7 +2,7 @@
   "name": "kelorin-textmate",
   "displayName": "Kelorin TextMate Grammar",
   "description": "TextMate grammar for the Kelorin programming language (.kn).",
-  "version": "0.6.0",
+  "version": "0.6.5",
   "publisher": "orbis-elite",
   "license": "MIT",
   "engines": {

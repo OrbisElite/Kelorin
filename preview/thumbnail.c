@@ -84,6 +84,7 @@ static void glyph(unsigned char *image, unsigned x, unsigned y, unsigned char c,
     for (unsigned j = 0; j < 7; ++j) for (unsigned i = 0; i < 5; ++i)
         if (rows[j] & (1u << (4 - i))) rectangle(image, x + i * scale, y + j * scale, scale, scale, color);
 }
+__attribute__((unused))
 static void text(unsigned char *image, unsigned x, unsigned y, const char *s, unsigned scale, uint32_t color) {
     for (; *s; ++s, x += 6 * scale) glyph(image, x, y, (unsigned char)*s, scale, color);
 }
@@ -104,11 +105,11 @@ unsigned char *kn_thumbnail(const unsigned char *source, size_t length, unsigned
     if (!source || length > KN_PREVIEW_LIMIT || size < 16 || size > 1024) return NULL;
     unsigned char *image = calloc(512u * 512u, 4), *result = calloc((size_t)size * size, 4);
     if (!image || !result) { free(image); free(result); return NULL; }
-    /* Page inset leaves a transparent margin for the exterior lower-right badge. */
-    rectangle(image, 32, 24, 400, 440, 0xF7F8FA);
-    rectangle(image, 32, 24, 400, 8, 0xFF4D00);
-    artwork(image, 48, 48, kn_wordmark, KN_WORDMARK_WIDTH, KN_WORDMARK_HEIGHT);
-    rectangle(image, 48, 120, 368, 2, 0xD7DCE2);
+    /* Page inset leaves a transparent margin for a large exterior lower-right badge plate. */
+    rectangle(image, 28, 40, 340, 400, 0xF7F8FA);
+    rectangle(image, 28, 40, 340, 8, 0xFF4D00);
+    artwork(image, 44, 56, kn_wordmark, KN_WORDMARK_WIDTH, KN_WORDMARK_HEIGHT);
+    rectangle(image, 44, 128, 308, 2, 0xD7DCE2);
     unsigned row = 0, col = 0;
     for (size_t i = 0; i < length && row < 14; ++i) {
         unsigned char c = source[i];
@@ -118,13 +119,11 @@ unsigned char *kn_thumbnail(const unsigned char *source, size_t length, unsigned
         if ((c & 0xc0) == 0x80) continue;
         if (c == 0xc2 && i + 1 < length && source[i + 1] == 0xa9) { c = 169; ++i; }
         else if (c >= 128) c = 127;
-        if (col < 36) glyph(image, 48 + col * 12, 140 + row * 17, c, 2, 0x384454);
-        if (col < 37) ++col;
+        if (col < 30) glyph(image, 44 + col * 12, 148 + row * 17, c, 2, 0x384454);
+        if (col < 31) ++col;
     }
-    rectangle(image, 48, 400, 368, 2, 0xD7DCE2);
-    text(image, 48, 420, ".kn", 3, 0xD93800);
-    text(image, 122, 423, "SOURCE FILE", 2, 0x384454);
-    artwork(image, 392, 400, kn_icon, KN_ICON_WIDTH, KN_ICON_HEIGHT);
+    /* Original exterior Kelorin symbol only — outside the page, no plate. */
+    artwork(image, 360, 360, kn_icon, KN_ICON_WIDTH, KN_ICON_HEIGHT);
     for (unsigned y = 0; y < size; ++y) for (unsigned x = 0; x < size; ++x) {
         unsigned sx = x * 512u / size, sy = y * 512u / size;
         memcpy(result + ((size_t)y * size + x) * 4, image + (sy * 512 + sx) * 4, 4);

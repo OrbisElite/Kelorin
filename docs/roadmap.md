@@ -17,13 +17,15 @@ native compiler generations run without the VM after a seed exists.
 
 ## Next compiler work package
 
-1. Strengthen diagnostic locations, structured failure reporting, canonical build
-   identities, source consistency and recovery for larger real projects. Keep Linux
-   and Intel Mac acceptance evidence current after each contract change.
-2. Specify and implement native lifetime reclamation, then expand the language and
-   standard library against measured applications and explicit compatibility gates.
-3. Complete exterior live-preview badge acceptance and editor/desktop identity
-   recognition so every `.kn` surface presents the approved Kelorin mark.
+1. ~~Strengthen diagnostic locations, structured failure reporting, canonical build
+   identities, source consistency and recovery~~ — delivered in-tree (`identity`,
+   JSON diagnostics, atomic bytecode publish, lock digest verify, LSP fixes). Keep
+   Linux and Intel Mac acceptance evidence current after each further contract change.
+2. Native freelist hybrid + service/compiler capacity tiers are accepted; expand
+   the language and standard library against measured applications and explicit
+   compatibility gates. No tracing GC claim.
+3. Continue editor/desktop identity polish so every `.kn` surface presents the
+   approved Kelorin mark; portal work stays deferred until the language release gate.
 
 The native compiler still emits assembly for a system assembler/linker. It does
 not yet cover every VM language feature, every platform, long-running services or
@@ -49,11 +51,13 @@ and performance must be established with representative applications and evidenc
 
 ## Proposed public information structure
 
-The proposed primary domain is `kelorinlabs.com`, with `developers.kelorinlabs.com`,
-`docs.kelorinlabs.com`, and `packages.kelorinlabs.com` for developer resources,
-documentation, and packages. Proposed primary paths are `/language`, `/download`,
-`/research`, `/ai`, `/robotics`, and `/humanoid`. This records the intended structure;
-it does not assert domain ownership, deployment, or available services.
+The proposed primary domain is `kelorinlabs.com`, with `control.kelorinlabs.com`,
+`developers.kelorinlabs.com`, `docs.kelorinlabs.com`, and `packages.kelorinlabs.com`
+for Control Panel, developer resources, documentation, and packages. Proposed
+primary paths are `/language`, `/download`, `/research`, `/ai`, `/robotics`, and
+`/humanoid`. Platform application source is private (KelorinLabs-Platform); this
+public language repo does not embed it. This records the intended structure; it
+does not assert domain ownership, deployment, or available services.
 
 Language, compiler, runtime, standard library, packages, and developer tools form
 the core. AI, robotics, humanoid systems, and research grow through independently

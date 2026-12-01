@@ -26,6 +26,10 @@ Status: stable native codes shipped (`diagnostics.format_native`). Complements
 2. Statement sites through native expression evaluation failures
 3. Negative acceptance tests require coded messages and site suffixes
 4. Successful program output unchanged
+5. Canonical build identity via `compiler/rust/identity.rs` and `kelorin identity [--json]`
+6. Optional machine-readable failures: `--diagnostic-format=json`
+7. Diagnostic spans (`end_line` / `end_column` / `code`) preserved from `.kn` reports
+8. LSP JSON unescape + unique temp docs + stronger `tests/lsp.sh`
 
 ## Codes
 

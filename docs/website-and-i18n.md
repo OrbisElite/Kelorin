@@ -6,8 +6,9 @@
 
 Kelorin’s public documentation surface must be luxury, clear, and usable by
 developers worldwide. The interactive preview lives in `site/` inside this
-repository. The future primary domains remain the proposed
-`kelorinlabs.com` structure recorded in [roadmap.md](roadmap.md).
+repository. Production `kelorinlabs.com` apps (www, Control Panel, developers)
+live in the private KelorinLabs-Platform monorepo; structure is recorded in
+[roadmap.md](roadmap.md).
 
 ## Current delivery
 

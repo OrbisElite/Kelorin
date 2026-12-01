@@ -568,7 +568,10 @@ impl<'a> Parser<'a> {
             || path.starts_with('/')
             || path.contains(['\\', ':', '\n', '\r'])
         {
-            return Err(self.error(t, "module path must be relative, use '/', and end in .kn"));
+            return Err(self
+                .error(t, "module path must be relative, use '/', and end in .kn")
+                .with_code("import_path")
+                .with_span(t.line, t.column + t.text.len() as u32));
         }
         let joined = Path::new(&self.scanner.path)
             .parent()
@@ -582,9 +585,15 @@ impl<'a> Parser<'a> {
                     t,
                     format!("cannot resolve module '{}': {e}", joined.display()),
                 )
+                .with_code("import_resolve")
+                .with_span(t.line, t.column + t.text.len() as u32)
             })?
         };
-        let name = path_text(&resolved).map_err(|m| self.error(t, m))?;
+        let name = path_text(&resolved).map_err(|m| {
+            self.error(t, m)
+                .with_code("import_path")
+                .with_span(t.line, t.column + t.text.len() as u32)
+        })?;
         if let Some(i) = self
             .ctx
             .program
@@ -593,12 +602,18 @@ impl<'a> Parser<'a> {
             .position(|m| self.ctx.program.constants[m.path] == name)
         {
             if self.ctx.state[i] == 1 {
-                return Err(self.error(t, format!("cyclic import of '{}'", t.text)));
+                return Err(self
+                    .error(t, format!("cyclic import of '{}'", t.text))
+                    .with_code("import_cycle")
+                    .with_span(t.line, t.column + t.text.len() as u32));
             }
             return Ok(i);
         }
         if self.ctx.program.modules.len() == 64 {
-            return Err(self.error(t, "module limit exceeded"));
+            return Err(self
+                .error(t, "module limit exceeded")
+                .with_code("import_limit")
+                .with_span(t.line, t.column + t.text.len() as u32));
         }
         let index = self.ctx.program.modules.len();
         let id = self.constant(&name)?;

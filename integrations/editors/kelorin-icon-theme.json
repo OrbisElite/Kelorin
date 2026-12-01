@@ -1,26 +1,46 @@
 {
+  "fonts": [
+    {
+      "id": "kelorin",
+      "src": [
+        {
+          "path": "./Icons/kelorin-icons.woff",
+          "format": "woff"
+        }
+      ],
+      "weight": "normal",
+      "style": "normal",
+      "size": "150%"
+    }
+  ],
   "iconDefinitions": {
-    "kelorin": {
-      "iconPath": "./Icons/kelorin-document.svg"
-    },
-    "kelorinSymbol": {
-      "iconPath": "./Icons/kelorin.svg"
-    },
-    "file": {
+    "_file": {
       "iconPath": "./Icons/file.svg"
     },
-    "folder": {
+    "_folder": {
       "iconPath": "./Icons/folder.svg"
+    },
+    "_kelorin_img": {
+      "iconPath": "./Icons/kelorin-document.png"
+    },
+    "_kelorin": {
+      "fontCharacter": "\\E000",
+      "fontColor": "#FF4D00",
+      "fontId": "kelorin"
     }
   },
-  "file": "file",
-  "folder": "folder",
-  "folderExpanded": "folder",
+  "file": "_file",
+  "folder": "_folder",
+  "folderExpanded": "_folder",
   "fileExtensions": {
-    "kn": "kelorin"
+    "kn": "_kelorin"
+  },
+  "fileNames": {
+    "kelorin.lock": "_kelorin",
+    "kelorin.project": "_kelorin"
   },
   "languageIds": {
-    "kelorin": "kelorin"
+    "kelorin": "_kelorin"
   },
   "showLanguageModeIcons": true
 }

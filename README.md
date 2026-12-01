@@ -142,8 +142,8 @@ Language surface: [LANGUAGE_SPECIFICATION.md](LANGUAGE_SPECIFICATION.md)
 
 Still deliberate future work: full static typing, worker concurrency, package
 registry client, marketplace publication, and complete visual acceptance on every
-supported desktop host. Public `kelorinlabs.com` Control Panel ships after the
-language release gate.
+supported desktop host. Public `kelorinlabs.com` (www / Control Panel / developers)
+lives in a **private** Orbis Elite platform repository—not in this language tree.
 
 ---
 

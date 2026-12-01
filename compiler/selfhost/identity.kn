@@ -1,0 +1,10 @@
+// KELORIN / Build identity (selfhost mirror)
+// File     : compiler/selfhost/identity.kn
+// Purpose  : Keep .kn constants aligned with compiler/rust/identity.rs.
+// © Orbis Elite, Inc.
+
+export let COMPILER_VERSION = "0.13.0";
+export let BYTECODE_FORMAT = 4;
+export let BYTECODE_MAGIC = "KELBC004";
+export let NATIVE_PROFILE = 3;
+export let PROJECT_FORMAT = 1;

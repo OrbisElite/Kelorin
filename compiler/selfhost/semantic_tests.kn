@@ -45,7 +45,7 @@ fn has(value, code) {
 export fn local_bindings() {
     let value = model("var total = 1; total = total + 1; let fixed = total; fixed = 2;");
     assert(length(value["scopes"]) == 1);
-    assert(length(value["symbols"]) == 37);
+    assert(length(value["symbols"]) == 49);
     assert(reference(value, "total", 0)["access"] == "read");
     assert(reference(value, "total", 1)["access"] == "write");
     assert(reference(value, "total", 0)["symbol"] == reference(value, "total", 1)["symbol"]);

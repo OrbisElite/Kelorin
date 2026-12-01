@@ -9,10 +9,13 @@ Editor support for Kelorin: syntax highlighting, icons, snippets, and optional
 
 1. Build or download the CLI (`make engine` → `build/kelorin`).
 2. Command Palette → **Extensions: Install from VSIX**
-3. Select `Packages/Kelorin-Language.vsix` (version **0.6.0**+)
+3. Select `Packages/Kelorin-Language.vsix` (version **0.6.5**+)
 4. Open any `.kn` file and confirm the language mode is **Kelorin**
 
-For icons: **Preferences: File Icon Theme → Kelorin**.
+For icons, either:
+
+- Command Palette → **Kelorin: Apply File Icons**, or
+- Preferences → **File Icon Theme** → **Kelorin** (compact) / **Kelorin Explorer** (full set)
 
 ## Syntax colors
 
@@ -28,8 +31,8 @@ The TextMate grammar maps:
 | Calls / definitions | entity.name.function |
 | Comments | comment.line |
 
-If text is still plain white, the file is almost certainly **Plain Text** — switch
-language mode to Kelorin or reinstall the VSIX.
+If text is still plain white, the file is almost certainly **Plain Text** — run
+**Kelorin: Recognize .kn Files** or reinstall the VSIX.
 
 ## Language server
 
@@ -37,6 +40,7 @@ Settings:
 
 - `kelorin.executable` — path to the `kelorin` binary (default `kelorin`)
 - `kelorin.lsp.enabled` — start `kelorin lsp` (default `true`)
+- `kelorin.iconTheme` — `kelorin` or `kelorin-explorer`
 
 ## Scope
 

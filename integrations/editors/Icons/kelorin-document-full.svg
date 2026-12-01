@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- © Orbis Elite, Inc. Document + exterior overhanging badge plate (Finder identity). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Kelorin source document</title>
+  <desc>Paper silhouette with a large exterior Kelorin badge plate overhanging the lower-right edge.</desc>
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e8ebf0"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="1" y2="1">
+      <stop stop-color="#fbfcfe"/>
+      <stop offset="1" stop-color="#c5cad3"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Soft shadow under the page only (not under the exterior badge). -->
+  <path d="M120 70 H620 L790 240 V820 H120 Z" fill="#000000" opacity="0.14" transform="translate(0 14)"/>
+
+  <!-- Page kept left/top so the badge can sit clearly outside the paper. -->
+  <path d="M120 70 H620 L790 240 V820 H120 Z" fill="url(#paper)" stroke="#d5dae2" stroke-width="4"/>
+  <path d="M620 70 V240 H790 Z" fill="url(#fold)"/>
+  <path d="M158 118 H580" stroke="#FF4D00" stroke-width="12" stroke-linecap="round"/>
+
+  <!-- KELORIN wordmark (paths kept compact). -->
+  <g fill="#151a22" transform="translate(40 40) scale(1.05)">
+    <path d="m 261.0918,472.22168 h 15.41504 v 21.82129 l 22.22168,-21.82129 h 17.89746 L 287.83789,500.5293 319.58887,532 h -19.29883 l -23.7832,-23.54297 V 532 H 261.0918 Z"/>
+    <path d="m 324.63379,472.22168 h 41.60058 v 11.65137 h -26.18554 v 11.13086 h 24.62402 v 11.65136 h -24.62402 v 13.69336 h 27.0664 V 532 h -42.48144 z"/>
+    <path d="m 380.64844,472.22168 h 15.41504 v 48.12695 h 27.0664 V 532 h -42.48144 z"/>
+    <path d="m 457.2832,482.31152 q -7.04687,0 -10.93066,5.20508 -3.88379,5.20508 -3.88379,14.6543 0,9.40918 3.88379,14.61426 3.88379,5.20507 10.93066,5.20507 7.08692,0 10.97071,-5.20507 3.88379,-5.20508 3.88379,-14.61426 0,-9.44922 -3.88379,-14.6543 -3.88379,-5.20508 -10.97071,-5.20508 z m 0,-11.1709 q 14.41407,0 22.58203,8.24805 8.16797,8.24805 8.16797,22.78223 0,14.49414 -8.16797,22.74219 -8.16796,8.24804 -22.58203,8.24804 -14.37402,0 -22.58203,-8.24804 -8.16797,-8.24805 -8.16797,-22.74219 0,-14.53418 8.16797,-22.78223 8.20801,-8.24805 22.58203,-8.24805 z"/>
+    <path d="m 521.58594,498.72754 q 4.84472,0 6.92676,-1.80176 2.12207,-1.80176 2.12207,-5.92578 0,-4.08398 -2.12207,-5.8457 -2.08204,-1.76172 -6.92676,-1.76172 h -6.48633 v 15.33496 z m -6.48633,10.65039 V 532 h -15.41504 v -59.77832 h 23.54297 q 11.81152,0 17.29687,3.96387 5.52539,3.96386 5.52539,12.53222 0,5.92578 -2.88281,9.7295 -2.84277,3.80371 -8.6084,5.60546 3.16309,0.72071 5.64551,3.28321 2.52246,2.52246 5.08496,7.6875 L 553.65723,532 h -16.41602 l -7.28711,-14.85449 q -2.20215,-4.48438 -4.48437,-6.12598 -2.24219,-1.6416 -6.00586,-1.6416 z"/>
+    <path d="m 562.82617,472.22168 h 15.41504 V 532 h -15.41504 z"/>
+    <path d="m 593.33594,472.22168 h 17.21679 l 21.74122,41 v -41 H 646.9082 V 532 H 629.69141 L 607.9502,491 v 41 h -14.61426 z"/>
+  </g>
+
+  <!-- Exterior badge plate: large, clear, overhanging outside the page like language badges. -->
+  <rect x="620" y="620" width="340" height="340" rx="64" ry="64" fill="#FF4D00"/>
+  <g transform="translate(678 678) scale(0.29)" fill="#FFFFFF">
+    <path d="M0 335 L520 0 V175 L115 434 V570 L505 830 V1000 L0 675 Z"/>
+    <path d="M230 500 L330 402 L430 500 L330 598 Z" fill="#FF4D00"/>
+    <path d="M435 395 L700 215 V350 L535 465 Z"/>
+    <path d="M435 605 L535 535 L700 680 V825 Z"/>
+  </g>
+</svg>

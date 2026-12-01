@@ -1,7 +1,34 @@
 {
   "attribution": "© Orbis Elite, Inc.",
-  "status": "0.13.0 Intel Mac acceptance passed with pinned toolchain 1.99.1; Linux development-host evidence retained",
-  "date": "2026-11-30",
+  "status": "0.13.0 hardening path complete: freelist+service, lock/publish/diagnostics, tooling, distro drills, Linux full make test green; portal deferred until owner tag",
+  "date": "2026-12-02",
+  "hardening_path": {
+    "identity": {"compiler":"0.13.0","bytecode_format":4,"native_profile":3,"project_format":1},
+    "mac_toolchain": "rustc 1.99.1 / cargo 1.99.1 / Darwin x86_64",
+    "mac_evidence": "native-generations 15/15 with active freelist growth reclaim; service 256MiB; navigate/format/lock/publish/hardening green",
+    "linux_evidence": "full make test PASS 2026-12-01T205643Z on rust:1.75.0-bookworm via scripts/linux-verify.sh (34 Rust unit + all shell suites including gens/freelist/service/navigate/format/hardening); smoke also PASS 205100Z; logs build/dist/linux-verify-20261201T205643Z.log and linux-verify-latest.log; CI .github/workflows/linux-verify.yml",
+    "security_review": "0 blocking; lock on project build/native; bytecode hard_link publish; sign-release attestation",
+    "bugbot": "freelist growth reclaim active and generations green; aggregate JSON keeps per-file codes in related[]",
+    "tooling": "LSP definition/references/formatting; brace-aware format",
+    "suites_added": [
+      "tests/native-freelist.sh",
+      "tests/native-service-profile.sh",
+      "tests/lock-integrity.sh",
+      "tests/publish-recovery.sh",
+      "tests/diagnostics-aggregate.sh",
+      "tests/hardening-corpus.sh",
+      "tests/navigate.sh"
+    ],
+    "distribution": [
+      "scripts/package-release.sh",
+      "scripts/package-binary.sh",
+      "scripts/sign-release.sh",
+      "scripts/install-verify.sh"
+    ],
+    "distribution_drill": "package-binary + sign-release checksum attestation + install-verify clean/upgrade/rollback PASS for kelorin-0.13.0-darwin-x86_64-20261201.tar.gz",
+    "portal": "deferred",
+    "signing": "checksum-only until KELORIN_SIGN_COMMAND is configured"
+  },
   "checks": {
     "original_media_hashes_unchanged": 860,
     "labeled_ico_frames": [

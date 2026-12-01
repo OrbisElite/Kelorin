@@ -5,16 +5,22 @@
 ## Scope and ownership
 
 Native value profile 3 in Kelorin 0.13.0 supports bounded single-process programs.
-Ordinary executables reserve a zero-initialized 64 MiB arena. The explicit
-compiler profile reserves 512 MiB; application defaults are unchanged. Allocation rounds
-up to 16-byte alignment with checked arithmetic and explicit exhaustion errors.
-List pop, map removal and replacement do not reclaim storage by default.
-Objects and superseded buffers remain charged until process exit, except for a
-native watermark path: nested braces and `while` bodies that the emitter proves
-non-escaping restore `Lkn_arena_used` at scope exit (or each loop iteration).
+Capacity tiers:
+
+| Profile | Arena | Visit steps | Flag |
+| --- | --- | --- | --- |
+| Ordinary | 64 MiB | 1,000,000 | (default) |
+| Service | 256 MiB | 10,000,000 | `--service` |
+| Compiler | 512 MiB | 50,000,000 | `--compiler` |
+
+Allocation rounds up to 16-byte alignment with checked arithmetic and explicit
+exhaustion errors. The allocator is bump + exact-size freelist (`Lkn_allocate` /
+`Lkn_free`). List and map capacity growth returns abandoned buffers to the
+freelist. Watermark reclaim restores `Lkn_arena_used` and clears the freelist.
 Escaping mutations, outer assignments of non-scalar values, early returns that
-may carry arena values, and user calls disable that path. The arena limit
-excludes code, static data, stacks and loader memory.
+may carry arena values, and user calls disable the watermark path. The arena
+limit excludes code, static data, stacks and loader memory. This is not a
+tracing collector.
 
 ## Representation
 

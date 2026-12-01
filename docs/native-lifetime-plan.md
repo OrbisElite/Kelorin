@@ -2,9 +2,13 @@
 
 © Orbis Elite, Inc.
 
-Status: Phase A watermark reclaim covers non-escaping `while` bodies and nested
-blocks; Phase B statement sites are implemented. Later phases (freelist, service
-profile) remain open. This document does not claim a general tracing collector.
+Status: Phase A watermark reclaim is accepted (`tests/native-lifetime.sh`).
+Phase B statement sites / coded native diagnostics are accepted
+(`tests/native-diagnostics.sh`). Freelist growth reclaim is active
+(`Lkn_allocate` / `Lkn_free`, list/map capacity return) with native generation
+identity green (`tests/native-freelist.sh`, `tests/native-generations.sh`).
+Service profile is a distinct 256 MiB tier (`--service`). This document does
+not claim a tracing GC.
 
 ## Current model (0.13.0)
 

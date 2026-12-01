@@ -10,10 +10,14 @@ driver in `compiler/native/main.kn` builds from a seed and reproduces native com
 executables without the bootstrap VM. It emits assembly from bounded relative
 module graphs; system assembler/linker services remain required.
 
-The completed work package reduces bootstrap transient allocation, adds native
-file/process services, and verifies native generations with independent-seed
-recovery. Kelorin remains independent and general-purpose. See
-[native self-hosting](docs/native-selfhosting.md) for commands and exact boundaries.
+Hardening + readiness (2026-12-02): active freelist growth reclaim with green
+native generations; distinct service 256 MiB tier; `KELORIN_REQUIRE_LOCK`;
+atomic bytecode publish; LSP definition/references/formatting; brace-aware
+`kelorin format`; hardening corpus; Linux CI workflow + `linux-verify.sh`;
+checksummed packages + `sign-release.sh` + install/upgrade/rollback.
+Portal/Control Center remains deferred until an owner tag. See
+[release readiness](docs/release-readiness.md) and
+[compatibility gates](docs/compatibility-gates.md).
 
 ## Verification
 
@@ -85,13 +89,14 @@ Worldwide foundation delivered in-tree:
 - Editor **0.6.0** VSIX (colorful scopes + `kelorin lsp` client) —
   `Packages/Kelorin-Language.vsix`; grammar synced to `OrbisElite/kelorin-textmate`
 - Five-minute start — `scripts/get-started.sh`, `docs/first-kn.md`
-- Platform source for **kelorinlabs.com** — `platform/kelorinlabs` (luxury landing,
-  register/login, permanent 8-digit Developer ID, Personal/Corporate accounts,
-  Orbis Elite **Control Panel** for draft/publish/archive/delete)
+- Public language repo stays offline-first; **kelorinlabs.com** Control Panel,
+  developers portal, and landing live only in the private KelorinLabs-Platform
+  monorepo (not shipped here)
 
-Next: deploy kelorinlabs.com after the language release gate; worker concurrency
-per draft; richer LSP navigation; registry recognition with usage evidence;
-exterior live-preview badge acceptance. Keep suites green. See `docs/roadmap.md`.
+Next (language-first): freelist/service lifetime; richer LSP navigation; package
+registry client; signed multi-host distribution; registry recognition with usage
+evidence. Deploy kelorinlabs.com only after the language release gate in
+`docs/release-readiness.md`. Keep suites green. See `docs/roadmap.md`.
 
 ## Architecture boundaries
 

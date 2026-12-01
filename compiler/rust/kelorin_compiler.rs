@@ -117,10 +117,21 @@ fn report_error(report: &Data, path: &str) -> Diagnostic {
         Some(Data::Integer(n)) if *n > 0 => *n as u32,
         _ => 1,
     };
+    let end_line = match diagnostic.field("end_line") {
+        Some(Data::Integer(n)) if *n > 0 => *n as u32,
+        _ => line,
+    };
+    let end_column = match diagnostic.field("end_column") {
+        Some(Data::Integer(n)) if *n > 0 => *n as u32,
+        _ => column,
+    };
     let message =
         detail(diagnostic, "message").unwrap_or_else(|| "compiler component rejected input".into());
     let code = detail(diagnostic, "code").unwrap_or_else(|| "compiler_component".into());
+    // Human Display stays `path:line:col: error: code: message` for existing tests.
     Diagnostic::new(path, line, column, format!("{code}: {message}"))
+        .with_code(code)
+        .with_span(end_line, end_column)
 }
 
 pub struct Compilation {

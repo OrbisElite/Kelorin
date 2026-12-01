@@ -11,7 +11,7 @@ temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 mkdir "$temp/extension"
 cp "$directory/Packaging/extension.vsixmanifest" "$directory/Packaging/[Content_Types].xml" "$temp/"
-for item in package.json extension.js kelorin.tmLanguage.json language-configuration.json kelorin-icon-theme.json snippets.json README.md LICENSE NOTICE Icons; do
+for item in package.json extension.js kelorin.tmLanguage.json language-configuration.json kelorin-icon-theme.json kelorin-explorer-icon-theme.json snippets.json README.md LICENSE NOTICE Icons; do
     cp -R "$directory/$item" "$temp/extension/"
 done
 (cd "$temp" && zip -qr "$temp/package.vsix" extension.vsixmanifest '[Content_Types].xml' extension)

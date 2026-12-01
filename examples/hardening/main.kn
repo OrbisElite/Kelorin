@@ -1,0 +1,14 @@
+// © Orbis Elite, Inc.
+// Larger multi-module .kn corpus for release hardening acceptance.
+
+import "util.kn" as util;
+import "data.kn" as data;
+import "net.kn" as net;
+
+fn main() {
+    let a = util.accumulate(0, 200);
+    let b = util.row(32);
+    let c = data.summarize(["alpha", "beta", "gamma"]);
+    let d = net.score(["alpha", "beta", "alpha", "gamma"]);
+    print(a + b + c + d);
+}

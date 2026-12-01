@@ -58,8 +58,8 @@ fn main() {
 
 ## 5. What needs a kelorinlabs.com account
 
-Local compile/run/check/LSP: **no account**.
+Local compile/run/check/LSP: **no account**. CLI stays fully offline.
 
-Developer dashboard, Developer ID, and Orbis Elite Control Panel on
-`kelorinlabs.com`: **register after the public platform ships**.
-Language use stays free and offline.
+Developer dashboard and permanent Developer ID on `developers.kelorinlabs.com`,
+plus Orbis Elite Control Panel, ship from the private KelorinLabs-Platform repo
+after the language release gate. Language use stays free and offline.

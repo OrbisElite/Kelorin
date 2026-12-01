@@ -80,9 +80,18 @@ test: all build/runtime-tests
 	sh tests/native-diagnostics.sh
 	sh tests/native-memory.sh
 	sh tests/native-lifetime.sh
+	sh tests/native-freelist.sh
+	sh tests/native-service-profile.sh
 	sh tests/native-net.sh
 	sh tests/native-generations.sh
 	sh tests/lsp.sh
+	sh tests/navigate.sh
+	sh tests/identity.sh
+	sh tests/format.sh
+	sh tests/lock-integrity.sh
+	sh tests/publish-recovery.sh
+	sh tests/diagnostics-aggregate.sh
+	sh tests/hardening-corpus.sh
 	./build/runtime-tests
 	sh tests/preview.sh
 	sh tests/desktop-workflow.sh
@@ -100,6 +109,8 @@ test-native: engine
 	sh tests/native-diagnostics.sh
 	sh tests/native-memory.sh
 	sh tests/native-lifetime.sh
+	sh tests/native-freelist.sh
+	sh tests/native-service-profile.sh
 	sh tests/native-net.sh
 	sh tests/native-generations.sh
 
