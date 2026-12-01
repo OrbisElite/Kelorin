@@ -1,0 +1,33 @@
+// ==========================================================================
+// KELORIN / Net
+//
+// File     : library/net.kn
+// Purpose  : Compose blocking TCP byte services with explicit results.
+// Contract : Handles are opaque integers; callers must tcp_close them.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export fn connect(host, port) {
+    return tcp_connect(host, port);
+}
+
+export fn listen(port) {
+    return tcp_listen(port);
+}
+
+export fn accept(listener) {
+    return tcp_accept(listener);
+}
+
+export fn read(handle, max) {
+    return tcp_read(handle, max);
+}
+
+export fn write(handle, data) {
+    return tcp_write(handle, data);
+}
+
+export fn close(handle) {
+    return tcp_close(handle);
+}

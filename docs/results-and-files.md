@@ -145,11 +145,17 @@ Bytecode remains format 4, but these APIs require runtime 0.3.0 or newer.
 
 ## Native file and argument services in 0.13.0
 
-The builtin inventory now contains 35 entries. `process_arguments()` returns a
+The builtin inventory now contains 47 entries. `process_arguments()` returns a
 fresh list excluding the executable name. `file_write_parts(path, parts)` publishes
 the exact concatenation of text fragments to a new destination, bounded to 8 MiB.
 `path_canonical(path)` resolves an existing path into a result containing canonical
 text. Source and bytecode commands accept application arguments after `--`.
+
+Host environment, stdio, clock/sleep, and TCP byte builtins share the same
+`result_ok` / `result_error` shape as file services (except `clock_now_ms`, which
+returns an integer wall-clock timestamp). Stdio and TCP reads are bounded to
+65,536 bytes. Thin wrappers live in `library/env.kn`, `library/time.kn`, and
+`library/net.kn`.
 
 Native profile 3 additionally implements regular-file reads and staged text/byte
 writes. Native and VM read/write ceilings and failure contracts are not identical.

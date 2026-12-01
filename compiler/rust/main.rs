@@ -14,13 +14,14 @@ mod data;
 mod frontend;
 mod io;
 mod kelorin_compiler;
+mod lsp;
 mod native;
 mod program;
 mod project;
 mod runtime;
 use program::*;
 use std::{fs::OpenOptions, io::Write, path::Path};
-const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin check program.kn\n  kelorin compile program.kn -o program.kbc\n  kelorin execute program.kbc [-- arguments...]\n  kelorin native check program.kn\n  kelorin native build program.kn -o program\n  kelorin native emit program.kn --target=x86_64-macos -o program.s\n  kelorin init directory\n  kelorin selfhost verify compiler/selfhost\n  kelorin selfhost native compiler/native/main.kn -o kelorin-native\n  kelorin selfhost build compiler/selfhost -o compiler.kbc\n  kelorin project run|check|test directory\n  kelorin project build directory -o program.kbc\n  kelorin project native directory -o program\nPrefix source/project commands with --compiler=kelorin to select the bounded .kn compiler.\nUse --compiler-bytecode=compiler.kbc to select a saved compiler generation.\nProject commands use the selected directory as their working directory.";
+const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin check program.kn\n  kelorin compile program.kn -o program.kbc\n  kelorin execute program.kbc [-- arguments...]\n  kelorin native check program.kn\n  kelorin native build program.kn -o program\n  kelorin native emit program.kn --target=x86_64-macos -o program.s\n  kelorin lsp\n  kelorin init directory\n  kelorin selfhost verify compiler/selfhost\n  kelorin selfhost native compiler/native/main.kn -o kelorin-native\n  kelorin selfhost build compiler/selfhost -o compiler.kbc\n  kelorin project run|check|test directory\n  kelorin project build directory -o program.kbc\n  kelorin project native directory -o program\nPrefix source/project commands with --compiler=kelorin to select the bounded .kn compiler.\nUse --compiler-bytecode=compiler.kbc to select a saved compiler generation.\nProject commands use the selected directory as their working directory.";
 enum Compiler {
     Bootstrap,
     Kelorin,
@@ -155,6 +156,7 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
             )
         }
         [a, path] if a == "init" => project::init(path),
+        [a] if a == "lsp" => lsp::serve(),
         [a, path] if a == "run" || a == "check" => process(path, None, a == "run", compiler),
         [a, path, separator, rest @ ..] if a == "execute" && separator == "--" => {
             let mut f = open_input(Path::new(path), "bytecode")?;
@@ -238,6 +240,7 @@ fn main() {
         {
             true
         }
+        [a] => a == "lsp",
         [a, _] => matches!(a.as_str(), "run" | "check" | "execute" | "init"),
         [a, action, flag, option] => {
             (a == "compile" && flag == "-o")

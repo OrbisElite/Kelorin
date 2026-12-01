@@ -9,6 +9,27 @@
 // © Orbis Elite, Inc.
 // ==========================================================================
 
+// Stable machine-readable codes for native and compiler diagnostics.
+export fn codes() {
+    let table = map();
+    map_set(table, "overflow", "overflow");
+    map_set(table, "division", "division");
+    map_set(table, "assertion", "assertion");
+    map_set(table, "call_limit", "call_limit");
+    map_set(table, "execution_limit", "execution_limit");
+    map_set(table, "capacity", "capacity");
+    map_set(table, "bounds", "bounds");
+    map_set(table, "type", "type");
+    map_set(table, "arity", "arity");
+    map_set(table, "import", "import");
+    map_set(table, "native_profile", "native_profile");
+    return table;
+}
+
+export fn format_native(code, message) {
+    return "Kelorin native: " + code + ": " + message;
+}
+
 export fn create(code, message, path, start, end) {
     let diagnostic = map();
     map_set(diagnostic, "code", code);

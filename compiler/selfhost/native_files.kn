@@ -9,6 +9,7 @@
 // ==========================================================================
 
 import "native_support.kn" as out;
+import "diagnostics.kn" as diagnostics;
 
 export fn emit(s) {
     let prefix = s["prefix"];
@@ -489,10 +490,11 @@ export fn emit(s) {
     }
     out.emit(s, "    jmp Lkn_value_type_error");
     let labels = ["arguments_limit", "arguments_invalid", "parts_limit"];
+    let fail_codes = ["capacity", "type", "capacity"];
     let errors = ["process argument limit exceeded", "process arguments must be valid UTF-8", "file parts exceed 8388608 bytes"];
     i = 0;
     while (i < length(labels)) {
-        let text = out.literal(s, "Kelorin native: " + errors[i]);
+        let text = out.literal(s, diagnostics.format_native(fail_codes[i], errors[i]));
         out.emit(s, "Lkn_" + labels[i] + ":\n    leaq " + text[0] + "(%rip), %rsi\n    movq $"
             + out.decimal(text[1]) + ", %rdx\n    jmp Lkn_failure");
         i = i + 1;

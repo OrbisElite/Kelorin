@@ -79,13 +79,21 @@ No native browser visual review is claimed for the guide in this update.
 Public repository: `https://github.com/OrbisElite/Kelorin`. Public grammar package:
 `https://github.com/OrbisElite/kelorin-textmate`. Multilingual docs preview: `site/`.
 
-Done in-tree: statement-level native failure sites and non-escaping `while`
-arena watermark reclaim (see `docs/diagnostics-plan.md`,
-`docs/native-lifetime-plan.md`, `tests/native-diagnostics.sh`,
-`tests/native-memory.sh`). Next: broaden reclaim and diagnostic codes, complete exterior
-live-preview badge acceptance, submit language-registry recognition when usage
-evidence is ready, and broaden language/library support. Keep the seed, reference,
-bytecode, native, preview and desktop suites. See `docs/roadmap.md`.
+Worldwide foundation delivered in-tree:
+
+- Broader native arena reclaim (nested scopes) — `tests/native-lifetime.sh`
+- Stable native diagnostic codes — `docs/diagnostics-plan.md`, `tests/native-diagnostics.sh`
+- Host surface: env/stdio/clock/sleep/TCP — `tests/io.sh`, `tests/native-net.sh`,
+  `library/env.kn`, `library/time.kn`, `library/net.kn` (47 builtins)
+- Native non-capturing function values; function ceiling 384; concurrency draft —
+  `docs/concurrency-model.md`
+- Minimal `kelorin lsp` diagnostics server — `integrations/lsp/PROTOCOL.md`, `tests/lsp.sh`
+- Offline package lock format — `docs/package-lock.md`, `examples/kelorin.lock`
+
+Next: worker concurrency implementation per the draft, richer LSP navigation,
+registry recognition when usage evidence is ready, exterior live-preview badge
+acceptance, and broader libraries. Keep seed, reference, bytecode, native, preview,
+and desktop suites green. See `docs/roadmap.md`.
 
 ## Architecture boundaries
 
@@ -93,10 +101,12 @@ The bootstrap compiler and bytecode VM are project-authored Rust. The native com
 host SDKs and the implementation languages required by their APIs. The removed
 reference interpreter is not included, and no Python source is shipped.
 
-Static typing, concurrency, a comprehensive standard library, debugger, package
-manager, reclaiming native memory management, full-language native compilation, and
-mobile integration remain future work. No cross-language superiority benchmark,
-universal tool registration, or automatic installation is claimed.
+Static typing, worker concurrency (draft only), a comprehensive standard library,
+debugger, package registry client, reclaiming GC, full-language native compilation,
+and mobile integration remain future work. No cross-language superiority benchmark,
+universal tool registration, or automatic installation is claimed. Robotics and
+hard real-time are not claimed until clock/lifetime/scheduling foundations are
+measured in product use.
 
 ## Updating safely
 

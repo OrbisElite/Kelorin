@@ -9,6 +9,7 @@
 // ==========================================================================
 
 import "native_support.kn" as out;
+import "diagnostics.kn" as diagnostics;
 
 // Checked runtime boundaries preserve payload ownership and observable identity.
 
@@ -209,6 +210,11 @@ export fn emit(s) {
         "    jne Lkn_value_type_error",
         "    movq 8(%rax), %rax",
         "    ret",
+        "Lkn_unbox_function:",
+        "    cmpq $8, (%rax)",
+        "    jne Lkn_value_type_error",
+        "    movq 8(%rax), %rax",
+        "    ret",
         "Lkn_value_type:",
         "    movq (%rdi), %rcx",
         "    cmpq $0, %rcx",
@@ -227,6 +233,8 @@ export fn emit(s) {
         "    je Lkn_type_map",
         "    cmpq $7, %rcx",
         "    je Lkn_type_result",
+        "    cmpq $8, %rcx",
+        "    je Lkn_type_function",
         "    jmp Lkn_value_type_error"
     ], "\n"));
 
@@ -247,10 +255,12 @@ export fn emit(s) {
     out.emit(s, "Lkn_type_map:\n    leaq " + map_name + "(%rip), %rax\n    ret");
     let result_name = out.text_object(s, "result");
     out.emit(s, "Lkn_type_result:\n    leaq " + result_name + "(%rip), %rax\n    ret");
-    let value_type_error = out.literal(s, "Kelorin native: value has an incompatible type");
+    let function_name = out.text_object(s, "function");
+    out.emit(s, "Lkn_type_function:\n    leaq " + function_name + "(%rip), %rax\n    ret");
+    let value_type_error = out.literal(s, diagnostics.format_native("type", "value has an incompatible type"));
     out.emit(s, "Lkn_value_type_error:\n    leaq " + value_type_error[0] + "(%rip), %rsi\n    movq $" + out.decimal(value_type_error[1]) + ", %rdx\n    jmp Lkn_failure");
-    let global_uninitialized = out.literal(s, "Kelorin native: global binding is not initialized");
+    let global_uninitialized = out.literal(s, diagnostics.format_native("type", "global binding is not initialized"));
     out.emit(s, "Lkn_global_uninitialized:\n    leaq " + global_uninitialized[0] + "(%rip), %rsi\n    movq $" + out.decimal(global_uninitialized[1]) + ", %rdx\n    jmp Lkn_failure");
-    let result_access_error = out.literal(s, "Kelorin native: result accessor does not match its state");
+    let result_access_error = out.literal(s, diagnostics.format_native("type", "result accessor does not match its state"));
     out.emit(s, "Lkn_result_access_error:\n    leaq " + result_access_error[0] + "(%rip), %rsi\n    movq $" + out.decimal(result_access_error[1]) + ", %rdx\n    jmp Lkn_failure");
 }

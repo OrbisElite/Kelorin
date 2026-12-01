@@ -190,13 +190,13 @@ reject '128 local slots' "$compiler" native emit "$work/too-many.kn" -o "$work/t
 test ! -e "$work/too-many.s"
 printf 'fn main() {}\n' > "$work/functions.kn"
 i=0
-while [ "$i" -lt 255 ]; do
+while [ "$i" -lt 383 ]; do
     printf 'fn f%s() { return %s; }\n' "$i" "$i" >> "$work/functions.kn"
     i=$((i + 1))
 done
 compare "$work/functions.kn"
 printf 'fn extra() { return 0; }\n' >> "$work/functions.kn"
-reject '256 functions' "$compiler" native emit "$work/functions.kn" -o "$work/functions.s"
+reject '384 functions' "$compiler" native emit "$work/functions.kn" -o "$work/functions.s"
 test ! -e "$work/functions.s"
 cat > "$work/arguments.kn" <<'SOURCE'
 fn sum(a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p) {

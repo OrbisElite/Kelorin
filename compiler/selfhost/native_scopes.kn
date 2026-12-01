@@ -2,8 +2,8 @@
 // KELORIN / Native non-escaping scope analysis
 //
 // File     : compiler/selfhost/native_scopes.kn
-// Purpose  : Decide when a while-body may safely release its arena watermark.
-// Contract : Fail closed. Only syntactic, local, non-escaping bodies qualify.
+// Purpose  : Decide when while bodies and nested blocks may release arena watermarks.
+// Contract : Fail closed. Only syntactic, local, non-escaping scopes qualify.
 //
 // © Orbis Elite, Inc.
 // ==========================================================================
@@ -34,7 +34,10 @@ fn fresh_call(name) {
         || name == "bytes_to_list" || name == "bytes_to_text" || name == "result_ok"
         || name == "result_error" || name == "process_arguments" || name == "file_read_bytes"
         || name == "file_read_text" || name == "file_write_bytes" || name == "file_write_text"
-        || name == "file_write_parts" || name == "path_canonical";
+        || name == "file_write_parts" || name == "path_canonical" || name == "env_get"
+        || name == "stdin_read_bytes" || name == "stdout_write_bytes" || name == "stderr_write_bytes"
+        || name == "sleep_ms" || name == "tcp_connect" || name == "tcp_listen" || name == "tcp_accept"
+        || name == "tcp_read" || name == "tcp_write" || name == "tcp_close";
 }
 
 fn mutator(name) {
@@ -157,10 +160,25 @@ fn walk_statement(s, id, locals) {
     return false;
 }
 
-// body_id must be the braced while body (a block node).
-export fn eligible(s, body_id) {
+// id must be a braced block (while body, nested block, or branch body).
+export fn eligible(s, id) {
     if (s["failed"]) { return false; }
-    let node = s["nodes"][body_id];
+    let node = s["nodes"][id];
     if (node["kind"] != "block") { return false; }
-    return walk_statement(s, body_id, []);
+    return walk_statement(s, id, []);
+}
+
+// Emit a watermark restore. Callers push arena_used before the scope body.
+export fn release(s) {
+    if (s["failed"]) { return; }
+    out.pop(s, "%rax");
+    let mark = "Lkn_reclaim_" + out.decimal(s["reclaim_count"]);
+    map_set(s, "reclaim_count", s["reclaim_count"] + 1);
+    out.emit(s, mark + ":\n    movq %rax, Lkn_arena_used(%rip)");
+}
+
+export fn capture(s) {
+    if (s["failed"]) { return; }
+    out.emit(s, "    movq Lkn_arena_used(%rip), %rax");
+    out.push(s);
 }

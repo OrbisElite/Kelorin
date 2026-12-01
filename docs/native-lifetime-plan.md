@@ -2,9 +2,9 @@
 
 © Orbis Elite, Inc.
 
-Status: Phase A (non-escaping `while` watermark reclaim) and Phase B (statement
-sites) are implemented in tree. Later phases remain open. This document does not
-claim a general tracing collector.
+Status: Phase A watermark reclaim covers non-escaping `while` bodies and nested
+blocks; Phase B statement sites are implemented. Later phases (freelist, service
+profile) remain open. This document does not claim a general tracing collector.
 
 ## Current model (0.13.0)
 

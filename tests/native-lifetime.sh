@@ -1,0 +1,107 @@
+#!/bin/sh
+# ==========================================================================
+# KELORIN / Native lifetime acceptance
+#
+# File     : tests/native-lifetime.sh
+# Purpose  : Verify nested-block and loop arena reclaim under ordinary limits.
+# Contract : Non-escaping scopes finish; escaping growth still exhausts.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+compiler=${KELORIN_TEST_EXECUTABLE:-"$root/build/kelorin"}
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT HUP INT TERM
+count=0
+passed() { count=$((count + 1)); printf 'PASS: native lifetime %s\n' "$1"; }
+
+case "$(uname -s):$(uname -m)" in
+    Linux:x86_64|Darwin:x86_64) ;;
+    *) printf 'SKIP: native lifetime requires an x86-64 target host.\n'; exit 0 ;;
+esac
+
+compare() {
+    name=$1
+    cat > "$work/$name.kn"
+    "$compiler" native build "$work/$name.kn" -o "$work/$name" > /dev/null
+    "$work/$name" > "$work/native.out"
+    "$compiler" run "$work/$name.kn" > "$work/vm.out"
+    cmp "$work/native.out" "$work/vm.out"
+    passed "$name"
+}
+
+compare nested_block_temps <<'SOURCE'
+fn main() {
+    var i = 0;
+    var total = 0;
+    while (i < 2000) {
+        {
+            let piece = text_slice("abcdefghijklmnopqrstuvwxyz", 0, 10);
+            total = total + length(piece);
+        }
+        i = i + 1;
+    }
+    print(total);
+}
+SOURCE
+
+compare if_branch_temps <<'SOURCE'
+fn main() {
+    var i = 0;
+    var total = 0;
+    while (i < 1500) {
+        if (i % 2 == 0) {
+            let a = text_slice("hello-world-kelorin", 0, 5);
+            total = total + length(a);
+        } else {
+            let b = [];
+            list_append(b, i);
+            total = total + length(b);
+        }
+        i = i + 1;
+    }
+    print(total);
+}
+SOURCE
+
+compare many_local_lists <<'SOURCE'
+fn main() {
+    var n = 0;
+    var sum = 0;
+    while (n < 800) {
+        let row = [];
+        list_append(row, n);
+        list_append(row, n + 1);
+        list_append(row, n + 2);
+        sum = sum + length(row) + row[1];
+        n = n + 1;
+    }
+    print(sum);
+}
+SOURCE
+
+"$compiler" native emit "$work/nested_block_temps.kn" -o "$work/nested_block_temps.s" > /dev/null
+grep -F 'Lkn_reclaim_' "$work/nested_block_temps.s" > /dev/null
+passed nested_block_emits_reclaim
+
+# Escaping growth must still fail (length or arena), without reclaim markers.
+cat > "$work/escape_grow.kn" <<'SOURCE'
+fn main() {
+    var s = "x";
+    var i = 0;
+    while (i < 20) { s = s + s; i = i + 1; }
+}
+SOURCE
+"$compiler" native emit "$work/escape_grow.kn" -o "$work/escape_grow.s" > /dev/null
+if grep -F 'Lkn_reclaim_' "$work/escape_grow.s" > /dev/null; then
+    printf 'escaping growth unexpectedly reclaimed\n' >&2
+    exit 1
+fi
+"$compiler" native build "$work/escape_grow.kn" -o "$work/escape_grow" > /dev/null
+if "$work/escape_grow" > "$work/out" 2> "$work/err"; then exit 1; fi
+grep -E 'native arena capacity exceeded|string length limit exceeded' "$work/err" > /dev/null
+passed escape_growth_still_exhausts
+
+printf 'Native lifetime acceptance passed (%s checks).\n' "$count"

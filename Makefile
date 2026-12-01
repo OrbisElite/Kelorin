@@ -79,7 +79,10 @@ test: all build/runtime-tests
 	sh tests/native-files.sh
 	sh tests/native-diagnostics.sh
 	sh tests/native-memory.sh
+	sh tests/native-lifetime.sh
+	sh tests/native-net.sh
 	sh tests/native-generations.sh
+	sh tests/lsp.sh
 	./build/runtime-tests
 	sh tests/preview.sh
 	sh tests/desktop-workflow.sh
@@ -96,6 +99,8 @@ test-native: engine
 	sh tests/native-files.sh
 	sh tests/native-diagnostics.sh
 	sh tests/native-memory.sh
+	sh tests/native-lifetime.sh
+	sh tests/native-net.sh
 	sh tests/native-generations.sh
 
 test-desktop:

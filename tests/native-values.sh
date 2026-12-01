@@ -29,6 +29,18 @@ compare_file() {
 }
 compare() { cat > "$work/input-$count.kn"; compare_file "$work/input-$count.kn" "$1"; }
 
+compare non_capturing_functions <<'SOURCE'
+fn add(a, b) { return a + b; }
+fn apply(op, a, b) { return op(a, b); }
+fn main() {
+    let f = add;
+    assert(type_of(f) == "function");
+    assert(f == add);
+    print(f(2, 3));
+    print(apply(add, 4, 5));
+}
+SOURCE
+
 compare nested_values <<'SOURCE'
 fn identity(value) { return value; }
 fn empty() { return; }

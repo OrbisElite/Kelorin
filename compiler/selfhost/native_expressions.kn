@@ -50,6 +50,18 @@ fn signatures() {
     map_set(signatures, "process_arguments", [[], "list", "process_arguments"]);
     map_set(signatures, "file_write_parts", [["text", "list"], "result", "file_write_parts"]);
     map_set(signatures, "path_canonical", [["text"], "result", "path_canonical"]);
+    map_set(signatures, "env_get", [["text"], "result", "env_get"]);
+    map_set(signatures, "stdin_read_bytes", [["integer"], "result", "stdin_read_bytes"]);
+    map_set(signatures, "stdout_write_bytes", [["bytes"], "result", "stdout_write_bytes"]);
+    map_set(signatures, "stderr_write_bytes", [["bytes"], "result", "stderr_write_bytes"]);
+    map_set(signatures, "clock_now_ms", [[], "integer", "clock_now_ms"]);
+    map_set(signatures, "sleep_ms", [["integer"], "result", "sleep_ms"]);
+    map_set(signatures, "tcp_connect", [["text", "integer"], "result", "tcp_connect"]);
+    map_set(signatures, "tcp_listen", [["integer"], "result", "tcp_listen"]);
+    map_set(signatures, "tcp_accept", [["integer"], "result", "tcp_accept"]);
+    map_set(signatures, "tcp_read", [["integer", "integer"], "result", "tcp_read"]);
+    map_set(signatures, "tcp_write", [["integer", "bytes"], "result", "tcp_write"]);
+    map_set(signatures, "tcp_close", [["integer"], "result", "tcp_close"]);
     return signatures;
 }
 
@@ -88,6 +100,37 @@ fn builtin(s, node, name, level) {
     out.call(s, "Lkn_" + signature[2]); return signature[1];
 }
 
+fn call_indirect(s, node, level, callee_kind) {
+    let args = node["arguments"];
+    if (callee_kind == "function") {
+        // rax already holds the schedule index.
+    } else if (callee_kind == "value") {
+        out.call(s, "Lkn_unbox_function");
+    } else {
+        return out.fail(s, node, "Native calls require a direct function, module member, or non-capturing function value.");
+    }
+    out.push(s);
+    let pad = (s["depth"] + length(args)) % 2;
+    if (pad == 1) {
+        out.emit(s, "    subq $8, %rsp");
+        map_set(s, "depth", s["depth"] + 1);
+    }
+    var i = 0;
+    while (i < length(args)) {
+        out.pack(s, expression(s, args[i], level + 1));
+        out.push(s);
+        i = i + 1;
+    }
+    // Stack: args (low), optional pad, callee index (high).
+    out.emit(s, "    movq " + out.decimal((length(args) + pad) * 8) + "(%rsp), %rax");
+    out.emit(s, "    leaq Lkn_function_arity(%rip), %rcx\n    cmpq $" + out.decimal(length(args)) + ", (%rcx,%rax,8)\n    jne Lkn_arity");
+    out.emit(s, "    leaq Lkn_function_table(%rip), %rcx\n    call *(%rcx,%rax,8)");
+    out.restore_site(s);
+    out.emit(s, "    addq $" + out.decimal((length(args) + pad + 1) * 8) + ", %rsp");
+    map_set(s, "depth", s["depth"] - length(args) - pad - 1);
+    return "value";
+}
+
 fn invocation(s, node, level) {
     let object = s["nodes"][node["object"]];
     let args = node["arguments"];
@@ -95,7 +138,16 @@ fn invocation(s, node, level) {
     if (object["kind"] == "name") {
         let name = object["name"];
         if (out.reserved(name)) { return builtin(s, node, name, level); }
-        if (type_of(out.lookup(s, name)) == "list" || !map_has(s["functions"], name) || name == "main") {
+        let local = out.lookup(s, name);
+        if (type_of(local) == "list") {
+            if (local[1] != "function" && local[1] != "value") {
+                return out.fail(s, node, "Native function is unavailable or is the entry point.");
+            }
+            out.emit(s, "    movq " + out.address(local[0]) + ", %rax");
+            if (local[0] < 0) { out.emit(s, "    testq %rax, %rax\n    jz Lkn_global_uninitialized"); }
+            return call_indirect(s, node, level, local[1]);
+        }
+        if (!map_has(s["functions"], name) || name == "main") {
             return out.fail(s, node, "Native function is unavailable or is the entry point.");
         }
         target = s["functions"][name];
@@ -110,7 +162,8 @@ fn invocation(s, node, level) {
         }
         target = dependency["exports"][object["name"]];
     } else {
-        return out.fail(s, node, "Native calls require a direct function or module member.");
+        let callee_kind = expression(s, node["object"], level + 1);
+        return call_indirect(s, node, level, callee_kind);
     }
     if (length(args) != target[1]) {
         return out.fail(s, node, "Native function argument count does not match.");
@@ -246,7 +299,13 @@ export fn expression(s, id, level) {
         if (alias["kind"] != "name" || !map_has(s["aliases"], alias["name"])) {
             return out.fail(s, node, "Native member requires an imported module alias.");
         }
-        let globals = s["modules"][s["aliases"][alias["name"]]]["global_exports"];
+        let dependency = s["modules"][s["aliases"][alias["name"]]];
+        if (map_has(dependency["exports"], node["name"])) {
+            let target = dependency["exports"][node["name"]];
+            out.emit(s, "    movq $" + out.decimal(target[0]) + ", %rax");
+            return "function";
+        }
+        let globals = dependency["global_exports"];
         if (!map_has(globals, node["name"])) { return out.fail(s, node, "Native module value is not exported."); }
         out.emit(s, "    movq " + out.address(globals[node["name"]][0]) + ", %rax\n    testq %rax, %rax\n    jz Lkn_global_uninitialized");
         return "value";
@@ -254,10 +313,16 @@ export fn expression(s, id, level) {
     if (kind == "group") { return expression(s, node["value"], level + 1); }
     if (kind == "name") {
         let value = out.lookup(s, node["name"]);
-        if (type_of(value) != "list") { return out.fail(s, node, "Native name is not a local initialized binding."); }
-        out.emit(s, "    movq " + out.address(value[0]) + ", %rax");
-        if (value[0] < 0) { out.emit(s, "    testq %rax, %rax\n    jz Lkn_global_uninitialized"); }
-        return value[1];
+        if (type_of(value) == "list") {
+            out.emit(s, "    movq " + out.address(value[0]) + ", %rax");
+            if (value[0] < 0) { out.emit(s, "    testq %rax, %rax\n    jz Lkn_global_uninitialized"); }
+            return value[1];
+        }
+        if (map_has(s["functions"], node["name"]) && node["name"] != "main") {
+            out.emit(s, "    movq $" + out.decimal(s["functions"][node["name"]][0]) + ", %rax");
+            return "function";
+        }
+        return out.fail(s, node, "Native name is not a local initialized binding.");
     }
     if (kind == "assign") {
         let value = out.lookup(s, node["name"]);

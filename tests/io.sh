@@ -122,4 +122,67 @@ KN
 (cd "$work/limits" && "$compiler" execute "$work/limits.kbc") > "$work/bytecode-output"
 cmp "$work/source-output" "$work/bytecode-output"
 count=$((count + 1))
-printf 'PASS: %s result/byte/file cases, source/bytecode parity, Unicode, size limits, and existing-file preservation\n' "$count"
+
+# Host environment, clock, sleep, stdio, and TCP byte services.
+cat > "$work/host.kn" <<'KN'
+let missing = env_get("KELORIN_MISSING_ENV_VAR_FOR_TEST");
+assert(!result_is_ok(missing));
+assert(result_code(missing) == "not_found");
+let present = env_get("KELORIN_HOST_PROBE");
+assert(result_is_ok(present));
+assert(result_value(present) == "foundation");
+let before = clock_now_ms();
+assert(result_is_ok(sleep_ms(5)));
+let after = clock_now_ms();
+assert(after >= before);
+assert(result_is_ok(stdout_write_bytes(bytes_from_text("host-ok\n"))));
+assert(result_code(sleep_ms(-1)) == "invalid_duration");
+print("host-env-time");
+KN
+KELORIN_HOST_PROBE=foundation "$compiler" run "$work/host.kn" > "$work/host.out"
+grep -F 'host-ok' "$work/host.out" > /dev/null
+grep -F 'host-env-time' "$work/host.out" > /dev/null
+count=$((count + 1))
+
+# Fixed-port TCP loopback: server accepts one client and writes a greeting.
+port=$((39000 + ($$ % 1000)))
+cat > "$work/tcp-server.kn" <<KN
+let listener = tcp_listen($port);
+assert(result_is_ok(listener));
+let server = result_value(listener);
+let client = tcp_accept(server);
+assert(result_is_ok(client));
+let conn = result_value(client);
+assert(result_is_ok(tcp_write(conn, bytes_from_text("ping"))));
+assert(result_is_ok(tcp_close(conn)));
+assert(result_is_ok(tcp_close(server)));
+print("server-done");
+KN
+cat > "$work/tcp-client.kn" <<KN
+let started = clock_now_ms();
+var connected = result_error("pending", "not yet");
+while (!result_is_ok(connected) && clock_now_ms() - started < 2000) {
+    connected = tcp_connect("127.0.0.1", $port);
+    if (!result_is_ok(connected)) { assert(result_is_ok(sleep_ms(20))); }
+}
+assert(result_is_ok(connected));
+let conn = result_value(connected);
+let data = tcp_read(conn, 64);
+assert(result_is_ok(data));
+assert(result_value(bytes_to_text(result_value(data))) == "ping");
+assert(result_is_ok(tcp_close(conn)));
+print("client-done");
+KN
+"$compiler" run "$work/tcp-server.kn" > "$work/tcp-server.out" &
+server_pid=$!
+set +e
+"$compiler" run "$work/tcp-client.kn" > "$work/tcp-client.out"
+client_status=$?
+set -e
+wait "$server_pid" || true
+test "$client_status" -eq 0
+grep -F 'client-done' "$work/tcp-client.out" > /dev/null
+grep -F 'server-done' "$work/tcp-server.out" > /dev/null
+count=$((count + 1))
+
+printf 'PASS: %s result/byte/file/host cases, source/bytecode parity, Unicode, size limits, and TCP loopback\n' "$count"

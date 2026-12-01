@@ -88,8 +88,8 @@ export fn plan(s, units, edges) {
                 imported = imported + 1;
             } else if (node["kind"] == "function") {
                 name = node["name"];
-                if (length(schedule) >= 256) {
-                    out.fail(s, node, "Native program exceeds 256 functions.");
+                if (length(schedule) >= 384) {
+                    out.fail(s, node, "Native program exceeds 384 functions.");
                     return;
                 }
                 let arity = length(node["parameters"]);

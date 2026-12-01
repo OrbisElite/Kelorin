@@ -15,6 +15,8 @@ let names = ["print", "assert", "length", "type_of", "list_append", "list_pop",
         "bytes_to_list", "bytes_slice", "bytes_to_text",
         "result_ok", "result_error", "result_is_ok", "result_value", "result_code", "result_message",
         "file_read_bytes", "file_read_text", "file_write_bytes", "file_write_text", "process_arguments", "file_write_parts", "path_canonical",
+        "env_get", "stdin_read_bytes", "stdout_write_bytes", "stderr_write_bytes", "clock_now_ms", "sleep_ms",
+        "tcp_connect", "tcp_listen", "tcp_accept", "tcp_read", "tcp_write", "tcp_close",
         "map_keys", "text_join", "map", "map_set", "map_get", "map_has", "map_remove"];
 
 export fn decimal(value) {
@@ -171,7 +173,7 @@ export fn text_object(s, value) {
 export fn pack(s, kind) {
     if (kind == "value" || kind == "invalid") { return; }
     if (kind == "unit") { emit(s, "    leaq Lkn_unit_value(%rip), %rax"); return; }
-    let kinds = ["unit", "integer", "boolean", "text", "bytes", "list", "map", "result"];
+    let kinds = ["unit", "integer", "boolean", "text", "bytes", "list", "map", "result", "function"];
     var i = 0;
     while (i < length(kinds)) {
         if (kinds[i] == kind) {

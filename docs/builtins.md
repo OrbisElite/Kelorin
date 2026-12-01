@@ -39,11 +39,18 @@ argument and resource errors remain runtime diagnostics.
 
 ## Native file and argument services in 0.13.0
 
-The builtin inventory now contains 35 entries. `process_arguments()` returns a
+The builtin inventory now contains 47 entries. `process_arguments()` returns a
 fresh list excluding the executable name. `file_write_parts(path, parts)` publishes
 the exact concatenation of text fragments to a new destination, bounded to 8 MiB.
 `path_canonical(path)` resolves an existing path into a result containing canonical
 text. Source and bytecode commands accept application arguments after `--`.
+
+Host surface additions: `env_get`, bounded stdio byte reads/writes, `clock_now_ms`
+(wall-clock Unix epoch milliseconds), `sleep_ms`, and blocking TCP byte services
+(`tcp_connect` / `tcp_listen` / `tcp_accept` / `tcp_read` / `tcp_write` / `tcp_close`).
+Native TCP hosts are IPv4 dotted-quad addresses; the VM also accepts hostnames.
+See [results and files](results-and-files.md) and thin libraries `library/env.kn`,
+`library/time.kn`, and `library/net.kn`.
 
 Native profile 3 additionally implements regular-file reads and staged text/byte
 writes. Native and VM read/write ceilings and failure contracts are not identical.

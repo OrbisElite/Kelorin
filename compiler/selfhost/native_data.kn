@@ -9,6 +9,7 @@
 // ==========================================================================
 
 import "native_support.kn" as out;
+import "diagnostics.kn" as diagnostics;
 
 // Values never expose raw addresses to source programs. All allocated objects
 // live until process exit; the fixed arena cannot grow beyond its byte budget.
@@ -334,13 +335,15 @@ export fn emit(s) {
 
     let labels = ["memory", "text_limit", "collection_limit", "slice_bounds",
         "index_bounds", "empty_list", "byte_value"];
+    let codes = ["capacity", "capacity", "capacity", "bounds",
+        "bounds", "bounds", "type"];
     let messages = ["native arena capacity exceeded", "string length limit exceeded",
         "collection size limit exceeded", "slice bounds out of range",
         "index out of range", "cannot pop an empty list",
         "byte values must be integers from 0 through 255"];
     var i = 0;
     while (i < length(labels)) {
-        let text = out.literal(s, "Kelorin native: " + messages[i]);
+        let text = out.literal(s, diagnostics.format_native(codes[i], messages[i]));
         out.emit(s, "Lkn_" + labels[i] + ":\n    leaq " + text[0]
             + "(%rip), %rsi\n    movq $" + out.decimal(text[1])
             + ", %rdx\n    jmp Lkn_failure");

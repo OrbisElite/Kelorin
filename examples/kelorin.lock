@@ -1,0 +1,12 @@
+{
+  "lockVersion": 1,
+  "project": "examples/project",
+  "packages": [
+    {
+      "name": "results",
+      "version": "0.13.0",
+      "path": "library/results.kn",
+      "digest": "sha256-5af6a209eea6a8428edaf2331f131017ea27485b21d0b5baf972011c1331b8b0"
+    }
+  ]
+}

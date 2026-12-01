@@ -9,6 +9,7 @@
 // ==========================================================================
 
 import "native_support.kn" as out;
+import "diagnostics.kn" as diagnostics;
 
 // A map descriptor is stable even when its entry buffer grows. Removing an
 // entry compacts live pairs; no freed pointers or tombstones escape to programs.
@@ -156,7 +157,7 @@ export fn emit(s) {
         "    ret"
     ], "\n"));
 
-    let text = out.literal(s, "Kelorin native: map key does not exist");
+    let text = out.literal(s, diagnostics.format_native("bounds", "map key does not exist"));
     out.emit(s, "Lkn_missing_key:\n    leaq " + text[0]
         + "(%rip), %rsi\n    movq $" + out.decimal(text[1])
         + ", %rdx\n    jmp Lkn_failure");

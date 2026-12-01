@@ -54,6 +54,10 @@ const COMPONENTS: &[(&str, &str)] = &[
         "native_files.kn",
         include_str!("../selfhost/native_files.kn"),
     ),
+    (
+        "native_host.kn",
+        include_str!("../selfhost/native_host.kn"),
+    ),
     ("native_maps.kn", include_str!("../selfhost/native_maps.kn")),
     (
         "native_support.kn",

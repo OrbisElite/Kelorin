@@ -89,9 +89,13 @@ export fn builtins(model) {
         "text_join", "result_ok", "result_error", "result_is_ok", "result_value",
         "result_code", "result_message", "bytes", "bytes_from_text", "bytes_to_text",
         "bytes_to_list", "bytes_slice", "file_read_bytes", "file_read_text",
-        "file_write_bytes", "file_write_text", "process_arguments", "file_write_parts", "path_canonical"];
+        "file_write_bytes", "file_write_text", "process_arguments", "file_write_parts", "path_canonical",
+        "env_get", "stdin_read_bytes", "stdout_write_bytes", "stderr_write_bytes",
+        "clock_now_ms", "sleep_ms", "tcp_connect", "tcp_listen", "tcp_accept",
+        "tcp_read", "tcp_write", "tcp_close"];
     let arities = [1, 1, 1, 1, 2, 1, 3, 0, 3, 2, 2, 2, 1, 3, 2, 2,
-        2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 2, 2, 0, 2, 1];
+        2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 1, 1, 2, 2, 0, 2, 1,
+        1, 1, 1, 1, 0, 1, 2, 1, 1, 2, 2, 1];
     var index = 0;
     while (index < length(names)) {
         let id = declare(model, 0, -1, names[index], "builtin", false, false, false);

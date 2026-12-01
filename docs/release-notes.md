@@ -31,7 +31,7 @@ output is compared with the VM, and native-produced bytecode is executed.
 
 The active compiler has 24 `.kn` modules. Bytecode remains format 4; the native
 report changes to profile 3 with validated `assembly_parts`. Rebuild saved compiler
-artifacts. Ceilings are 32 modules, 256 functions, 128 globals and 1 MiB assembly;
+artifacts. Ceilings are 32 modules, 384 functions, 128 globals and 1 MiB assembly;
 existing runtime arena, call and visit limits remain in force.
 
 Current evidence uses Rust 1.75.0; the existing 1.99.1 pin is retained. Pinned-toolchain

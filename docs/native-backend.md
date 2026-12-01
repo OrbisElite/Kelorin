@@ -56,9 +56,12 @@ the defining module; mutable collection payloads preserve shared identity.
 
 Helpers receive and return every implemented value kind. Bare return and
 fallthrough produce unit. Arguments evaluate left to right; builtin dynamic type
-validation follows argument evaluation. Locals may shadow function names as data,
-but calling that data is unsupported. Import aliases and builtins cannot be
-shadowed. Closures, nested and first-class functions remain unsupported.
+validation follows argument evaluation. Locals may shadow function names as data;
+calling non-function data remains unsupported. Import aliases and builtins cannot
+be shadowed. Top-level **non-capturing** function values are supported (schedule
+index boxes, indirect call table). Nested functions and capturing closures remain
+fail-closed. See [concurrency-model.md](concurrency-model.md) for the planned
+worker model that depends on non-capturing entries.
 
 ## Values and operations
 
@@ -71,6 +74,7 @@ shadowed. Closures, nested and first-class functions remain unsupported.
 | List | Heterogeneous/nested values, index, append, set, pop and shared identity |
 | Map | Text keys, heterogeneous/nested values, set, get/index, has, remove and ordered key snapshots |
 | Result | Success/error creation, state and payload/code/message access, identity |
+| Function | Non-capturing top-level function values, equality by schedule identity, indirect calls |
 | Unit | Storage, transport, equality and `type_of` |
 
 Local declarations still need initializers. Known local types retain their inferred

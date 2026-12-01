@@ -47,7 +47,7 @@ impl Value {
         }
     }
 }
-pub const BUILTINS: [(&str, usize); 35] = [
+pub const BUILTINS: [(&str, usize); 47] = [
     ("print", 1),
     ("length", 1),
     ("type_of", 1),
@@ -83,7 +83,23 @@ pub const BUILTINS: [(&str, usize); 35] = [
     ("process_arguments", 0),
     ("file_write_parts", 2),
     ("path_canonical", 1),
+    ("env_get", 1),
+    ("stdin_read_bytes", 1),
+    ("stdout_write_bytes", 1),
+    ("stderr_write_bytes", 1),
+    ("clock_now_ms", 0),
+    ("sleep_ms", 1),
+    ("tcp_connect", 2),
+    ("tcp_listen", 1),
+    ("tcp_accept", 1),
+    ("tcp_read", 2),
+    ("tcp_write", 2),
+    ("tcp_close", 1),
 ];
+pub enum HostSocket {
+    Stream(std::net::TcpStream),
+    Listener(std::net::TcpListener),
+}
 struct Binding {
     value: Value,
     mutable: bool,
@@ -129,6 +145,7 @@ pub struct Machine<'a> {
     pub lists: Vec<Vec<Value>>,
     pub maps: Vec<OrderedMap>,
     pub results: Vec<ResultValue>,
+    pub sockets: Vec<Option<HostSocket>>,
 }
 impl<'a> Machine<'a> {
     pub fn error(&self, m: impl Into<String>) -> Diagnostic {
@@ -699,6 +716,7 @@ pub(crate) fn machine(p: &Program) -> Machine<'_> {
         lists: Vec::new(),
         maps: Vec::new(),
         results: Vec::new(),
+        sockets: Vec::new(),
     }
 }
 
