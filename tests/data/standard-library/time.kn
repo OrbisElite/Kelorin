@@ -1,0 +1,104 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: Time
+//
+// File     : tests/data/standard-library/time.kn
+// Purpose  : Compare calendar conversion and durations with reference data.
+// Contract : Every execution path prints the same summary.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/json.kn" as json;
+import "../../../library/test.kn" as check;
+import "../../../library/time.kn" as time;
+
+fn calendar(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        let entry = cases[index];
+        check.equal(suite, "format", time.format_iso(entry[0], entry[1]), result_ok(entry[2]));
+        check.equal(suite, "parse " + entry[2], time.parse_iso(entry[2]), result_ok(entry[0]));
+        let date = result_value(time.from_unix_ms(entry[0], entry[1]));
+        check.equal(suite, "weekday " + entry[2], date["weekday"], entry[3]);
+        check.equal(suite, "day_of_week", time.day_of_week(date["year"], date["month"], date["day"]), entry[3]);
+        check.equal(suite, "to_unix_ms", time.to_unix_ms(date), result_ok(entry[0]));
+        check.equal(suite, "fields", time.parse_iso_fields(entry[2]), result_ok(date));
+    }
+}
+
+// Step through every day around leap-year and century boundaries.
+
+fn consecutive(suite, first_year, last_year) {
+    var ms = result_value(time.parse_iso(result_value(first_day(first_year))));
+    var weekday = result_value(time.from_unix_ms(ms, 0))["weekday"];
+    var valid = true;
+    for (var year = 0 + first_year; year <= last_year; year = year + 1) {
+        for (var month = 1; month <= 12; month = month + 1) {
+            for (var day = 1; day <= time.days_in_month(year, month); day = day + 1) {
+                let date = result_value(time.from_unix_ms(ms, 0));
+                valid = valid && date["year"] == year && date["month"] == month && date["day"] == day && date["weekday"] == weekday;
+                ms = ms + time.day_ms;
+                weekday = weekday % 7 + 1;
+            }
+        }
+    }
+    check.is_true(suite, "days from " + to_text(first_year), valid);
+}
+
+fn first_day(year) {
+    let date = time.date_time(year, 1, 1, 0, 0, 0, 0, 0);
+    return time.format_iso(result_value(time.to_unix_ms(result_value(date))), 0);
+}
+
+fn boundaries(suite) {
+    check.equal(suite, "first instant", time.format_iso(-62167219200000, 0), result_ok("0000-01-01T00:00:00.000Z"));
+    check.is_error(suite, "before year 0", time.format_iso(-62167219200001, 0), "out_of_range");
+    check.equal(suite, "last instant", time.format_iso(253402300799999, 0), result_ok("9999-12-31T23:59:59.999Z"));
+    check.is_error(suite, "after year 9999", time.format_iso(253402300800000, 0), "out_of_range");
+    check.is_error(suite, "far future", time.from_unix_ms(9223372036854775807, 0), "out_of_range");
+    check.is_error(suite, "far past", time.from_unix_ms(-9223372036854775807, 0), "out_of_range");
+    check.is_error(suite, "offset", time.from_unix_ms(0, 1440), "invalid_date");
+    check.is_true(suite, "leap years", time.is_leap_year(2000) && time.is_leap_year(2024) && !time.is_leap_year(1900) && !time.is_leap_year(2023));
+    check.is_error(suite, "February 29", time.date_time(1900, 2, 29, 0, 0, 0, 0, 0), "invalid_date");
+    check.is_error(suite, "month 13", time.date_time(2000, 13, 1, 0, 0, 0, 0, 0), "invalid_date");
+    check.is_error(suite, "float field", time.date_time(2000, 1, 1.0, 0, 0, 0, 0, 0), "invalid_date");
+}
+
+fn parsing(suite) {
+    check.equal(suite, "no fraction", time.parse_iso("1970-01-01T00:00:01Z"), result_ok(1000));
+    check.equal(suite, "short fraction", time.parse_iso("1970-01-01T00:00:00.5Z"), result_ok(500));
+    check.equal(suite, "long fraction", time.parse_iso("1970-01-01T00:00:00.123999999Z"), result_ok(123));
+    check.equal(suite, "zero offset", time.parse_iso("1970-01-01T00:00:00-00:00"), result_ok(0));
+    let malformed = ["", "1970-01-01", "1970-01-01 00:00:00Z", "1970-01-01T00:00:00", "1970-01-01t00:00:00z", "1970-1-01T00:00:00Z", "1970-01-01T00:00Z",
+    "1970-01-01T00:00:00.Z", "1970-01-01T00:00:00.1234567890Z", "1970-01-01T00:00:00+0700", "1970-01-01T00:00:00+07", "1970-01-01T00:00:00Z ", " 1970-01-01T00:00:00Z",
+    "+970-01-01T00:00:00Z", "1970-01-01T00:00:00,5Z", "1970-01-01T00:00:0éZ", "19700101T000000Z", "1970-01-01T-1:00:00Z"];
+    for (var index = 0; index < length(malformed); index = index + 1) { check.is_error(suite, "malformed " + malformed[index], time.parse_iso(malformed[index]), "invalid_format"); }
+    let invalid = ["1970-00-01T00:00:00Z", "1970-02-30T00:00:00Z", "1970-01-01T24:00:00Z", "1970-01-01T00:60:00Z", "1970-01-01T00:00:60Z", "1970-01-01T00:00:00+24:00", "1970-01-01T00:00:00+01:60"];
+    for (var index = 0; index < length(invalid); index = index + 1) { check.is_error(suite, "invalid " + invalid[index], time.parse_iso(invalid[index]), "invalid_date"); }
+}
+
+fn durations(suite) {
+    let cases = [[0, "PT0S"], [1, "PT0.001S"], [250, "PT0.250S"], [60000, "PT1M"], [61500, "PT1M1.500S"], [3600000, "PT1H"], [86400000, "P1D"], [95400000, "P1DT2H30M"], [-5400000, "-PT1H30M"]];
+    for (var index = 0; index < length(cases); index = index + 1) {
+        check.equal(suite, "format_duration", time.format_duration(cases[index][0]), cases[index][1]);
+        check.equal(suite, "parse_duration", time.parse_duration(cases[index][1]), result_ok(cases[index][0]));
+    }
+    check.equal(suite, "duration", time.duration(1, 2, 3, 4), 93784000);
+    check.equal(suite, "large units", time.parse_duration("PT90M"), result_ok(5400000));
+    let invalid = ["", "P", "PT", "-", "1D", "P1", "P1H", "PT1D", "P1DT", "PT1M1H", "PT1M1M", "P1D1D", "P1W", "P1Y", "PT1.S", "PT1.5M", "P1.5D", "PT1.2345S", "PT1234567890S", "PT1S ", "P1DT1H1D", "PTT1S", "PT-1S"];
+    for (var index = 0; index < length(invalid); index = index + 1) { check.is_error(suite, "duration " + invalid[index], time.parse_duration(invalid[index]), "invalid_duration"); }
+}
+
+fn main() {
+    let suite = check.suite("time");
+    calendar(suite, result_value(json.parse(result_value(file_read_text(process_arguments()[0] + "dates.json")))));
+    consecutive(suite, 0, 5);
+    consecutive(suite, 1898, 1905);
+    consecutive(suite, 1968, 1973);
+    consecutive(suite, 1999, 2001);
+    boundaries(suite);
+    parsing(suite);
+    durations(suite);
+    check.is_true(suite, "clock", time.now_ms() > 1700000000000);
+    check.is_ok(suite, "sleep", time.sleep(1));
+    check.finish(suite);
+}

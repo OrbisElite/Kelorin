@@ -2,8 +2,10 @@
 // KELORIN / Time
 //
 // File     : library/time.kn
-// Purpose  : Thin wrappers around host clock and sleep builtins.
-// Contract : clock_now_ms is wall-clock Unix epoch milliseconds.
+// Purpose  : Read the host clock and convert between instants and dates.
+// Contract : Instants are Unix epoch milliseconds. Dates use the proleptic
+//            Gregorian calendar, years 0 through 9999, and a fixed offset
+//            from UTC in minutes. Named time zones are not supported.
 //
 // © Orbis Elite, Inc.
 // ==========================================================================
@@ -15,3 +17,262 @@ export fn now_ms() {
 export fn sleep(ms) {
     return sleep_ms(ms);
 }
+
+// Durations are integer milliseconds and combine with ordinary arithmetic.
+
+export let second_ms = 1000;
+export let minute_ms = 60000;
+export let hour_ms = 3600000;
+export let day_ms = 86400000;
+
+// Divide by a positive number, rounding toward negative infinity.
+
+fn floor_divide(value, divisor) {
+    let quotient = value / divisor;
+    if (value % divisor < 0) { return quotient - 1; }
+    return quotient;
+}
+
+fn within(value, low, high) { return type_of(value) == "integer" && value >= low && value <= high; }
+
+export fn is_leap_year(year) { return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0); }
+
+export fn days_in_month(year, month) {
+    assert(within(month, 1, 12));
+    if (month == 2 && is_leap_year(year)) { return 29; }
+    return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+}
+
+// Count days from 1970-01-01. Years start in March here, so the leap day is last.
+
+fn day_number(year, month, day) {
+    var shifted = 0 + year;
+    if (month <= 2) { shifted = shifted - 1; }
+    let era = floor_divide(shifted, 400);
+    let year_of_era = shifted - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year - 719468;
+}
+
+// Return 1 for Monday through 7 for Sunday. The date must exist.
+
+export fn day_of_week(year, month, day) {
+    assert(within(day, 1, days_in_month(year, month)));
+    return weekday(day_number(year, month, day));
+}
+
+fn weekday(days) { return days + 3 - floor_divide(days + 3, 7) * 7 + 1; }
+
+// Build a checked date. The result holds a map with the keys year, month, day,
+// hour, minute, second, millisecond, offset_minutes, and weekday. A field that
+// does not exist in the calendar returns the error code invalid_date.
+
+export fn date_time(year, month, day, hour, minute, second, millisecond, offset_minutes) {
+    let valid = within(year, 0, 9999) && within(month, 1, 12)
+    && within(day, 1, 31) && day <= days_in_month(year, month)
+    && within(hour, 0, 23) && within(minute, 0, 59) && within(second, 0, 59)
+    && within(millisecond, 0, 999) && within(offset_minutes, -1439, 1439);
+    if (!valid) { return result_error("invalid_date", "A date or time field is outside its range."); }
+    let value = {"year": year, "month": month, "day": day, "hour": hour, "minute": minute, "second": second};
+    map_set(value, "millisecond", millisecond);
+    map_set(value, "offset_minutes", offset_minutes);
+    map_set(value, "weekday", weekday(day_number(year, month, day)));
+    return result_ok(value);
+}
+
+// Convert an instant to a date at a fixed offset, for example 420 for +07:00.
+// Dates outside years 0 through 9999 return the error code out_of_range.
+
+export fn from_unix_ms(ms, offset_minutes) {
+    if (!within(offset_minutes, -1439, 1439)) {
+        return result_error("invalid_date", "The offset must be from -1439 through 1439 minutes.");
+    }
+    if (!within(ms, -62167305600000, 253402387200000)) { return out_of_range(); }
+    let local = ms + offset_minutes * minute_ms;
+    let days = floor_divide(local, day_ms);
+    let rest = local - days * day_ms;
+    let shifted = days + 719468;
+    let era = floor_divide(shifted, 146097);
+    let day_of_era = shifted - era * 146097;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let month = (month_index + 2) % 12 + 1;
+    var year = year_of_era + era * 400;
+    if (month <= 2) { year = year + 1; }
+    if (year < 0 || year > 9999) { return out_of_range(); }
+    return date_time(year, month, day_of_year - (153 * month_index + 2) / 5 + 1,
+    rest / hour_ms, rest / minute_ms % 60, rest / second_ms % 60, rest % 1000, offset_minutes);
+}
+
+fn out_of_range() { return result_error("out_of_range", "The date is outside years 0 through 9999."); }
+
+// Convert a date map back to an instant after checking every field. The weekday
+// is derived, so it is not read.
+
+export fn to_unix_ms(date) {
+    let checked = date_time(date["year"], date["month"], date["day"], date["hour"], date["minute"],
+    date["second"], date["millisecond"], date["offset_minutes"]);
+    if (!result_is_ok(checked)) { return checked; }
+    let minutes = date["hour"] * 60 + date["minute"] - date["offset_minutes"];
+    return result_ok(day_number(date["year"], date["month"], date["day"]) * day_ms
+    + minutes * minute_ms + date["second"] * second_ms + date["millisecond"]);
+}
+
+fn padded(value, width) {
+    let digits = to_text(value);
+    return text_slice("0000", 0, width - length(digits)) + digits;
+}
+
+// Write an instant as ISO 8601, such as 2026-01-31T09:05:00.000+07:00. Offset
+// zero is written as Z. Errors are those of from_unix_ms.
+
+export fn format_iso(ms, offset_minutes) {
+    let converted = from_unix_ms(ms, offset_minutes);
+    if (!result_is_ok(converted)) { return converted; }
+    let date = result_value(converted);
+    let day = text_join([padded(date["year"], 4), padded(date["month"], 2), padded(date["day"], 2)], "-");
+    let clock = text_join([padded(date["hour"], 2), padded(date["minute"], 2), padded(date["second"], 2)], ":");
+    return result_ok(day + "T" + clock + "." + padded(date["millisecond"], 3) + offset_text(offset_minutes));
+}
+
+fn offset_text(minutes) {
+    if (minutes == 0) { return "Z"; }
+    if (minutes < 0) { return "-" + padded(-minutes / 60, 2) + ":" + padded(-minutes % 60, 2); }
+    return "+" + padded(minutes / 60, 2) + ":" + padded(minutes % 60, 2);
+}
+
+fn digit(byte) { return byte >= 48 && byte <= 57; }
+
+// Read exactly count digits, or return -1.
+
+fn digits(data, start, count) {
+    if (start + count > length(data)) { return -1; }
+    var value = 0;
+    for (var index = 0; index < count; index = index + 1) {
+        let byte = data[start + index];
+        if (!digit(byte)) { return -1; }
+        value = value * 10 + byte - 48;
+    }
+    return value;
+}
+
+fn malformed() { return result_error("invalid_format", "Text is not a complete ISO 8601 date and time."); }
+
+// Read YYYY-MM-DDTHH:MM:SS with an optional fraction of 1 to 9 digits and a
+// required Z or ±HH:MM offset. Digits after the millisecond are dropped. The
+// result holds a date map. Codes: invalid_format and invalid_date.
+
+export fn parse_iso_fields(text) {
+    let data = bytes_from_text(text);
+    if (length(data) < 20 || data[4] != 45 || data[7] != 45 || data[10] != 84 || data[13] != 58 || data[16] != 58) {
+        return malformed();
+    }
+    let fields = [digits(data, 0, 4), digits(data, 5, 2), digits(data, 8, 2), digits(data, 11, 2), digits(data, 14, 2), digits(data, 17, 2)];
+    for (var index = 0; index < 6; index = index + 1) { if (fields[index] < 0) { return malformed(); } }
+    var at = 19;
+    var fraction = 0;
+    if (data[at] == 46) {
+        at = at + 1;
+        let first = at;
+        while (at < length(data) && digit(data[at])) { at = at + 1; }
+        if (at == first || at - first > 9) { return malformed(); }
+        fraction = digits(bytes_from_text(text_slice(text, first, at) + "00"), 0, 3);
+    }
+    let offset = read_offset(data, at);
+    if (!result_is_ok(offset)) { return offset; }
+    return date_time(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fraction, result_value(offset));
+}
+
+fn read_offset(data, at) {
+    if (at + 1 == length(data) && data[at] == 90) { return result_ok(0); }
+    if (at + 6 != length(data) || (data[at] != 43 && data[at] != 45) || data[at + 3] != 58) { return malformed(); }
+    let hours = digits(data, at + 1, 2);
+    let minutes = digits(data, at + 4, 2);
+    if (hours < 0 || minutes < 0) { return malformed(); }
+    if (hours > 23 || minutes > 59) { return result_error("invalid_date", "The offset is outside its range."); }
+    if (data[at] == 45) { return result_ok(-(hours * 60 + minutes)); }
+    return result_ok(hours * 60 + minutes);
+}
+
+// Read the same format as an instant in Unix milliseconds.
+
+export fn parse_iso(text) {
+    let fields = parse_iso_fields(text);
+    if (!result_is_ok(fields)) { return fields; }
+    return to_unix_ms(result_value(fields));
+}
+
+// Combine duration parts into milliseconds. Parts may be negative.
+
+export fn duration(days, hours, minutes, seconds) {
+    return days * day_ms + hours * hour_ms + minutes * minute_ms + seconds * second_ms;
+}
+
+// Write milliseconds as an ISO 8601 duration of days, hours, minutes, and
+// seconds, such as P1DT2H30M or PT0.250S. Negative durations start with "-".
+
+export fn format_duration(ms) {
+    if (ms < 0) { return "-" + format_duration(-ms); }
+    let parts = ["P"];
+    if (ms >= day_ms) { list_append(parts, to_text(ms / day_ms) + "D"); }
+    let rest = ms % day_ms;
+    if (rest > 0 || ms == 0) { list_append(parts, "T"); }
+    if (rest >= hour_ms) { list_append(parts, to_text(rest / hour_ms) + "H"); }
+    if (rest / minute_ms % 60 > 0) { list_append(parts, to_text(rest / minute_ms % 60) + "M"); }
+    let seconds = rest % minute_ms;
+    if (seconds % 1000 > 0) { list_append(parts, to_text(seconds / 1000) + "." + padded(seconds % 1000, 3) + "S"); }
+    else if (seconds > 0 || ms == 0) { list_append(parts, to_text(seconds / 1000) + "S"); }
+    return text_join(parts, "");
+}
+
+// Read a duration in the same form. Units appear at most once and in order, with
+// up to 9 digits each; seconds may have 1 to 3 fraction digits. Years, months,
+// and weeks have no fixed or supported length and return invalid_duration.
+
+export fn parse_duration(text) {
+    let data = bytes_from_text(text);
+    var at = 0;
+    var sign = 1;
+    if (length(data) > 0 && data[0] == 45) { sign = -1; at = 1; }
+    if (at >= length(data) || data[at] != 80) { return invalid_duration(); }
+    at = at + 1;
+    // Rank 0 is days; ranks 1 to 3 are hours, minutes, and seconds after the T.
+    var rank = 0;
+    var total = 0;
+    var parts = 0;
+    while (at < length(data)) {
+        if (rank == 0 && data[at] == 84) { rank = 1; parts = 0; at = at + 1; }
+        let start = at;
+        while (at < length(data) && digit(data[at])) { at = at + 1; }
+        let amount = digits(data, start, at - start);
+        if (at == start || at - start > 9 || at == length(data)) { return invalid_duration(); }
+        if (data[at] == 46) {
+            let first = at + 1;
+            at = first;
+            while (at < length(data) && digit(data[at])) { at = at + 1; }
+            if (rank == 0 || at == first || at - first > 3 || at == length(data) || data[at] != 83) { return invalid_duration(); }
+            total = total + digits(bytes_from_text(text_slice(text, first, at) + "00"), 0, 3);
+        }
+        let unit = unit_rank(data[at], rank);
+        if (unit < rank) { return invalid_duration(); }
+        total = total + amount * [day_ms, hour_ms, minute_ms, second_ms][unit];
+        rank = unit + 1;
+        // Days leave rank 0 open for the T that must precede any smaller unit.
+        if (unit == 0) { rank = 0; if (at + 1 < length(data) && data[at + 1] != 84) { return invalid_duration(); } }
+        parts = parts + 1;
+        at = at + 1;
+    }
+    if (parts == 0) { return invalid_duration(); }
+    return result_ok(sign * total);
+}
+
+fn unit_rank(byte, rank) {
+    if (rank == 0) { if (byte == 68) { return 0; } return -1; }
+    if (byte == 72) { return 1; }
+    if (byte == 77) { return 2; }
+    if (byte == 83) { return 3; }
+    return -1;
+}
+
+fn invalid_duration() { return result_error("invalid_duration", "Text is not a supported ISO 8601 duration."); }

@@ -11,21 +11,94 @@
 import "native_support.kn" as out;
 import "diagnostics.kn" as diagnostics;
 
+// Limits come from the host environment. Compiler processes keep fixed limits, so
+// their results never depend on it. Memory is counted in blocks of 32 KiB; the
+// address space reserved for it stops growing at 8 TiB.
+
+fn configuration(s) {
+    if (s["step_limit"] > 0) {
+        out.emit(s, "Lkn_configure:\n    movq $32768, %rdi\n    jmp Lkn_heap_open");
+        return;
+    }
+    out.emit(s, text_join([
+        "Lkn_configure:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    leaq Lkn_limit_name(%rip), %rdi",
+        "    call Lkn_host_limit",
+        "    testq %rax, %rax",
+        "    js Lkn_limit",
+        "    jz Lkn_configure_memory",
+        "    movq %rax, Lkn_steps_left(%rip)",
+        "Lkn_configure_memory:",
+        "    leaq Lkn_memory_name(%rip), %rdi",
+        "    call Lkn_host_limit",
+        "    testq %rax, %rax",
+        "    js Lkn_memory_setting",
+        "    jnz Lkn_configure_blocks",
+        "    movq $1024, %rax",
+        "Lkn_configure_blocks:",
+        "    movq %rax, %rcx",
+        "    shrq $44, %rcx",
+        "    jnz Lkn_memory_large",
+        "    shlq $5, %rax",
+        "    movq $268435456, %rdi",
+        "    cmpq %rdi, %rax",
+        "    cmovbq %rax, %rdi",
+        "    leave",
+        "    jmp Lkn_heap_open",
+        "Lkn_host_limit:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    call " + s["prefix"] + "getenv",
+        "    xorl %ecx, %ecx",
+        "    testq %rax, %rax",
+        "    jz Lkn_host_limit_done",
+        "Lkn_host_limit_digit:",
+        "    movzbl (%rax), %edx",
+        "    testl %edx, %edx",
+        "    jz Lkn_host_limit_end",
+        "    subl $48, %edx",
+        "    cmpl $9, %edx",
+        "    ja Lkn_host_limit_invalid",
+        "    imulq $10, %rcx, %rcx",
+        "    jo Lkn_host_limit_invalid",
+        "    addq %rdx, %rcx",
+        "    jo Lkn_host_limit_invalid",
+        "    incq %rax",
+        "    jmp Lkn_host_limit_digit",
+        "Lkn_host_limit_end:",
+        "    testq %rcx, %rcx",
+        "    jnz Lkn_host_limit_done",
+        "Lkn_host_limit_invalid:",
+        "    movq $-1, %rcx",
+        "Lkn_host_limit_done:",
+        "    movq %rcx, %rax",
+        "    leave",
+        "    ret",
+        "Lkn_limit_name:",
+        "    .asciz \"KELORIN_STEP_LIMIT\"",
+        "Lkn_memory_name:",
+        "    .asciz \"KELORIN_MEMORY_LIMIT_MIB\""
+    ], "\n"));
+}
+
 export fn emit(s) {
     let prefix = s["prefix"];
     out.emit(s, "Lkn_print_integer:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $64, %rsp\n    leaq -1(%rbp), %rsi\n    movb $10, (%rsi)\n    movq $1, %rcx\n    xorq %r8, %r8\n    testq %rax, %rax\n    jns Lkn_digits\n    movq $1, %r8\n    negq %rax\nLkn_digits:\n    movq $10, %r9\nLkn_digit_loop:\n    xorq %rdx, %rdx\n    divq %r9\n    addb $48, %dl\n    decq %rsi\n    movb %dl, (%rsi)\n    incq %rcx\n    testq %rax, %rax\n    jnz Lkn_digit_loop\n    testq %r8, %r8\n    jz Lkn_number_ready\n    decq %rsi\n    movb $45, (%rsi)\n    incq %rcx\nLkn_number_ready:\n    movq %rcx, %rdx\n    call Lkn_write_stdout\n    leave\n    ret");
     let yes = out.literal(s, "true");
     let no = out.literal(s, "false");
     out.emit(s, "Lkn_print_boolean:\n    leaq " + yes[0] + "(%rip), %rsi\n    movq $5, %rdx\n    testq %rax, %rax\n    jnz Lkn_write_stdout\n    leaq " + no[0] + "(%rip), %rsi\n    movq $6, %rdx\nLkn_write_stdout:\n    movq $1, %rdi\nLkn_write:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $32, %rsp\n    movq %rdi, -8(%rbp)\n    movq %rsi, -16(%rbp)\n    movq %rdx, -24(%rbp)\nLkn_write_loop:\n    movq -8(%rbp), %rdi\n    movq -16(%rbp), %rsi\n    movq -24(%rbp), %rdx\n    call " + prefix + "write\n    testq %rax, %rax\n    jle Lkn_io\n    addq %rax, -16(%rbp)\n    subq %rax, -24(%rbp)\n    jnz Lkn_write_loop\n    leave\n    ret");
-    let labels = ["overflow", "division", "assertion", "calls", "steps", "arity"];
-    let codes = ["overflow", "division", "assertion", "call_limit", "execution_limit", "arity"];
-    let messages = ["integer overflow", "division by zero", "assertion failed", "call limit exceeded", "execution limit exceeded", "function argument count does not match"];
+    let labels = ["overflow", "division", "assertion", "calls", "steps", "arity", "float_overflow", "square_root", "limit", "memory_setting", "memory_large"];
+    let codes = ["overflow", "division", "assertion", "call_limit", "execution_limit", "arity", "overflow", "domain", "invalid_limit", "invalid_limit", "invalid_limit"];
+    let messages = ["integer overflow", "division by zero", "assertion failed", "call limit exceeded", "execution limit exceeded", "function argument count does not match", "float overflow", "square root of a negative number", "KELORIN_STEP_LIMIT must be a positive integer", "KELORIN_MEMORY_LIMIT_MIB must be a positive integer", "KELORIN_MEMORY_LIMIT_MIB is too large"];
     var i = 0;
     while (i < length(labels)) {
         let text = out.literal(s, diagnostics.format_native(codes[i], messages[i]));
         out.emit(s, "Lkn_" + labels[i] + ":\n    leaq " + text[0] + "(%rip), %rsi\n    movq $" + out.decimal(text[1]) + ", %rdx\n    jmp Lkn_failure");
         i = i + 1;
     }
+    configuration(s);
     // After the primary message, optionally append " at module M, line L, column C".
     out.emit(s, "Lkn_failure:\n    andq $-16, %rsp\n    movq $2, %rdi\n    call Lkn_write\n    call Lkn_write_site\n    movq $1, %rdi\n    call " + prefix + "exit\n    ud2\nLkn_io:\n    andq $-16, %rsp\n    movq $2, %rdi\n    call " + prefix + "exit\n    ud2");
     out.emit(s, "Lkn_write_site:\n    pushq %rbp\n    movq %rsp, %rbp\n    subq $96, %rsp\n    movl Lkn_site(%rip), %eax\n    testl %eax, %eax\n    jz Lkn_write_site_done\n    leaq Lkn_sites(%rip), %r8\n    movslq %eax, %rax\n    imulq $12, %rax\n    addq %rax, %r8\n    movl (%r8), %eax\n    movl %eax, -4(%rbp)\n    movl 4(%r8), %eax\n    movl %eax, -8(%rbp)\n    movl 8(%r8), %eax\n    movl %eax, -12(%rbp)\n    leaq -13(%rbp), %rsi\n    movb $10, (%rsi)\n    movq $1, %rcx\n    movl -12(%rbp), %eax\n    call Lkn_site_digits\n    leaq Lkn_site_col(%rip), %rdi\n    movq $9, %rdx\n    call Lkn_site_prefix\n    movl -8(%rbp), %eax\n    call Lkn_site_digits\n    leaq Lkn_site_line(%rip), %rdi\n    movq $7, %rdx\n    call Lkn_site_prefix\n    movl -4(%rbp), %eax\n    call Lkn_site_digits\n    leaq Lkn_site_mod(%rip), %rdi\n    movq $11, %rdx\n    call Lkn_site_prefix\n    movq %rcx, %rdx\n    movq $2, %rdi\n    call Lkn_write\nLkn_write_site_done:\n    leave\n    ret");

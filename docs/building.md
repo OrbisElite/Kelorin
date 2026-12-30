@@ -10,9 +10,9 @@ C11 compiler for the portable preview renderer and POSIX shell tools for the
 acceptance scripts. The optional `make test-reference` additionally builds the
 preserved reference language engine under `bootstrap/`.
 
-This release pins toolchain **1.99.1** in `rust-toolchain.toml`. Full Make
-acceptance has passed on minimum **1.75.0** and on the pinned **1.99.1** Intel Mac
-host. Verified compiler versions and target limits are recorded in
+This tree pins toolchain **1.101.0** in `rust-toolchain.toml`. Full Make
+acceptance passes with it on the Intel Mac host. Release 0.13.0 was accepted on
+minimum **1.75.0** and on **1.99.1**. Verified compiler versions and target limits are recorded in
 `bootstrap-migration.md` and `native-acceptance.md`.
 
 ## Initial setup on the owner's development Mac
@@ -27,7 +27,7 @@ cargo --version
 If either command is missing, install a host bootstrap toolchain that provides
 `rustc` and `cargo`, then load its environment into the current shell (commonly
 `. "$HOME/.cargo/env"`). Install the pinned release toolchain so the project pin
-selects **1.99.1**. Keep the toolchain version in acceptance logs. Upgrade the pin
+selects **1.101.0**. Keep the toolchain version in acceptance logs. Upgrade the pin
 only after full acceptance. A compiler update is not itself evidence that Kelorin
 passes its tests on that compiler.
 

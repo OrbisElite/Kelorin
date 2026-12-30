@@ -1,10 +1,10 @@
 #!/bin/sh
 # ==========================================================================
-# KELORIN / Native arena reclaim acceptance
+# KELORIN / Native memory acceptance
 #
 # File     : tests/native-memory.sh
-# Purpose  : Verify non-escaping while bodies release arena watermarks safely.
-# Contract : Escaping bodies keep prior exhaustion behavior; output matches VM.
+# Purpose  : Verify that temporary storage is reclaimed wherever it is created.
+# Contract : Loops finish within a small limit; output matches the VM.
 #
 # © Orbis Elite, Inc.
 # ==========================================================================
@@ -22,23 +22,24 @@ case "$(uname -s):$(uname -m)" in
     *) printf 'SKIP: native memory requires an x86-64 target host.\n'; exit 0 ;;
 esac
 
+# Four mebibytes hold the live values of each program, but not its garbage.
+
 compare() {
     name=$1
     cat > "$work/$name.kn"
     "$compiler" native build "$work/$name.kn" -o "$work/$name" > /dev/null
-    "$work/$name" > "$work/native.out"
+    KELORIN_MEMORY_LIMIT_MIB=4 "$work/$name" > "$work/native.out"
     "$compiler" run "$work/$name.kn" > "$work/vm.out"
     cmp "$work/native.out" "$work/vm.out"
     passed "$name"
 }
 
-# Local temporary text inside the loop must reclaim and finish under the arena.
 compare reclaim_text_slice <<'SOURCE'
 fn main() {
     let base = "abcdefghijklmnopqrstuvwxyz";
     var i = 0;
     var total = 0;
-    while (i < 3000) {
+    while (i < 300000) {
         let piece = text_slice(base, 0, length(base));
         total = total + length(piece);
         i = i + 1;
@@ -51,7 +52,7 @@ compare reclaim_local_list <<'SOURCE'
 fn main() {
     var i = 0;
     var total = 0;
-    while (i < 500) {
+    while (i < 50000) {
         let row = [];
         list_append(row, i);
         list_append(row, i + 1);
@@ -62,101 +63,52 @@ fn main() {
 }
 SOURCE
 
-# Escaping assignment into an outer text binding must still exhaust the arena.
-cat > "$work/escape_assign.kn" <<'SOURCE'
+# Values that replace one another in an outer binding are reclaimed as well.
+
+compare reclaim_replaced_binding <<'SOURCE'
 fn main() {
     var s = "x"; var i = 0;
     while (i < 15) { s = s + s; i = i + 1; }
     i = 0;
     while (i < 3000) { s = text_slice(s, 0, length(s)); i = i + 1; }
+    print(length(s));
 }
 SOURCE
-"$compiler" native build "$work/escape_assign.kn" -o "$work/escape_assign" > /dev/null
-if "$work/escape_assign" > "$work/out" 2> "$work/err"; then exit 1; fi
-grep -F 'native arena capacity exceeded' "$work/err" > /dev/null
-passed escape_assign_still_exhausts
 
-# Append into an outer list must not reclaim (alias escapes).
-cat > "$work/escape_append.kn" <<'SOURCE'
+compare keep_outer_list <<'SOURCE'
 fn main() {
     let outer = [];
     var i = 0;
-    while (i < 10) {
-        list_append(outer, i);
+    while (i < 200000) {
+        let text = "row " + to_text(i);
+        if (i % 1000 == 0) { list_append(outer, text); }
         i = i + 1;
     }
-    print(length(outer));
+    print(length(outer)); print(outer[0] + outer[199]);
 }
 SOURCE
-"$compiler" native emit "$work/escape_append.kn" -o "$work/escape_append.s" > /dev/null
-if grep -F 'Lkn_reclaim_' "$work/escape_append.s" > /dev/null; then
-    printf 'escaping append unexpectedly reclaimed\n' >&2
-    exit 1
-fi
-"$compiler" native build "$work/escape_append.kn" -o "$work/escape_append" > /dev/null
-"$work/escape_append" > "$work/native.out"
-"$compiler" run "$work/escape_append.kn" > "$work/vm.out"
-cmp "$work/native.out" "$work/vm.out"
-passed escape_append_no_reclaim
 
-# User calls disable reclaim.
-cat > "$work/escape_call.kn" <<'SOURCE'
-fn touch(n) { return n; }
+compare reclaim_across_calls <<'SOURCE'
+fn touch(n) { let text = "call " + to_text(n); return length(text) - length(text) + n; }
 fn main() {
     var i = 0;
-    while (i < 10) {
+    var total = 0;
+    while (i < 200000) {
         let piece = text_slice("abcdef", 0, 3);
         i = touch(i) + 1;
-        print(length(piece));
+        total = total + length(piece);
     }
+    print(total);
 }
 SOURCE
-"$compiler" native emit "$work/escape_call.kn" -o "$work/escape_call.s" > /dev/null
-if grep -F 'Lkn_reclaim_' "$work/escape_call.s" > /dev/null; then
-    printf 'user call body unexpectedly reclaimed\n' >&2
-    exit 1
-fi
-"$compiler" native build "$work/escape_call.kn" -o "$work/escape_call" > /dev/null
-"$work/escape_call" > "$work/native.out"
-"$compiler" run "$work/escape_call.kn" > "$work/vm.out"
-cmp "$work/native.out" "$work/vm.out"
-passed escape_call_no_reclaim
 
-# Eligible body must emit reclaim markers.
-"$compiler" native emit "$work/reclaim_text_slice.kn" -o "$work/reclaim_text_slice.s" > /dev/null
-grep -F 'Lkn_reclaim_' "$work/reclaim_text_slice.s" > /dev/null
-passed reclaim_marker_emitted
-
-# Poison released arena bytes after the reclaim label; behavior must match VM.
-python3 - "$work/reclaim_text_slice.s" "$work/poison.s" <<'PY'
-import sys
-src, dst = sys.argv[1], sys.argv[2]
-text = open(src).read().splitlines(True)
-out = []
-poison = """\
-    movq Lkn_arena_used(%rip), %rcx
-    leaq Lkn_arena(%rip), %rdx
-    movq %rax, %r8
-    addq %rdx, %r8
-    addq %rdx, %rcx
-Lkn_poison_loop:
-    cmpq %rcx, %r8
-    jae Lkn_poison_done
-    movb $0xA5, (%r8)
-    incq %r8
-    jmp Lkn_poison_loop
-Lkn_poison_done:
-"""
-for line in text:
-    out.append(line)
-    if line.startswith("Lkn_reclaim_"):
-        out.append(poison)
-open(dst, "w").writelines(out)
-PY
-cc -o "$work/poison" "$work/poison.s" 2>/dev/null || clang -o "$work/poison" "$work/poison.s"
-"$work/poison" > "$work/poison.out"
-"$compiler" run "$work/reclaim_text_slice.kn" > "$work/vm.out"
-cmp "$work/poison.out" "$work/vm.out"
-passed reclaim_poison_matches_vm
+compare reclaim_module_values <<'SOURCE'
+var current = [];
+fn main() {
+    var i = 0;
+    while (i < 100000) { current = [i, current == current]; i = i + 1; }
+    print(current[0]);
+}
+SOURCE
 
 printf 'Native memory acceptance passed (%s checks).\n' "$count"

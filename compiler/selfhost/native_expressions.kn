@@ -20,7 +20,7 @@ fn signatures() {
     map_set(signatures, "assert", [["boolean"], "unit", "value_assert"]);
     map_set(signatures, "type_of", [["value"], "text", "value_type"]);
     map_set(signatures, "length", [["value"], "integer", "value_length"]);
-    map_set(signatures, "map", [[], "map", "list_new"]);
+    map_set(signatures, "map", [[], "map", "map_new"]);
     map_set(signatures, "map_set", [["map", "text", "value"], "unit", "map_set"]);
     map_set(signatures, "map_get", [["map", "text"], "value", "map_get"]);
     map_set(signatures, "map_has", [["map", "text"], "boolean", "map_has"]);
@@ -62,6 +62,22 @@ fn signatures() {
     map_set(signatures, "tcp_read", [["integer", "integer"], "result", "tcp_read"]);
     map_set(signatures, "tcp_write", [["integer", "bytes"], "result", "tcp_write"]);
     map_set(signatures, "tcp_close", [["integer"], "result", "tcp_close"]);
+    map_set(signatures, "to_text", [["value"], "text", "to_text"]);
+    map_set(signatures, "float", [["integer"], "float", "float_convert"]);
+    map_set(signatures, "to_float", [["text"], "result", "to_float"]);
+    map_set(signatures, "float_truncate", [["float"], "integer", "float_truncate"]);
+    map_set(signatures, "float_sqrt", [["float"], "float", "float_sqrt"]);
+    map_set(signatures, "float_bits", [["float"], "integer", "value_identity"]);
+    map_set(signatures, "to_integer", [["text"], "result", "to_integer"]);
+    map_set(signatures, "task_spawn", [["value", "value"], "task", "task_spawn"]);
+    map_set(signatures, "task_join", [["task"], "result", "task_join"]);
+    map_set(signatures, "task_yield", [[], "result", "task_yield"]);
+    map_set(signatures, "task_cancel", [["task"], "boolean", "task_cancel"]);
+    map_set(signatures, "task_current", [[], "task", "task_current_value"]);
+    map_set(signatures, "task_wait", [[], "result", "task_wait"]);
+    map_set(signatures, "task_wake", [["task"], "unit", "task_wake"]);
+    map_set(signatures, "task_deadline", [["integer"], "integer", "task_deadline"]);
+    map_set(signatures, "clock_monotonic_ms", [[], "integer", "clock_monotonic_ms"]);
     return signatures;
 }
 
@@ -78,7 +94,7 @@ fn builtin(s, node, name, level) {
         list_append(types, kind); out.pack(s, kind); out.push(s);
         i = i + 1;
     }
-    if (name == "print" && types[0] != "value" && types[0] != "integer" && types[0] != "boolean" && types[0] != "text") {
+    if (name == "print" && types[0] != "value" && types[0] != "integer" && types[0] != "float" && types[0] != "boolean" && types[0] != "text") {
         return out.fail(s, node, "Native print accepts scalar values or text.");
     }
     if (name == "length" && types[0] != "value" && types[0] != "text" && types[0] != "bytes" && types[0] != "list" && types[0] != "map") {
@@ -179,6 +195,7 @@ fn invocation(s, node, level) {
         out.push(s);
         i = i + 1;
     }
+    out.use(s, target[0]);
     out.emit(s, "    call Lkn_function_" + out.decimal(target[0]));
     out.restore_site(s);
     if (length(args) + pad > 0) {
@@ -186,6 +203,70 @@ fn invocation(s, node, level) {
     }
     map_set(s, "depth", s["depth"] - length(args) - pad);
     return "value";
+}
+
+// Move the pushed left operand and the right operand in rax into rax and rcx.
+
+fn operands(s, node, left, right, kind) {
+    out.emit(s, "    movq %rax, %rcx"); out.pop(s, "%rax");
+    out.require(s, node, left, kind);
+    out.emit(s, "    movq %rax, %r8\n    movq %rcx, %rax");
+    out.require(s, node, right, kind);
+    out.emit(s, "    movq %rax, %rcx\n    movq %r8, %rax");
+}
+
+// Box both operands in the same positions, passing them as rdi and rsi.
+
+fn boxed(s, left, right) {
+    out.pack(s, right); out.push(s);
+    out.emit(s, "    movq 8(%rsp), %rax");
+    out.pack(s, left);
+    out.emit(s, "    movq %rax, %rdi"); out.pop(s, "%rsi");
+    out.emit(s, "    addq $8, %rsp");
+    map_set(s, "depth", s["depth"] - 1);
+}
+
+fn position(values, wanted) {
+    var i = 0;
+    while (i < length(values)) { if (values[i] == wanted) { return i; } i = i + 1; }
+    return -1;
+}
+
+let comparisons = ["==", "!=", "<", "<=", ">", ">="];
+
+fn compare(s, op, codes) {
+    out.emit(s, "    set" + codes[position(comparisons, op)] + " %al\n    movzbq %al, %rax");
+    return "boolean";
+}
+
+fn integers(s, op) {
+    let arithmetic = position(["+", "-", "*"], op);
+    if (arithmetic >= 0) {
+        out.emit(s, "    " + ["addq", "subq", "imulq"][arithmetic] + " %rcx, %rax\n    jo Lkn_overflow");
+        return "integer";
+    }
+    if (op == "/" || op == "%") {
+        out.call(s, "Lkn_integer_divide");
+        if (op == "%") { out.emit(s, "    movq %rdx, %rax"); }
+        return "integer";
+    }
+    out.emit(s, "    cmpq %rcx, %rax");
+    return compare(s, op, ["e", "ne", "l", "le", "g", "ge"]);
+}
+
+fn floats(s, op) {
+    out.emit(s, "    movq %rax, %xmm0\n    movq %rcx, %xmm1");
+    let arithmetic = position(["+", "-", "*"], op);
+    if (arithmetic >= 0) {
+        out.emit(s, "    " + ["addsd", "subsd", "mulsd"][arithmetic] + " %xmm1, %xmm0");
+    } else if (op == "/") { out.call(s, "Lkn_float_divide"); }
+    else if (op == "%") { out.call(s, "Lkn_float_remainder"); }
+    else {
+        out.emit(s, "    ucomisd %xmm1, %xmm0");
+        return compare(s, op, ["e", "ne", "b", "be", "a", "ae"]);
+    }
+    out.emit(s, "    movq %xmm0, %rax\n    leaq (%rax,%rax), %rdx\n    shrq $53, %rdx\n    cmpq $2047, %rdx\n    je Lkn_float_overflow");
+    return "float";
 }
 
 fn binary(s, node, level) {
@@ -201,55 +282,53 @@ fn binary(s, node, level) {
         out.emit(s, end + ":");
         return "boolean";
     }
-    if (op == "+" || op == "==" || op == "!=") {
-        out.pack(s, left); out.push(s);
-        let right = expression(s, node["right"], level + 1);
-        out.pack(s, right); out.emit(s, "    movq %rax, %rsi"); out.pop(s, "%rdi");
-        if (op == "+") {
-            out.call(s, "Lkn_value_add");
-            if (left == right && (left == "integer" || left == "text")) {
-                out.call(s, "Lkn_unbox_" + left); return left;
-            }
-            return "value";
+    out.push(s);
+    let right = expression(s, node["right"], level + 1);
+    let equality = op == "==" || op == "!=";
+
+    // One known side decides the operation; the other is checked against it.
+
+    var kind = left;
+    if (left == "value") { kind = right; }
+    if (kind == "integer" || kind == "float") {
+        if (equality || op == "+") {
+            if (left != right && left != "value" && right != "value") { kind = "mixed"; }
+        } else if (left == "float" || right == "float") { kind = "float"; }
+        if (kind != "mixed") {
+            operands(s, node, left, right, kind);
+            if (kind == "integer") { return integers(s, op); }
+            return floats(s, op);
         }
+    }
+    if (op == "+") {
+        if (kind == "text" && (right == "text" || right == "value")) {
+            operands(s, node, left, right, "text");
+            out.emit(s, "    movq %rax, %rdi\n    movq %rcx, %rsi");
+            out.call(s, "Lkn_text_concat");
+            return "text";
+        }
+        boxed(s, left, right); out.call(s, "Lkn_value_add"); return "value";
+    }
+    if (equality) {
         if (left != "value" && right != "value" && left != right) {
             return out.fail(s, node, "Native equality requires matching scalar types or data types.");
         }
-        out.call(s, "Lkn_value_equal");
+        boxed(s, left, right); out.call(s, "Lkn_value_equal");
         if (op == "!=") { out.emit(s, "    xorq $1, %rax"); }
         return "boolean";
     }
-    out.push(s);
-    let right = expression(s, node["right"], level + 1);
-    out.emit(s, "    movq %rax, %rcx"); out.pop(s, "%rax");
-    out.require(s, node, left, "integer");
-    out.emit(s, "    movq %rax, %r8\n    movq %rcx, %rax");
-    out.require(s, node, right, "integer");
-    out.emit(s, "    movq %rax, %rcx\n    movq %r8, %rax");
-    if (op == "+" || op == "-" || op == "*") {
-        var instruction = "addq";
-        if (op == "-") { instruction = "subq"; }
-        if (op == "*") { instruction = "imulq"; }
-        out.emit(s, "    " + instruction + " %rcx, %rax\n    jo Lkn_overflow");
-        return "integer";
+    if (left != "value" || right != "value") {
+        return out.fail(s, node, "Native expression requires integer operands.");
     }
-    if (op == "/" || op == "%") {
-        let ready = out.label(s);
-        out.emit(s, "    testq %rcx, %rcx\n    jz Lkn_division\n    movabsq $-9223372036854775808, %rdx\n    cmpq %rdx, %rax\n    jne " + ready + "\n    cmpq $-1, %rcx\n    je Lkn_overflow\n" + ready + ":\n    cqto\n    idivq %rcx");
-        if (op == "%") { out.emit(s, "    movq %rdx, %rax"); }
-        return "integer";
+    boxed(s, left, right);
+    let arithmetic = position(["-", "*", "/", "%"], op);
+    if (arithmetic >= 0) {
+        out.call(s, "Lkn_value_" + ["subtract", "multiply", "divide", "remainder"][arithmetic]);
+        return "value";
     }
-    let symbols = ["==", "!=", "<", "<=", ">", ">="];
-    let codes = ["e", "ne", "l", "le", "g", "ge"];
-    var i = 0;
-    while (i < length(symbols)) {
-        if (op == symbols[i]) {
-            out.emit(s, "    cmpq %rcx, %rax\n    set" + codes[i] + " %al\n    movzbq %al, %rax");
-            return "boolean";
-        }
-        i = i + 1;
-    }
-    return out.fail(s, node, "Native operator is not supported.");
+    out.call(s, "Lkn_value_compare");
+    out.emit(s, "    testq %rax, %rax");
+    return compare(s, op, ["e", "ne", "l", "le", "g", "ge"]);
 }
 
 export fn expression(s, id, level) {
@@ -263,6 +342,10 @@ export fn expression(s, id, level) {
             digits = text_slice(digits, 1, length(digits));
         }
         out.emit(s, "    movabsq $" + digits + ", %rax"); return "integer";
+    }
+    if (kind == "float") {
+        let value = result_value(to_float(node["text"]));
+        out.emit(s, "    movabsq $" + to_text(float_bits(value)) + ", %rax"); return "float";
     }
     if (kind == "boolean") {
         var value = "0";
@@ -288,6 +371,23 @@ export fn expression(s, id, level) {
         out.pop(s, "%rax");
         return "list";
     }
+    if (kind == "map") {
+        out.call(s, "Lkn_map_new");
+        out.push(s);
+        let values = node["elements"];
+        var i = 0;
+        while (i < length(values)) {
+            out.require(s, node, expression(s, values[i], level + 1), "text");
+            out.push(s);
+            out.pack(s, expression(s, values[i + 1], level + 1));
+            out.emit(s, "    movq %rax, %rdx"); out.pop(s, "%rsi");
+            out.emit(s, "    movq (%rsp), %rdi");
+            out.call(s, "Lkn_map_set");
+            i = i + 2;
+        }
+        out.pop(s, "%rax");
+        return "map";
+    }
     if (kind == "index") {
         out.pack(s, expression(s, node["object"], level + 1)); out.push(s);
         out.pack(s, expression(s, node["index"], level + 1));
@@ -302,6 +402,7 @@ export fn expression(s, id, level) {
         let dependency = s["modules"][s["aliases"][alias["name"]]];
         if (map_has(dependency["exports"], node["name"])) {
             let target = dependency["exports"][node["name"]];
+            out.use(s, target[0]);
             out.emit(s, "    movq $" + out.decimal(target[0]) + ", %rax");
             return "function";
         }
@@ -319,6 +420,7 @@ export fn expression(s, id, level) {
             return value[1];
         }
         if (map_has(s["functions"], node["name"]) && node["name"] != "main") {
+            out.use(s, s["functions"][node["name"]][0]);
             out.emit(s, "    movq $" + out.decimal(s["functions"][node["name"]][0]) + ", %rax");
             return "function";
         }
@@ -336,6 +438,11 @@ export fn expression(s, id, level) {
     if (kind == "unary") {
         let value = expression(s, node["operand"], level + 1);
         if (node["operator"] == "-") {
+            if (value == "float") { out.emit(s, "    btcq $63, %rax"); return "float"; }
+            if (value == "value") {
+                out.emit(s, "    movq %rax, %rdi");
+                out.call(s, "Lkn_value_negate"); return "value";
+            }
             out.require(s, node, value, "integer");
             out.emit(s, "    negq %rax\n    jo Lkn_overflow"); return "integer";
         }

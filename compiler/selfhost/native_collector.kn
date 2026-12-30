@@ -1,0 +1,330 @@
+// ==========================================================================
+// KELORIN / Native collector
+//
+// File     : compiler/selfhost/native_collector.kn
+// Purpose  : Mark reachable heap storage and release every other block and cell.
+// Contract : Stack words are validated before use; tracing never recurses.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+// Stack words and saved registers may hold anything, including a pointer into
+// the middle of an object. A word counts only when it falls inside a cell that
+// the cell map records as allocated and that is not still waiting in a run.
+// Globals and heap objects hold exact pointers or addresses outside the heap.
+//
+// Text, bytes, and collection buffers contain nothing to trace on their own:
+// the list or map that owns a buffer knows how much of it is initialised.
+// Lists and maps wait in a worklist threaded through their fourth word, and
+// results continue in a loop, so nesting depth needs neither stack nor memory.
+//
+// While marking: rbx heap base, r11 heap size, r12 cell map, r13 new map,
+// r14 block table, r15 worklist. Maps are class 39.
+
+// Set the mark for the object at rax, or leave when it is marked or not on the
+// heap. The caller supplies the exit label.
+
+fn claim(leave) {
+    return text_join([
+        "    movq %rax, %rcx",
+        "    subq %rbx, %rcx",
+        "    cmpq %r11, %rcx",
+        "    jae " + leave,
+        "    shrq $4, %rcx",
+        "    movq %rcx, %rdx",
+        "    shrq $6, %rdx",
+        "    movq (%r13,%rdx,8), %rsi",
+        "    btsq %rcx, %rsi",
+        "    jc " + leave,
+        "    movq %rsi, (%r13,%rdx,8)"
+    ], "\n");
+}
+
+fn marking(s) {
+    out.emit(s, ".text\nLkn_mark_box:\n" + claim("Lkn_mark_done"));
+    out.emit(s, text_join([
+        "    movq (%rax), %rdx",
+        "    movq 8(%rax), %rax",
+        "    cmpq $3, %rdx",
+        "    jb Lkn_mark_done",
+        "    cmpq $5, %rdx",
+        "    jb Lkn_mark_leaf",
+        "    cmpq $7, %rdx",
+        "    je Lkn_mark_result",
+        "    ja Lkn_mark_later",
+        "Lkn_mark_collection:"
+    ], "\n") + "\n" + claim("Lkn_mark_done"));
+    out.emit(s, "    movq %r15, 24(%rax)\n    movq %rax, %r15\nLkn_mark_done:\n    ret");
+    out.emit(s, "Lkn_mark_leaf:\n" + claim("Lkn_mark_done") + "\n    ret");
+    out.emit(s, "Lkn_mark_result:\n" + claim("Lkn_mark_done"));
+    out.emit(s, text_join([
+        "    cmpq $1, (%rax)",
+        "    jne Lkn_mark_error",
+        "    movq 8(%rax), %rax",
+        "    jmp Lkn_mark_box",
+        "Lkn_mark_later:",
+        "    cmpq $10, %rdx",
+        "    jne Lkn_mark_done",
+        "Lkn_mark_task:"
+    ], "\n") + "\n" + claim("Lkn_mark_done"));
+    out.emit(s, text_join([
+        "    movq 112(%rax), %rax",
+        "    jmp Lkn_mark_box",
+        "Lkn_mark_error:",
+        "    pushq 24(%rax)",
+        "    movq 16(%rax), %rax",
+        "    call Lkn_mark_leaf",
+        "    popq %rax",
+        "    jmp Lkn_mark_leaf",
+        "",
+        "Lkn_mark_word:",
+        "    movq %rax, %rcx",
+        "    shrq $15, %rcx",
+        "    movl (%r14,%rcx,8), %edx",
+        "    testl %edx, %edx",
+        "    jz Lkn_mark_done",
+        "    cmpl $64, %edx",
+        "    jae Lkn_mark_span",
+        "    decl %edx",
+        "    shlq $6, %rdx",
+        "    leaq Lkn_classes(%rip), %rsi",
+        "    addq %rdx, %rsi",
+        "    movq %rax, %r8",
+        "    andl $32767, %eax",
+        "    xorl %edx, %edx",
+        "    divl 16(%rsi)",
+        "    subq %rdx, %r8",
+        "    leaq (%rbx,%r8), %rax",
+        "    cmpq (%rsi), %rax",
+        "    jb Lkn_mark_allocated",
+        "    cmpq 8(%rsi), %rax",
+        "    jb Lkn_mark_done",
+        "Lkn_mark_allocated:",
+        "    shrq $4, %r8",
+        "    movq %r8, %rcx",
+        "    shrq $6, %rcx",
+        "    movq (%r12,%rcx,8), %rcx",
+        "    btq %r8, %rcx",
+        "    jnc Lkn_mark_done",
+        "    movq 24(%rsi), %rdx",
+        "    testq %rdx, %rdx",
+        "    jz Lkn_mark_leaf",
+        "    cmpq $1, %rdx",
+        "    je Lkn_mark_box",
+        "    cmpq $4, %rdx",
+        "    je Lkn_mark_result",
+        "    ja Lkn_mark_task",
+        "    jmp Lkn_mark_collection",
+        "Lkn_mark_span:",
+        "    je Lkn_mark_span_start",
+        "    movl 4(%r14,%rcx,8), %ecx",
+        "Lkn_mark_span_start:",
+        "    movq %rcx, %rax",
+        "    shlq $15, %rax",
+        "    addq %rbx, %rax",
+        "    jmp Lkn_mark_leaf"
+    ], "\n"));
+}
+
+// The word at rbp is the first saved register; roots continue to the stack base.
+// Every other task that has not ended saved its registers at the end of its own
+// stack, which is read in the same way. A task that has not started has none.
+// r15 and rbp belong to the caller.
+
+fn collection(s) {
+    out.emit(s, text_join([
+        "",
+        "Lkn_collect:",
+        "    pushq %r15",
+        "    pushq %rbp",
+        "    movq Lkn_heap_size(%rip), %r11",
+        "    movq %r11, %rcx",
+        "    shrq $10, %rcx",
+        "    movq %r13, %rdi",
+        "    xorl %eax, %eax",
+        "    rep stosq",
+        "    xorl %r15d, %r15d",
+        "Lkn_collect_stack:",
+        "    cmpq Lkn_stack_base(%rip), %rbp",
+        "    jae Lkn_collect_globals",
+        "    movq (%rbp), %rax",
+        "    addq $8, %rbp",
+        "    subq %rbx, %rax",
+        "    cmpq %r11, %rax",
+        "    jae Lkn_collect_stack",
+        "    call Lkn_mark_word",
+        "    jmp Lkn_collect_stack",
+        "Lkn_collect_globals:",
+        "    leaq Lkn_globals(%rip), %rbp",
+        "Lkn_collect_global:",
+        "    leaq Lkn_globals_end(%rip), %rax",
+        "    cmpq %rax, %rbp",
+        "    jae Lkn_collect_tasks",
+        "    movq (%rbp), %rax",
+        "    addq $8, %rbp",
+        "    call Lkn_mark_box",
+        "    jmp Lkn_collect_global",
+        "Lkn_collect_tasks:",
+        "    movq Lkn_task_live(%rip), %rdi",
+        "Lkn_collect_task:",
+        "    leaq Lkn_task_live(%rip), %rax",
+        "    cmpq %rax, %rdi",
+        "    je Lkn_collect_trace",
+        "    leaq -32(%rdi), %rax",
+        "    movq 40(%rdi), %rbp",
+        "    cmpq Lkn_task_current(%rip), %rax",
+        "    je Lkn_collect_running",
+        "    testq %rbp, %rbp",
+        "    jnz Lkn_collect_record",
+        "Lkn_collect_running:",
+        "    movq 56(%rdi), %rbp",
+        "Lkn_collect_record:",
+        "    call Lkn_mark_task",
+        "Lkn_collect_suspended:",
+        "    cmpq 56(%rdi), %rbp",
+        "    jae Lkn_collect_next",
+        "    movq (%rbp), %rax",
+        "    addq $8, %rbp",
+        "    subq %rbx, %rax",
+        "    cmpq %r11, %rax",
+        "    jae Lkn_collect_suspended",
+        "    call Lkn_mark_word",
+        "    jmp Lkn_collect_suspended",
+        "Lkn_collect_next:",
+        "    movq (%rdi), %rdi",
+        "    jmp Lkn_collect_task",
+        "Lkn_collect_trace:",
+        "    testq %r15, %r15",
+        "    jz Lkn_sweep",
+        "    movq %r15, %rdi",
+        "    movq 24(%r15), %r15",
+        "    movq 16(%rdi), %rbp",
+        "    movq %rdi, %rcx",
+        "    subq %rbx, %rcx",
+        "    shrq $15, %rcx",
+        "    movq %rbp, %rax",
+        "    cmpl $39, (%r14,%rcx,8)",
+        "    je Lkn_trace_map",
+        "    movq (%rdi), %r10",
+        "    call Lkn_mark_leaf",
+        "Lkn_trace_item:",
+        "    subq $1, %r10",
+        "    jc Lkn_collect_trace",
+        "    movq (%rbp), %rax",
+        "    addq $8, %rbp",
+        "    call Lkn_mark_box",
+        "    jmp Lkn_trace_item",
+        "Lkn_trace_map:",
+        "    movq 32(%rdi), %r10",
+        "    call Lkn_mark_leaf",
+        "Lkn_trace_entry:",
+        "    subq $1, %r10",
+        "    jc Lkn_collect_trace",
+        "    movq (%rbp), %rax",
+        "    call Lkn_mark_leaf",
+        "    movq 8(%rbp), %rax",
+        "    addq $16, %rbp",
+        "    call Lkn_mark_box",
+        "    jmp Lkn_trace_entry"
+    ], "\n"));
+}
+
+// Blocks without a mark become free. The rest are linked to their class in
+// address order, so the next refills fill the low blocks first.
+
+fn sweeping(s) {
+    out.emit(s, text_join([
+        "Lkn_sweep:",
+        "    leaq Lkn_classes(%rip), %rdi",
+        "    movl $41, %ecx",
+        "Lkn_sweep_class:",
+        "    movq $0, (%rdi)",
+        "    movq $0, 8(%rdi)",
+        "    movq $0, 32(%rdi)",
+        "    movq $0, 40(%rdi)",
+        "    movq $0, 48(%rdi)",
+        "    addq $64, %rdi",
+        "    decl %ecx",
+        "    jnz Lkn_sweep_class",
+        "    movq Lkn_heap_top(%rip), %rcx",
+        "    xorl %edx, %edx",
+        "Lkn_sweep_next:",
+        "    subq $1, %rcx",
+        "    jc Lkn_sweep_done",
+        "    movl (%r14,%rcx,8), %eax",
+        "    testl %eax, %eax",
+        "    jz Lkn_sweep_next",
+        "    cmpl $64, %eax",
+        "    jae Lkn_sweep_span",
+        "    movq %rcx, %rsi",
+        "    shlq $8, %rsi",
+        "    addq %r13, %rsi",
+        "    movl $8, %edi",
+        "    xorl %r8d, %r8d",
+        "Lkn_sweep_words:",
+        "    orq (%rsi), %r8",
+        "    orq 8(%rsi), %r8",
+        "    orq 16(%rsi), %r8",
+        "    orq 24(%rsi), %r8",
+        "    addq $32, %rsi",
+        "    decl %edi",
+        "    jnz Lkn_sweep_words",
+        "    testq %r8, %r8",
+        "    jz Lkn_sweep_free",
+        "    incq %rdx",
+        "    decl %eax",
+        "    shlq $6, %rax",
+        "    leaq Lkn_classes(%rip), %rdi",
+        "    addq %rax, %rdi",
+        "    movq 48(%rdi), %rax",
+        "    movl %eax, 4(%r14,%rcx,8)",
+        "    leaq 1(%rcx), %rax",
+        "    movq %rax, 48(%rdi)",
+        "    jmp Lkn_sweep_next",
+        "Lkn_sweep_free:",
+        "    movq $0, (%r14,%rcx,8)",
+        "    jmp Lkn_sweep_next",
+        "Lkn_sweep_span:",
+        "    je Lkn_sweep_span_start",
+        "    movl 4(%r14,%rcx,8), %ecx",
+        "Lkn_sweep_span_start:",
+        "    movl 4(%r14,%rcx,8), %eax",
+        "    movq %rcx, %rsi",
+        "    shlq $8, %rsi",
+        "    testb $1, (%r13,%rsi)",
+        "    jz Lkn_sweep_span_free",
+        "    addq %rax, %rdx",
+        "    jmp Lkn_sweep_next",
+        "Lkn_sweep_span_free:",
+        "    leaq (%r14,%rcx,8), %rsi",
+        "Lkn_sweep_span_clear:",
+        "    movq $0, (%rsi)",
+        "    addq $8, %rsi",
+        "    decl %eax",
+        "    jnz Lkn_sweep_span_clear",
+        "    jmp Lkn_sweep_next",
+        "Lkn_sweep_done:",
+        "    movq %rdx, Lkn_heap_used(%rip)",
+        "    movq $0, Lkn_heap_single(%rip)",
+        "    movq $0, Lkn_heap_wide(%rip)",
+        "    movq %r12, Lkn_heap_marks(%rip)",
+        "    movq %r13, Lkn_heap_cells(%rip)",
+        "    xchgq %r12, %r13",
+        "    shlq $15, %rdx",
+        "    movq Lkn_heap_step(%rip), %rax",
+        "    cmpq %rax, %rdx",
+        "    cmovaq %rdx, %rax",
+        "    movq %rax, Lkn_heap_credit(%rip)",
+        "    popq %rbp",
+        "    popq %r15",
+        "    ret"
+    ], "\n"));
+}
+
+export fn emit(s) {
+    marking(s);
+    collection(s);
+    sweeping(s);
+}

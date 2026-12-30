@@ -43,4 +43,4 @@ For comparable measurements, record the OS, architecture, compiler and linker
 versions; verify output before timing; use the same warmup and sample counts;
 and retain all samples rather than only the fastest run. Do not confuse runtime
 timing with compilation throughput. Native execution uses its documented visit
-budget, while the VM uses its own instruction budget.
+budget, while VM applications run without an instruction ceiling by default.

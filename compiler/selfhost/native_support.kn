@@ -17,19 +17,19 @@ let names = ["print", "assert", "length", "type_of", "list_append", "list_pop",
         "file_read_bytes", "file_read_text", "file_write_bytes", "file_write_text", "process_arguments", "file_write_parts", "path_canonical",
         "env_get", "stdin_read_bytes", "stdout_write_bytes", "stderr_write_bytes", "clock_now_ms", "sleep_ms",
         "tcp_connect", "tcp_listen", "tcp_accept", "tcp_read", "tcp_write", "tcp_close",
-        "map_keys", "text_join", "map", "map_set", "map_get", "map_has", "map_remove"];
+        "map_keys", "text_join", "map", "map_set", "map_get", "map_has", "map_remove",
+        "to_text", "to_integer", "float", "to_float", "float_truncate", "float_sqrt", "float_bits",
+        "task_spawn", "task_join", "task_yield", "task_cancel", "task_current",
+        "task_wait", "task_wake", "task_deadline", "clock_monotonic_ms"];
 
-export fn decimal(value) {
-    if (value == 0) { return "0"; }
-    var n = value;
-    var out = "";
-    while (n > 0) {
-        let digit = n % 10;
-        out = text_slice("0123456789", digit, digit + 1) + out;
-        n = n / 10;
-    }
-    return out;
-}
+// Application limits match the bytecode runtime. Source literals keep their own
+// smaller bound in the parser.
+
+export let text_limit = "67108864";
+export let collection_limit = "16777216";
+export let read_limit = "1048576";
+
+export fn decimal(value) { return to_text(value); }
 
 export fn fail(s, node, message) {
     if (!s["failed"]) {
@@ -47,10 +47,30 @@ export fn emit(s, text) {
     list_append(s["lines"], text);
 }
 
+// A held line is filled once the text after it has decided its content.
+
+export fn hold(s) { emit(s, ""); return length(s["lines"]) - 1; }
+
+export fn fill(s, line, text) {
+    if (s["failed"]) { return; }
+    let size = s["size"] + length(text);
+    if (size > s["assembly_limit"]) { fail(s, s["nodes"][s["root"]], "Native assembly exceeds its selected byte limit."); return; }
+    map_set(s, "size", size);
+    list_set(s["lines"], line, text);
+}
+
 export fn label(s) {
     let id = s["label"];
     map_set(s, "label", id + 1);
     return "Lkn_" + decimal(id);
+}
+
+// Only functions that main or an initializer can reach become part of the program.
+
+export fn use(s, id) {
+    if (s["used"][id]) { return; }
+    list_set(s["used"], id, true);
+    list_append(s["pending"], id);
 }
 
 // Record a statement site for native runtime failures. Index 0 means unset.
@@ -105,7 +125,9 @@ export fn address(slot) {
 
 export fn push(s) {
     emit(s, "    pushq %rax");
-    map_set(s, "depth", s["depth"] + 1);
+    let depth = s["depth"] + 1;
+    map_set(s, "depth", depth);
+    if (depth > s["deepest"]) { map_set(s, "deepest", depth); }
 }
 
 export fn pop(s, register) {
@@ -136,6 +158,13 @@ export fn literal(s, value) {
     list_append(parts, "10");
     list_append(s["data"], name + ":\n    .byte " + text_join(parts, ","));
     return [name, length(data) + 1];
+}
+
+// Return an error result from the frame of the operation that failed.
+
+export fn failure(s, name, code, message) {
+    emit(s, "Lkn_" + name + ":\n    leaq " + text_object(s, code) + "(%rip), %rdi\n    leaq "
+        + text_object(s, message) + "(%rip), %rsi\n    call Lkn_result_error\n    leave\n    ret");
 }
 
 // Reserve the implemented native builtin surface in every lexical scope.
@@ -173,7 +202,7 @@ export fn text_object(s, value) {
 export fn pack(s, kind) {
     if (kind == "value" || kind == "invalid") { return; }
     if (kind == "unit") { emit(s, "    leaq Lkn_unit_value(%rip), %rax"); return; }
-    let kinds = ["unit", "integer", "boolean", "text", "bytes", "list", "map", "result", "function"];
+    let kinds = ["unit", "integer", "boolean", "text", "bytes", "list", "map", "result", "function", "float", "task"];
     var i = 0;
     while (i < length(kinds)) {
         if (kinds[i] == kind) {

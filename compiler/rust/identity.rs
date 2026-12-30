@@ -25,9 +25,7 @@ pub const PROJECT_FORMAT: u32 = 1;
 
 /// Human one-line identity for CLI `--version`.
 pub fn version_line() -> String {
-    format!(
-        "Kelorin {COMPILER_VERSION} — host bootstrap — bytecode {BYTECODE_FORMAT}"
-    )
+    format!("Kelorin {COMPILER_VERSION} — host bootstrap — bytecode {BYTECODE_FORMAT}")
 }
 
 /// Machine-readable identity JSON (single object, no trailing newline required).

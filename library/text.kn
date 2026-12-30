@@ -2,33 +2,241 @@
 // KELORIN / Text
 //
 // File     : library/text.kn
-// Purpose  : Compose text operations using Kelorin modules and collection
-//            algorithms.
+// Purpose  : Search, split, change, and classify text.
 // Scope    : Independent, general-purpose Kelorin development.
 // Maintain : keep Unicode scalar indexing and exact, non-normalized
-//            matching.
+//            matching. Scan bytes, because indexing text takes linear time.
 //
 // © Orbis Elite, Inc.
 // ==========================================================================
 
-import "collections.kn" as collections;
-
-fn nonempty(value) { return length(value) > 0; }
-
 export fn split_nonempty(value, separator) {
-    return collections.filter_values(text_split(value, separator), nonempty);
+    let parts = split(value, separator);
+    let kept = [];
+    for (var index = 0; index < length(parts); index = index + 1) {
+        if (length(parts[index]) > 0) { list_append(kept, parts[index]); }
+    }
+    return kept;
 }
 
 export fn starts_with(value, prefix) {
     assert(type_of(value) == "text");
     assert(type_of(prefix) == "text");
     return length(prefix) <= length(value)
-        && text_slice(value, 0, length(prefix)) == prefix;
+    && text_slice(value, 0, length(prefix)) == prefix;
 }
 
 export fn ends_with(value, suffix) {
     assert(type_of(value) == "text");
     assert(type_of(suffix) == "text");
     return length(suffix) <= length(value)
-        && text_slice(value, length(value) - length(suffix), length(value)) == suffix;
+    && text_slice(value, length(value) - length(suffix), length(value)) == suffix;
+}
+
+// Decode bytes taken from whole scalars of an existing text.
+
+fn decoded(data) { return result_value(bytes_to_text(data)); }
+
+fn matches_at(data, pattern, start) {
+    if (start + length(pattern) > length(data)) { return false; }
+    for (var index = 0; index < length(pattern); index = index + 1) {
+        if (data[start + index] != pattern[index]) { return false; }
+    }
+    return true;
+}
+
+// Return the byte position of pattern at or after start, or -1.
+
+fn find_bytes(data, pattern, start) {
+    let first = pattern[0];
+    let last = length(data) - length(pattern);
+    for (var index = 0 + start; index <= last; index = index + 1) {
+        if (data[index] == first && matches_at(data, pattern, index)) { return index; }
+    }
+    return -1;
+}
+
+// Split on an exact, nonempty separator and keep empty parts. This matches the
+// text_split builtin and also works in native programs.
+
+export fn split(value, separator) {
+    assert(type_of(value) == "text");
+    assert(length(separator) > 0);
+    let data = bytes_from_text(value);
+    let pattern = bytes_from_text(separator);
+    let parts = [];
+    var start = 0;
+    var found = find_bytes(data, pattern, 0);
+    while (found >= 0) {
+        list_append(parts, decoded(bytes_slice(data, start, found)));
+        start = found + length(pattern);
+        found = find_bytes(data, pattern, start);
+    }
+    list_append(parts, decoded(bytes_slice(data, start, length(data))));
+    return parts;
+}
+
+// Return the scalar position of the first match, or -1. Empty text matches at 0.
+
+export fn index_of(value, pattern) {
+    if (length(pattern) == 0) { return 0; }
+    let data = bytes_from_text(value);
+    let found = find_bytes(data, bytes_from_text(pattern), 0);
+    if (found < 0) { return -1; }
+    return length(decoded(bytes_slice(data, 0, found)));
+}
+
+// Replace every non-overlapping match of a nonempty pattern, left to right.
+
+export fn replace(value, pattern, replacement) {
+    return text_join(split(value, pattern), replacement);
+}
+
+// Repeat text count times. A negative count is a fatal error.
+
+export fn repeat(value, count) {
+    assert(count >= 0);
+    let parts = [];
+    for (var index = 0; index < count; index = index + 1) { list_append(parts, value); }
+    return text_join(parts, "");
+}
+
+// Trimming removes space, tab, LF, VT, FF, and CR. Other Unicode spaces remain.
+
+fn space_byte(byte) { return byte == 32 || (byte >= 9 && byte <= 13); }
+
+fn trimmed(value, from_start, from_end) {
+    let data = bytes_from_text(value);
+    var start = 0;
+    var end = length(data);
+    while (from_start && start < end && space_byte(data[start])) { start = start + 1; }
+    while (from_end && end > start && space_byte(data[end - 1])) { end = end - 1; }
+    if (start == 0 && end == length(data)) { return value; }
+    return decoded(bytes_slice(data, start, end));
+}
+
+export fn trim(value) { return trimmed(value, true, true); }
+
+export fn trim_start(value) { return trimmed(value, true, false); }
+
+export fn trim_end(value) { return trimmed(value, false, true); }
+
+// Change the case of ASCII letters only. Every other scalar is unchanged.
+
+export fn upper(value) { return shifted_case(value, 97, -32); }
+
+export fn lower(value) { return shifted_case(value, 65, 32); }
+
+fn shifted_case(value, first, shift) {
+    let data = bytes_from_text(value);
+    let changed = [];
+    var found = false;
+    for (var index = 0; index < length(data); index = index + 1) {
+        let byte = data[index];
+        if (byte >= first && byte < first + 26) { list_append(changed, byte + shift); found = true; }
+        else { list_append(changed, byte); }
+    }
+    if (!found) { return value; }
+    return decoded(bytes(changed));
+}
+
+// Extend text to a width counted in scalars. Longer text is returned unchanged.
+// The fill is exactly one scalar.
+
+export fn pad_start(value, width, fill) { return padding(value, width, fill) + value; }
+
+export fn pad_end(value, width, fill) { return value + padding(value, width, fill); }
+
+fn padding(value, width, fill) {
+    assert(length(fill) == 1);
+    let missing = width - length(value);
+    if (missing <= 0) { return ""; }
+    return repeat(fill, missing);
+}
+
+// Split on LF, removing one CR before each LF. A final line break ends the last
+// line instead of starting an empty one; empty text has no lines.
+
+export fn lines(value) {
+    let result = split(value, "\n");
+    let last = list_pop(result);
+    for (var index = 0; index < length(result); index = index + 1) {
+        let line = result[index];
+        if (ends_with(line, "\r")) { list_set(result, index, text_slice(line, 0, length(line) - 1)); }
+    }
+    if (length(last) > 0) { list_append(result, last); }
+    return result;
+}
+
+// List every scalar as its own text. Prefer this to indexing in a loop.
+
+export fn characters(value) {
+    let data = bytes_from_text(value);
+    let result = [];
+    var start = 0;
+    while (start < length(data)) {
+        let end = start + scalar_width(data[start]);
+        list_append(result, decoded(bytes_slice(data, start, end)));
+        start = 0 + end;
+    }
+    return result;
+}
+
+fn scalar_width(lead) {
+    if (lead < 128) { return 1; }
+    if (lead < 224) { return 2; }
+    if (lead < 240) { return 3; }
+    return 4;
+}
+
+// Return the Unicode scalar value of a one-character text.
+
+export fn code_point(character) {
+    assert(length(character) == 1);
+    let data = bytes_from_text(character);
+    let width = scalar_width(data[0]);
+    if (width == 1) { return data[0]; }
+    var value = data[0] - [192, 224, 240][width - 2];
+    for (var index = 1; index < width; index = index + 1) { value = value * 64 + data[index] - 128; }
+    return value;
+}
+
+// Build one character from a scalar value. Zero, surrogates, and values above
+// 1114111 cannot appear in text and return the error code invalid_code_point.
+
+export fn from_code_point(value) {
+    if (value < 1 || value > 1114111 || (value >= 55296 && value <= 57343)) {
+        return result_error("invalid_code_point", "Text cannot contain this code point.");
+    }
+    if (value < 128) { return bytes_to_text(bytes([value])); }
+    let last = 128 + value % 64;
+    if (value < 2048) { return bytes_to_text(bytes([192 + value / 64, last])); }
+    let third = 128 + value / 64 % 64;
+    if (value < 65536) { return bytes_to_text(bytes([224 + value / 4096, third, last])); }
+    return bytes_to_text(bytes([240 + value / 262144, 128 + value / 4096 % 64, third, last]));
+}
+
+// Each test is true when the text is nonempty and every character qualifies.
+// Digits and letters are ASCII.
+
+export fn is_digit(value) { return every_byte(value, digit_byte); }
+
+export fn is_letter(value) { return every_byte(value, letter_byte); }
+
+export fn is_alphanumeric(value) { return every_byte(value, word_byte); }
+
+export fn is_space(value) { return every_byte(value, space_byte); }
+
+fn digit_byte(byte) { return byte >= 48 && byte <= 57; }
+
+fn letter_byte(byte) { return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122); }
+
+fn word_byte(byte) { return digit_byte(byte) || letter_byte(byte); }
+
+fn every_byte(value, accepts) {
+    let data = bytes_from_text(value);
+    for (var index = 0; index < length(data); index = index + 1) {
+        if (!accepts(data[index])) { return false; }
+    }
+    return length(data) > 0;
 }

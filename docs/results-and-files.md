@@ -57,22 +57,22 @@ not object identity. Slices and conversions do not expose mutable storage.
 Text APIs count Unicode scalars; byte APIs count bytes. A byte slice may cut a
 UTF-8 sequence, which is allowed for binary data. Decoding that slice then returns
 `invalid_utf8`. Embedded NUL is valid in bytes but cannot be represented by current
-Kelorin text. Decoding data larger than 65,536 bytes returns `too_large` before
-encoding validation. Empty bytes decode successfully to empty text.
+Kelorin text. Text and bytes share one size limit, so decoding never fails because
+of size. Empty bytes decode successfully to empty text.
 
-Buffers are capped at 1 MiB. List conversion is capped at 65,536 items by the
-existing collection limit. The Rust engine uses a cumulative 128 MiB allocation-work budget;
-it is not an RSS cap. Result envelopes retain arena identity; immutable buffers
-use shared ownership. Repeated operations can exhaust the budget. There is no
-streaming buffer or tracing garbage collector yet. See `bootstrap-migration.md`
+Buffers are capped at 64 MiB. List conversion is capped at 16,777,216 items by the
+collection limit. Applications have a 1 GiB default memory limit, which
+`KELORIN_MEMORY_LIMIT_MIB` replaces; it is not an RSS cap. Result envelopes retain arena identity;
+immutable buffers use shared ownership. Unreachable values are reclaimed while
+the program runs. There is no streaming buffer yet. See `bootstrap-migration.md`
 for changed accounting and the standard-library close-error boundary.
 
 ## File operations
 
 | Function | Success payload | Maximum transfer |
 | --- | --- | --- |
-| `file_read_bytes(path)` | Immutable bytes | 1 MiB |
-| `file_read_text(path)` | Valid UTF-8 text without NUL | 65,536 bytes |
+| `file_read_bytes(path)` | Immutable bytes | 64 MiB |
+| `file_read_text(path)` | Valid UTF-8 text without NUL | 64 MiB |
 | `file_write_bytes(path, bytes)` | unit | Byte-buffer limit |
 | `file_write_text(path, text)` | unit | Text limit |
 
@@ -106,7 +106,7 @@ or atomic-replacement API in this release.
 | `permission_denied` | Host denied the operation |
 | `invalid_path` | Empty path or a non-directory parent component |
 | `not_regular` | Read target is not a regular file |
-| `too_large` | Transfer or decoded-text limit exceeded |
+| `too_large` | Transfer limit exceeded |
 | `invalid_utf8` | Text input is malformed UTF-8 or contains NUL |
 | `io_error` | Other host failure, incomplete operation, or detected size change |
 
@@ -145,19 +145,21 @@ Bytecode remains format 4, but these APIs require runtime 0.3.0 or newer.
 
 ## Native file and argument services in 0.13.0
 
-The builtin inventory now contains 47 entries. `process_arguments()` returns a
+The builtin inventory now contains 63 entries. `process_arguments()` returns a
 fresh list excluding the executable name. `file_write_parts(path, parts)` publishes
-the exact concatenation of text fragments to a new destination, bounded to 8 MiB.
+the exact concatenation of text fragments to a new destination, bounded to 64 MiB.
 `path_canonical(path)` resolves an existing path into a result containing canonical
 text. Source and bytecode commands accept application arguments after `--`.
 
 Host environment, stdio, clock/sleep, and TCP byte builtins share the same
 `result_ok` / `result_error` shape as file services (except `clock_now_ms`, which
-returns an integer wall-clock timestamp). Stdio and TCP reads are bounded to
-65,536 bytes. Thin wrappers live in `library/env.kn`, `library/time.kn`, and
-`library/net.kn`.
+returns an integer wall-clock timestamp). One stdin or TCP read returns at most
+1 MiB; call it again for more. They wait in the running task only and can return
+`timed_out` or `cancelled`; see [tasks and timeouts](concurrency.md). Writes accept a complete buffer. Thin wrappers live
+in `library/env.kn` and `library/net.kn`; see the
+[standard library](standard-library.md) for dates, HTTP, and other modules.
 
 Native profile 3 additionally implements regular-file reads and staged text/byte
-writes. Native and VM read/write ceilings and failure contracts are not identical.
+writes. Size ceilings are the same in both; some error codes still differ.
 See [native file contracts](native-files.md) for exact behavior and errors, and
 [native self-hosting](native-selfhosting.md) for the standalone `.kn` compiler.

@@ -35,9 +35,9 @@ fn main() {
     if(operation=="canonical") { print(required(path_canonical(path))); }
     if(operation=="canonical_error") { print(result_code(path_canonical(path))); }
     if(operation=="invalid_parts") { file_write_parts(path,["valid",false]); }
-    if(operation=="large_parts") { var text="x"; var i=0; while(i<16) {text=text+text; i=i+1;} let parts=[]; i=0; while(i<129) {list_append(parts,text); i=i+1;} file_write_parts(path,parts); }
-    if(operation=="exact_parts") { var text="x"; var i=0; while(i<16) {text=text+text; i=i+1;} let parts=[]; i=0; while(i<128) {list_append(parts,text); i=i+1;} required(file_write_parts(path,parts)); }
-    if(operation=="exact_read") { assert(length(required(file_read_bytes(path)))==65536); assert(length(required(file_read_text(path)))==65536); }
+    if(operation=="large_parts") { var text="x"; var i=0; while(i<19) {text=text+text; i=i+1;} let parts=[]; i=0; while(i<129) {list_append(parts,text); i=i+1;} file_write_parts(path,parts); }
+    if(operation=="exact_parts") { var text="x"; var i=0; while(i<19) {text=text+text; i=i+1;} let parts=[]; i=0; while(i<128) {list_append(parts,text); i=i+1;} required(file_write_parts(path,parts)); }
+    if(operation=="exact_read") { assert(length(required(file_read_bytes(path)))==67108864); assert(length(required(file_read_text(path)))==67108864); }
     if(operation=="descriptor") { var i=0; while(i<200) { required(file_read_text(path)); i=i+1;} }
     if(operation=="race") { let result=file_write_text(path,"complete"); if(result_is_ok(result)) {print("published");} else {assert(result_code(result)=="already_exists"); print("preserved");} }
     if(operation=="fault_write") { let result=file_write_text(path,"complete"); if(result_is_ok(result)) {print("ok");} else {print(result_code(result));} }
@@ -77,8 +77,8 @@ test ! -e "$work/invalid-parts"; passed invalid_fragment_no_output
 if run large_parts "$work/large-parts" > "$work/err" 2>&1; then exit 1; fi
 test ! -e "$work/large-parts"; passed excess_fragment_no_output
 run exact_parts "$work/exact-parts"
-test "$(wc -c < "$work/exact-parts" | tr -d ' ')" -eq 8388608; passed exact_fragment_ceiling
-dd if="$work/exact-parts" of="$work/exact-read" bs=65536 count=1 2>/dev/null
+test "$(wc -c < "$work/exact-parts" | tr -d ' ')" -eq 67108864; passed exact_fragment_ceiling
+mv "$work/exact-parts" "$work/exact-read"
 run exact_read "$work/exact-read"; passed exact_read_ceiling
 cp "$work/exact-read" "$work/excess-read"; printf x >> "$work/excess-read"
 check_error read_text "$work/excess-read" too_large excess_text

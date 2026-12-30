@@ -71,7 +71,7 @@ fn flow(report, module, body, rules) {
         var need = rules[op][2];
         var change = rules[op][3];
         if (op == "call") { need = arg + 1; change = 0 - arg; }
-        if (op == "list") { need = arg; change = 1 - arg; }
+        if (op == "list" || op == "map") { need = arg; change = 1 - arg; }
         if (height < need) { failure(report, "ir_stack", body, pc); return; }
         height = height + change;
         if (height > 256) { failure(report, "ir_stack_limit", body, pc); return; }

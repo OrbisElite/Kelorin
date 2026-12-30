@@ -1,0 +1,86 @@
+// ==========================================================================
+// KELORIN / Math
+//
+// File     : library/math.kn
+// Purpose  : Common numeric helpers for integers and floats.
+// Contract : Both operands of a call share one number type; floats stay finite.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export let pi = 3.141592653589793;
+export let e = 2.718281828459045;
+
+export fn minimum(a, b) { if (b < a) { return b; } return a; }
+
+export fn maximum(a, b) { if (b > a) { return b; } return a; }
+
+export fn clamp(value, low, high) {
+    assert(low <= high);
+    return minimum(maximum(value, low), high);
+}
+
+export fn absolute(value) {
+    if (type_of(value) == "float") { if (value <= 0.0) { return 0.0 - value; } return value; }
+    if (value < 0) { return -value; }
+    return value;
+}
+
+// From 2^52 upward every float is already a whole number.
+
+fn whole(value) { return absolute(value) >= 4503599627370496.0; }
+
+export fn floor(value) {
+    if (whole(value)) { return value; }
+    let nearest = float(float_truncate(value));
+    if (nearest > value) { return nearest - 1.0; }
+    return nearest;
+}
+
+export fn ceiling(value) {
+    if (whole(value)) { return value; }
+    let nearest = float(float_truncate(value));
+    if (nearest < value) { return nearest + 1.0; }
+    return nearest;
+}
+
+// Halfway values round away from zero.
+
+export fn round(value) {
+    if (whole(value)) { return value; }
+    let nearest = float(float_truncate(value));
+    let rest = value - nearest;
+    if (rest >= 0.5) { return nearest + 1.0; }
+    if (rest <= -0.5) { return nearest - 1.0; }
+    return nearest;
+}
+
+export fn square_root(value) { return float_sqrt(value); }
+
+// Repeated squaring for a non-negative integer exponent and either number type.
+
+export fn power(base, exponent) {
+    assert(exponent >= 0);
+    var result = 1;
+    if (type_of(base) == "float") { return float_power(base, exponent); }
+    var factor = base;
+    var rest = exponent;
+    while (rest > 0) {
+        if (rest % 2 == 1) { result = result * factor; }
+        rest = rest / 2;
+        if (rest > 0) { factor = factor * factor; }
+    }
+    return result;
+}
+
+fn float_power(base, exponent) {
+    var result = 1.0;
+    var factor = base;
+    var rest = exponent;
+    while (rest > 0) {
+        if (rest % 2 == 1) { result = result * factor; }
+        rest = rest / 2;
+        if (rest > 0) { factor = factor * factor; }
+    }
+    return result;
+}

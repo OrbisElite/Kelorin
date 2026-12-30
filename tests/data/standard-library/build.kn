@@ -1,0 +1,75 @@
+// ==========================================================================
+// KELORIN / Expanded compiler driver
+//
+// File     : tests/data/standard-library/build.kn
+// Purpose  : Compile test programs with the Kelorin compiler sources.
+// Contract : Uses the compiler's existing expanded capacity, because the
+//            command-line profile accepts only 512 syntax nodes per module.
+//            Bytecode goes to standard output.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../compiler/selfhost/compiler_api.kn" as compiler;
+import "../../../compiler/selfhost/capacity.kn" as capacity;
+import "../../../compiler/selfhost/linker.kn" as linker;
+fn folder(path) {
+    var end = 0; let data = bytes_from_text(path);
+    for (var i = 0; i < length(data); i = i + 1) { if (data[i] == 47) { end = i + 1; } }
+    return result_value(bytes_to_text(bytes_slice(data, 0, end)));
+}
+let pending = [];
+fn flush() {
+    assert(result_is_ok(stdout_write_bytes(bytes(pending))));
+    while (length(pending) > 0) { list_pop(pending); }
+}
+fn number(value) {
+    if (length(pending) > 60000) { flush(); }
+    list_append(pending, value % 256); list_append(pending, value / 256 % 256);
+    list_append(pending, value / 65536 % 256); list_append(pending, value / 16777216);
+}
+fn text(value) {
+    let data = bytes_from_text(value);
+    number(length(data)); flush();
+    assert(result_is_ok(stdout_write_bytes(data)));
+}
+fn main() {
+    let arguments = process_arguments();
+    let paths = [result_value(path_canonical(arguments[0]))];
+    let known = {};
+    map_set(known, paths[0], 0);
+    let modules = []; let edges = [];
+    for (var index = 0; index < length(paths); index = index + 1) {
+        let source = result_value(file_read_text(paths[index]));
+        let report = compiler.lower_compiler(source, paths[index]);
+        if (!report["ok"]) { print(paths[index]); print(report["diagnostics"][0]["message"]); print(report["diagnostics"][0]["line"]); assert(false); }
+        let row = [];
+        let imports = report["module"]["imports"];
+        for (var i = 0; i < length(imports); i = i + 1) {
+            let target = result_value(path_canonical(folder(paths[index]) + imports[i]));
+            if (!map_has(known, target)) { map_set(known, target, length(paths)); list_append(paths, target); }
+            list_append(row, known[target]);
+        }
+        list_append(modules, report["module"]); list_append(edges, row);
+    }
+    capacity.enable();
+    let linked = linker.build(modules, edges);
+    if (!result_is_ok(linked)) { print(result_message(linked)); assert(false); }
+    let program = result_value(linked);
+    assert(result_is_ok(stdout_write_bytes(bytes_from_text("KELBC004"))));
+    number(length(program["constants"]));
+    for (var i = 0; i < length(program["constants"]); i = i + 1) { text(program["constants"][i]); }
+    number(length(program["modules"]));
+    for (var i = 0; i < length(program["modules"]); i = i + 1) { number(program["modules"][i][0]); number(program["modules"][i][1]); }
+    let functions = program["functions"];
+    number(length(functions));
+    for (var i = 0; i < length(functions); i = i + 1) {
+        let function = functions[i];
+        number(function[0]); number(length(function[1])); number(function[2]);
+        for (var j = 0; j < length(function[1]); j = j + 1) { number(function[1][j]); }
+    }
+    let code = program["code"];
+    number(length(code));
+    for (var i = 0; i < length(code); i = i + 1) { for (var j = 0; j < 5; j = j + 1) { number(code[i][j]); } }
+    flush();
+}

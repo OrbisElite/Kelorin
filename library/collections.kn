@@ -58,3 +58,256 @@ export fn fold_values(values, initial, combine) {
     }
     return result;
 }
+
+// Transform or filter with a context value. Native functions cannot capture, so
+// callbacks receive the context as their second argument instead.
+
+export fn map_with(values, transform, context) {
+    let snapshot = copy_values(values);
+    let result = [];
+    for (var index = 0; index < length(snapshot); index = index + 1) {
+        list_append(result, transform(snapshot[index], context));
+    }
+    return result;
+}
+
+export fn filter_with(values, predicate, context) {
+    let snapshot = copy_values(values);
+    let result = [];
+    for (var index = 0; index < length(snapshot); index = index + 1) {
+        if (predicate(snapshot[index], context)) { list_append(result, snapshot[index]); }
+    }
+    return result;
+}
+
+// Return the items in [start, end). Bounds outside the list are a fatal error.
+
+export fn slice_values(values, start, end) {
+    assert(type_of(values) == "list");
+    assert(0 <= start && start <= end && end <= length(values));
+    let result = [];
+    for (var index = 0 + start; index < end; index = index + 1) {
+        list_append(result, values[index]);
+    }
+    return result;
+}
+
+export fn concat_values(first, second) {
+    let result = copy_values(first);
+    let tail = copy_values(second);
+    for (var index = 0; index < length(tail); index = index + 1) {
+        list_append(result, tail[index]);
+    }
+    return result;
+}
+
+export fn reverse_values(values) {
+    let result = [];
+    for (var index = length(values) - 1; index >= 0; index = index - 1) {
+        list_append(result, values[index]);
+    }
+    return result;
+}
+
+// List the integers from start up to, but excluding, end.
+
+export fn range_values(start, end) {
+    let result = [];
+    for (var value = 0 + start; value < end; value = value + 1) { list_append(result, value); }
+    return result;
+}
+
+// Equality between different types is a fatal error, so compare types first.
+// Collections and results match by identity, like the == operator.
+
+fn same(left, right) {
+    return type_of(left) == type_of(right) && left == right;
+}
+
+// Return the first matching position, or -1.
+
+export fn index_of(values, wanted) {
+    for (var index = 0; index < length(values); index = index + 1) {
+        if (same(values[index], wanted)) { return index; }
+    }
+    return -1;
+}
+
+export fn contains_value(values, wanted) { return index_of(values, wanted) >= 0; }
+
+export fn find_index(values, predicate) {
+    for (var index = 0; index < length(values); index = index + 1) {
+        if (predicate(values[index])) { return index; }
+    }
+    return -1;
+}
+
+// Return the first accepted item in a result, or the error code not_found.
+
+export fn find_value(values, predicate) {
+    let index = find_index(values, predicate);
+    if (index < 0) { return result_error("not_found", "No item satisfies the predicate."); }
+    return result_ok(values[index]);
+}
+
+// Keep the first occurrence of each item. Integers, floats, booleans, and texts
+// use maps and take linear time; other types compare with every kept item.
+
+export fn unique_values(values) {
+    let result = [];
+    let seen = {};
+    let others = [];
+    for (var index = 0; index < length(values); index = index + 1) {
+        let value = values[index];
+        if (first_seen(seen, others, value)) { list_append(result, value); }
+    }
+    return result;
+}
+
+fn first_seen(seen, others, value) {
+    let kind = type_of(value);
+    if (kind != "integer" && kind != "float" && kind != "boolean" && kind != "text") {
+        if (index_of(others, value) >= 0) { return false; }
+        list_append(others, value);
+        return true;
+    }
+    if (!map_has(seen, kind)) { map_set(seen, kind, {}); }
+    var key = to_text(value);
+    if (key == "-0.0") { key = "0.0"; }
+    if (map_has(seen[kind], key)) { return false; }
+    map_set(seen[kind], key, true);
+    return true;
+}
+
+// Return -1, 0, or 1 for two integers, two floats, or two texts. Texts follow
+// the numeric order of their Unicode scalar values. Other types are a fatal error.
+
+export fn compare_values(left, right) {
+    if (type_of(left) == "text") { return compare_bytes(bytes_from_text(left), bytes_from_text(right)); }
+    if (left < right) { return -1; }
+    if (left > right) { return 1; }
+    return 0;
+}
+
+// UTF-8 bytes sort in the same order as the scalar values they encode.
+
+fn compare_bytes(left, right) {
+    let shared = smaller(length(left), length(right));
+    for (var index = 0; index < shared; index = index + 1) {
+        let difference = left[index] - right[index];
+        if (difference < 0) { return -1; }
+        if (difference > 0) { return 1; }
+    }
+    return compare_values(length(left), length(right));
+}
+
+fn smaller(left, right) { if (right < left) { return right; } return left; }
+
+// Return a sorted copy in ascending order. Items share one comparable type.
+
+export fn sort_values(values) { return sort_by(values, compare_values); }
+
+// Return a sorted copy ordered by compare(left, right), which returns a negative,
+// zero, or positive integer. Equal items keep their order. Runs in O(n log n).
+
+export fn sort_by(values, compare) {
+    var source = copy_values(values);
+    var target = copy_values(values);
+    assert(type_of(compare) == "function");
+    let count = length(source);
+    for (var width = 1; width < count; width = width * 2) {
+        for (var start = 0; start < count; start = start + width * 2) {
+            let middle = smaller(start + width, count);
+            merge_runs(source, target, [start, middle, smaller(start + width * 2, count)], compare);
+        }
+        let swap = source;
+        source = target;
+        target = swap;
+    }
+    return source;
+}
+
+// Merge source[start, middle) and source[middle, end) into the same target range.
+
+fn merge_runs(source, target, bounds, compare) {
+    let middle = 0 + bounds[1];
+    let end = 0 + bounds[2];
+    var left = 0 + bounds[0];
+    var right = middle;
+    var output = left;
+    if (right == end || compare(source[middle - 1], source[middle]) <= 0) { right = end; }
+    while (left < middle && right < end) {
+        let first = source[left];
+        let second = source[right];
+        // Prefer the left run on ties to stay stable.
+        if (compare(first, second) <= 0) { list_set(target, output, first); left = left + 1; }
+        else { list_set(target, output, second); right = right + 1; }
+        output = output + 1;
+    }
+    while (left < middle) { list_set(target, output, source[left]); left = left + 1; output = output + 1; }
+    while (output < end) { list_set(target, output, source[output]); output = output + 1; }
+}
+
+// A queue returns items in insertion order. Each item moves once between the two
+// lists, so every operation takes constant time on average.
+
+export fn queue_new() { return {"incoming": [], "outgoing": []}; }
+
+export fn queue_size(queue) { return length(queue["incoming"]) + length(queue["outgoing"]); }
+
+export fn queue_push(queue, value) { list_append(queue["incoming"], value); }
+
+// Remove or read the oldest item. An empty queue is a fatal error.
+
+export fn queue_pop(queue) { return list_pop(oldest_last(queue)); }
+
+export fn queue_peek(queue) {
+    let outgoing = oldest_last(queue);
+    return outgoing[length(outgoing) - 1];
+}
+
+fn oldest_last(queue) {
+    let incoming = queue["incoming"];
+    let outgoing = queue["outgoing"];
+    if (length(outgoing) == 0) {
+        while (length(incoming) > 0) { list_append(outgoing, list_pop(incoming)); }
+    }
+    return outgoing;
+}
+
+// A set holds distinct texts in insertion order.
+
+export fn set_new() { return {}; }
+
+export fn set_of(values) {
+    let result = {};
+    for (var index = 0; index < length(values); index = index + 1) { map_set(result, values[index], true); }
+    return result;
+}
+
+export fn set_add(set, value) { map_set(set, value, true); }
+
+export fn set_remove(set, value) { return map_remove(set, value); }
+
+export fn set_has(set, value) { return map_has(set, value); }
+
+export fn set_size(set) { return length(set); }
+
+export fn set_values(set) { return map_keys(set); }
+
+export fn set_union(first, second) {
+    return set_of(concat_values(map_keys(first), map_keys(second)));
+}
+
+export fn set_intersection(first, second) { return set_select(first, second, true); }
+
+export fn set_difference(first, second) { return set_select(first, second, false); }
+
+fn set_select(first, second, shared) {
+    let result = {};
+    let values = map_keys(first);
+    for (var index = 0; index < length(values); index = index + 1) {
+        if (map_has(second, values[index]) == shared) { map_set(result, values[index], true); }
+    }
+    return result;
+}

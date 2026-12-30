@@ -9,10 +9,10 @@
 # © Orbis Elite, Inc.
 # ==========================================================================
 
-.PHONY: all clean test icons test-desktop test-reference test-selfhost test-native engine
+.PHONY: all clean test icons test-desktop test-reference test-selfhost test-native test-editor editor-package engine
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror
 RUSTC ?= rustc
-RUSTFLAGS ?= -C opt-level=2 -C overflow-checks=yes -D warnings
+RUSTFLAGS ?= -C opt-level=3 -C codegen-units=1 -C overflow-checks=yes -D warnings
 RUST_SOURCES = $(wildcard compiler/rust/*.rs) $(wildcard compiler/rust/templates/*) $(wildcard compiler/selfhost/*.kn)
 REFERENCE_SOURCES = $(wildcard bootstrap/compiler/*.c) $(wildcard bootstrap/runtime/*.c)
 
@@ -60,9 +60,13 @@ test-reference: all build/kelorin-reference build/reference-tests
 test: all build/runtime-tests
 	sh tests/test_compiler.sh
 	sh tests/conformance.sh
+	sh tests/loops.sh
+	sh tests/values.sh
+	sh tests/floats.sh
 	sh tests/modules.sh
 	sh tests/data.sh
 	sh tests/library.sh
+	sh tests/standard-library.sh
 	sh tests/io.sh
 	sh tests/projects.sh
 	sh tests/selfhost.sh
@@ -80,10 +84,17 @@ test: all build/runtime-tests
 	sh tests/native-diagnostics.sh
 	sh tests/native-memory.sh
 	sh tests/native-lifetime.sh
-	sh tests/native-freelist.sh
+	sh tests/native-reuse.sh
+	sh tests/native-network.sh
+	sh tests/native-collector.sh
 	sh tests/native-service-profile.sh
 	sh tests/native-net.sh
 	sh tests/native-generations.sh
+	sh tests/tasks.sh
+	KELORIN_TASKS_STRESS=1 sh tests/tasks.sh
+	sh tests/tasks-collector.sh
+	sh tests/tasks-network.sh
+	sh tests/http-tasks.sh
 	sh tests/lsp.sh
 	sh tests/navigate.sh
 	sh tests/identity.sh
@@ -91,10 +102,23 @@ test: all build/runtime-tests
 	sh tests/lock-integrity.sh
 	sh tests/publish-recovery.sh
 	sh tests/diagnostics-aggregate.sh
+	sh tests/check.sh
 	sh tests/hardening-corpus.sh
 	./build/runtime-tests
 	sh tests/preview.sh
 	sh tests/desktop-workflow.sh
+	$(MAKE) test-editor
+
+test-editor: engine
+	sh tests/lsp-features.sh
+	sh tests/editor.sh
+	sh tests/editor-modal.sh
+	sh tests/editor-support.sh
+
+# The build script never replaces a package, so this target does it on purpose.
+editor-package:
+	rm -f "$(CURDIR)/Packages/Kelorin-Language.vsix"
+	sh integrations/editors/build.sh "$(CURDIR)/Packages/Kelorin-Language.vsix"
 
 test-selfhost: engine
 	sh tests/compiler-generations.sh
@@ -109,10 +133,17 @@ test-native: engine
 	sh tests/native-diagnostics.sh
 	sh tests/native-memory.sh
 	sh tests/native-lifetime.sh
-	sh tests/native-freelist.sh
+	sh tests/native-reuse.sh
+	sh tests/native-network.sh
+	sh tests/native-collector.sh
 	sh tests/native-service-profile.sh
 	sh tests/native-net.sh
 	sh tests/native-generations.sh
+	sh tests/tasks.sh
+	KELORIN_TASKS_STRESS=1 sh tests/tasks.sh
+	sh tests/tasks-collector.sh
+	sh tests/tasks-network.sh
+	sh tests/http-tasks.sh
 
 test-desktop:
 	sh tests/desktop-workflow.sh

@@ -48,9 +48,9 @@ Update completed, then inspect a .kn file from the new folder.
 ## Editor package
 
 Packages/Kelorin-Language.vsix supplies declarative language recognition,
-grammar, comments and bracket rules, snippets, and file icons. Package 0.5.0
-maps `.kn` to the approved document artwork with the exterior logo badge.
-No background extension process or network dependency is included.
+grammar, comments and bracket rules, snippets, and file icons. It maps `.kn` to
+the approved document artwork with the exterior logo badge. In a trusted
+workspace it runs `kelorin lsp` for language features. It uses no network.
 
 1. Run Extensions: Install from VSIX in a compatible editor.
 2. Select Packages/Kelorin-Language.vsix.
@@ -63,7 +63,7 @@ and neutral icons for other files and folders. It replaces the selected icon
 theme; it does not merge every icon from a previously installed theme.
 
 A language icon can be overridden by host preferences and file icon themes.
-Other editors require adapters built for their own extension APIs.
+Other editors: see [editor support](editor-support.md).
 This package is not a marketplace publication or universal registration.
 
 ## Verification boundary

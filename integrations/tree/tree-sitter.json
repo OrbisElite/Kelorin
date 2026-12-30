@@ -1,0 +1,21 @@
+{
+  "grammars": [
+    {
+      "name": "kelorin",
+      "camelcase": "Kelorin",
+      "scope": "source.kelorin",
+      "path": ".",
+      "file-types": ["kn"],
+      "highlights": "queries/highlights.scm",
+      "locals": "queries/locals.scm",
+      "tags": "queries/tags.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.7.0",
+    "description": "Kelorin grammar for editors that keep a syntax tree",
+    "authors": [{ "name": "Orbis Elite" }],
+    "links": { "repository": "https://github.com/OrbisElite" }
+  },
+  "bindings": {}
+}

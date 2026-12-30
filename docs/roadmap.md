@@ -21,9 +21,9 @@ native compiler generations run without the VM after a seed exists.
    identities, source consistency and recovery~~ — delivered in-tree (`identity`,
    JSON diagnostics, atomic bytecode publish, lock digest verify, LSP fixes). Keep
    Linux and Intel Mac acceptance evidence current after each further contract change.
-2. Native freelist hybrid + service/compiler capacity tiers are accepted; expand
-   the language and standard library against measured applications and explicit
-   compatibility gates. No tracing GC claim.
+2. VM and native applications both have a tracing collector. Expand the language
+   and standard library against measured applications and explicit compatibility
+   gates.
 3. Continue editor/desktop identity polish so every `.kn` surface presents the
    approved Kelorin mark; portal work stays deferred until the language release gate.
 

@@ -1,0 +1,142 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: JSON
+//
+// File     : tests/data/standard-library/json.kn
+// Purpose  : Check vectors, reference documents, round trips, and speed.
+// Contract : Every execution path prints the same summary.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/json.kn" as json;
+import "../../../library/random.kn" as random;
+import "../../../library/test.kn" as check;
+
+fn load(folder, name) {
+    let value = json.parse(result_value(file_read_text(folder + name)));
+    assert(result_is_ok(value));
+    return result_value(value);
+}
+
+fn vectors(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        let entry = cases[index];
+        let parsed = json.parse(entry[1]);
+        if (length(entry) == 3) {
+            check.is_ok(suite, entry[0], parsed);
+            if (result_is_ok(parsed)) { check.equal(suite, entry[0], result_value(json.stringify(result_value(parsed))), entry[2]); }
+        } else {
+            check.is_error(suite, entry[0], parsed, entry[2]);
+            let place = " at line " + to_text(entry[3]) + ", column " + to_text(entry[4]) + ".";
+            if (!result_is_ok(parsed)) { check.is_true(suite, entry[0] + place, text_contains(result_message(parsed), place)); }
+        }
+    }
+}
+
+// Each reference entry pairs an irregular document with its canonical form.
+
+fn reference(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        let label = "reference " + to_text(index);
+        let value = result_value(json.parse(cases[index][0]));
+        check.equal(suite, label, result_value(json.stringify(value)), cases[index][1]);
+        round_trip(suite, label, value);
+    }
+}
+
+fn round_trip(suite, label, value) {
+    let compact = result_value(json.stringify(value));
+    check.is_true(suite, label + " compact", check.same_value(result_value(json.parse(compact)), value));
+    let pretty = result_value(json.stringify_pretty(value, 2));
+    check.is_true(suite, label + " pretty", check.same_value(result_value(json.parse(pretty)), value));
+}
+
+fn random_value(generator, depth) {
+    var highest = 7;
+    if (depth == 4) { highest = 5; }
+    let kind = random.next_integer(generator, 0, highest);
+    if (kind == 0) { return json.null(); }
+    if (kind == 1) { return random.next_boolean(generator); }
+    if (kind == 2) { return random.next_integer(generator, -2305843009213693951, 2305843009213693952); }
+    if (kind == 3) { return (random.next_float(generator) - 0.5) * 1e12; }
+    if (kind < 6) { return random_text(generator); }
+    let count = random.next_integer(generator, 0, 5);
+    let values = [];
+    let entries = {};
+    for (var index = 0; index < count; index = index + 1) {
+        let value = random_value(generator, depth + 1);
+        list_append(values, value);
+        map_set(entries, random_text(generator), value);
+    }
+    if (kind == 6) { return values; }
+    return entries;
+}
+
+fn random_text(generator) {
+    let pieces = ["a", "Z", "\"", "\\", "\n", "\t", "é", "世", "😀", "/", " "];
+    let parts = [];
+    let count = random.next_integer(generator, 0, 8);
+    while (length(parts) < count) { list_append(parts, random.choose(generator, pieces)); }
+    return text_join(parts, "");
+}
+
+fn repeated(piece, count) {
+    let parts = [];
+    while (length(parts) < count) { list_append(parts, piece); }
+    return text_join(parts, "");
+}
+
+fn nested(levels) { return repeated("[", levels) + repeated("]", levels); }
+
+fn limits(suite) {
+    check.is_ok(suite, "256 levels", json.parse(nested(256)));
+    check.is_error(suite, "257 levels", json.parse(nested(257)), "depth_limit");
+    check.is_ok(suite, "write 256 levels", json.stringify(result_value(json.parse(nested(256)))));
+    let cycle = [];
+    list_append(cycle, cycle);
+    list_append(cycle, cycle);
+    check.is_error(suite, "cycle", json.stringify(cycle), "depth_limit");
+    check.is_error(suite, "bytes", json.stringify([bytes([1])]), "unsupported_type");
+    check.is_error(suite, "function", json.stringify(nested), "unsupported_type");
+    check.is_error(suite, "result", json.stringify(result_ok(1)), "unsupported_type");
+    let long = repeated("x", 40000);
+    check.equal(suite, "long text", length(result_value(json.stringify([long, long]))), 80007);
+    let parts = json.stringify_parts([long, long], 0);
+    check.is_ok(suite, "parts", parts);
+    var total = 0;
+    for (var index = 0; index < length(result_value(parts)); index = index + 1) { total = total + length(result_value(parts)[index]); }
+    check.equal(suite, "parts size", total, 80007);
+}
+
+// Linear work finishes in well under a second; the bound only rejects a
+// quadratic scan on a slow host.
+
+fn speed(suite) {
+    let parts = [];
+    for (var index = 0; index < 1000; index = index + 1) {
+        list_append(parts, "{\"id\":" + to_text(index) + ",\"name\":\"user \\\"é\\\"\",\"score\":1.5,\"tags\":[true,null]}");
+    }
+    let document = "[" + text_join(parts, ",") + "]";
+    check.is_true(suite, "document size", length(bytes_from_text(document)) > 58000);
+    let started = clock_now_ms();
+    let value = result_value(json.parse(document));
+    let written = result_value(json.stringify(value));
+    check.is_true(suite, "time", clock_now_ms() - started < 10000);
+    check.is_true(suite, "large round trip", written == document);
+    let text = repeated("\\n", 30000);
+    check.equal(suite, "many escapes", length(result_value(json.parse("\"" + text + "\""))), 30000);
+}
+
+fn main() {
+    let suite = check.suite("json");
+    let folder = process_arguments()[0];
+    vectors(suite, load(folder, "json-vectors.json"));
+    reference(suite, load(folder, "json-oracle.json"));
+    let generator = random.seeded(2026);
+    for (var index = 0; index < 60; index = index + 1) { round_trip(suite, "random " + to_text(index), random_value(generator, 0)); }
+    limits(suite);
+    speed(suite);
+    check.is_true(suite, "null", json.is_null(json.null()) && !json.is_null(0));
+    check.equal(suite, "pretty", result_value(json.stringify_pretty([1, {"a": []}], 2)), "[\n  1,\n  {\n    \"a\": []\n  }\n]");
+    check.finish(suite);
+}

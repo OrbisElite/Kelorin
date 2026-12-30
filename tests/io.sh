@@ -101,20 +101,20 @@ accept missing_parent 'print(result_code(file_write_text("absent/file.txt","x"))
 accept invalid_parent 'print(result_code(file_read_text("protected.txt/child")));' 'invalid_path'
 # Size boundaries run in one fixture, without embedding large data into source.
 mkdir "$work/limits"
-dd if=/dev/zero of="$work/limits/maximum.dat" bs=1048576 count=1 2>/dev/null
+dd if=/dev/zero of="$work/limits/maximum.dat" bs=1048576 count=64 2>/dev/null
 cp "$work/limits/maximum.dat" "$work/limits/oversize.dat"
 printf x >> "$work/limits/oversize.dat"
-awk 'BEGIN {for(i=0;i<65536;i++)printf "a"}' > "$work/limits/maximum.txt"
+LC_ALL=C tr '\000' a < "$work/limits/maximum.dat" > "$work/limits/maximum.txt"
 cp "$work/limits/maximum.txt" "$work/limits/oversize.txt"
 printf a >> "$work/limits/oversize.txt"
 cat > "$work/limits.kn" <<'KN'
 let binary=file_read_bytes("maximum.dat");
 assert(result_is_ok(binary));
-assert(length(result_value(binary))==1048576);
+assert(length(result_value(binary))==67108864);
 assert(result_code(file_read_bytes("oversize.dat"))=="too_large");
 assert(result_is_ok(file_read_text("maximum.txt")));
 assert(result_code(file_read_text("oversize.txt"))=="too_large");
-assert(result_code(bytes_to_text(result_value(binary)))=="too_large");
+assert(result_code(bytes_to_text(result_value(binary)))=="invalid_utf8");
 print("Size boundaries passed");
 KN
 (cd "$work/limits" && "$compiler" run "$work/limits.kn") > "$work/source-output"

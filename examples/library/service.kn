@@ -1,0 +1,66 @@
+// ==========================================================================
+// KELORIN / Notes service
+//
+// File     : examples/library/service.kn
+// Purpose  : Keep short notes in memory and serve them as JSON over HTTP.
+// Contract : Arguments are a port and an optional number of connections to
+//            answer. Plain HTTP on every network interface: use it on a
+//            trusted network only.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../library/http.kn" as http;
+import "../../library/json.kn" as json;
+import "../../library/text.kn" as text;
+
+let note_limit = 1000;
+
+fn reply(status, value) { return http.json_response(status, result_value(json.stringify(value)) + "\n"); }
+
+fn problem(status, message) { return reply(status, {"error": message}); }
+
+fn list_notes(request, notes) {
+    let output = json.stringify(notes);
+    if (!result_is_ok(output)) { return problem(500, "The notes are too large for one response."); }
+    return http.json_response(200, result_value(output) + "\n");
+}
+
+fn add_note(request, notes) {
+    if (length(notes) >= note_limit) { return problem(503, "The service holds no more notes."); }
+    let body = http.body_text(request);
+    if (!result_is_ok(body)) { return problem(400, "The body must be UTF-8 text."); }
+    let parsed = json.parse(result_value(body));
+    if (!result_is_ok(parsed)) { return problem(400, result_message(parsed)); }
+    let value = result_value(parsed);
+    if (type_of(value) != "map" || !map_has(value, "text") || type_of(value["text"]) != "text") {
+        return problem(422, "Send an object with a text field named text.");
+    }
+    if (length(value["text"]) > 1000) { return problem(422, "A note holds at most 1000 characters."); }
+    let note = {"id": length(notes) + 1, "text": value["text"]};
+    list_append(notes, note);
+    return reply(201, note);
+}
+
+fn read_note(request, notes) {
+    let id = to_integer(text.replace(request["path"], "/notes/", ""));
+    if (!result_is_ok(id) || result_value(id) < 1 || result_value(id) > length(notes)) { return problem(404, "There is no such note."); }
+    return reply(200, notes[result_value(id) - 1]);
+}
+
+fn main() {
+    let arguments = process_arguments();
+    assert(length(arguments) > 0);
+    let port = result_value(to_integer(arguments[0]));
+    var count = 0;
+    if (length(arguments) > 1) { count = result_value(to_integer(arguments[1])); }
+    let notes = [];
+    let routes = http.router();
+    http.route(routes, "GET", "/notes", list_notes, notes);
+    http.route(routes, "POST", "/notes", add_note, notes);
+    http.route(routes, "GET", "/notes/*", read_note, notes);
+    let listener = http.listen(port);
+    if (!result_is_ok(listener)) { print(result_message(listener)); assert(false); }
+    print("Listening on port " + to_text(port));
+    assert(result_is_ok(http.serve(result_value(listener), http.dispatch, routes, count)));
+}

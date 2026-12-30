@@ -1,0 +1,447 @@
+// ==========================================================================
+// KELORIN / JSON
+//
+// File     : library/json.kn
+// Purpose  : Parse and write JSON in linear time with precise errors.
+// Contract : Objects become maps, arrays become lists, and null becomes unit.
+//            Numbers without a fraction or exponent stay integers.
+// Maintain : scan bytes instead of text, and keep this module free of imports
+//            so that small native programs stay small.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+// Arrays and objects may nest this deep when reading or writing.
+
+let depth_limit = 256;
+
+// Largest text a result can hold, and largest total for one file write.
+
+let text_limit = 67108864;
+
+// Return the unit value that represents null.
+
+export fn null() { return; }
+
+export fn is_null(value) { return type_of(value) == "unit"; }
+
+// Parse one JSON value and return it in a result. Error messages end with the
+// line and column, both counted from 1 in characters. A repeated key keeps its
+// first position and its last value. Codes: unexpected_end, unexpected_token,
+// trailing_data, invalid_number, integer_range, float_range, invalid_string,
+// invalid_escape, invalid_surrogate, nul_character, and depth_limit.
+
+export fn parse(text) {
+    assert(type_of(text) == "text");
+    let data = bytes_from_text(text);
+    let state = {"at": 0, "depth": 0, "code": "", "message": "", "where": 0};
+    let value = read_value(state, data);
+    if (state["code"] == "" && skip_space(state, data) < length(data)) {
+        fail(state, state["at"], "trailing_data", "Unexpected content after the JSON value");
+    }
+    if (state["code"] == "") { return result_ok(value); }
+    return result_error(state["code"], state["message"] + position(data, state["where"]));
+}
+
+// Keep the first failure. Readers return at once, so later values are unused.
+
+fn fail(state, where, code, message) {
+    if (state["code"] != "") { return; }
+    map_set(state, "code", code);
+    map_set(state, "message", message);
+    map_set(state, "where", where);
+}
+
+// Continuation bytes belong to the character that precedes them.
+
+fn position(data, where) {
+    var line = 1;
+    var column = 1;
+    for (var index = 0; index < where; index = index + 1) {
+        let byte = data[index];
+        if (byte == 10) { line = line + 1; column = 1; }
+        else if (byte < 128 || byte >= 192) { column = column + 1; }
+    }
+    return " at line " + to_text(line) + ", column " + to_text(column) + ".";
+}
+
+// Decode bytes taken from whole characters of the input.
+
+fn decoded(data, start, end) { return result_value(bytes_to_text(bytes_slice(data, start, end))); }
+
+fn skip_space(state, data) {
+    var at = 0 + state["at"];
+    while (at < length(data) && space_byte(data[at])) { at = at + 1; }
+    map_set(state, "at", at);
+    return at;
+}
+
+fn space_byte(byte) { return byte == 32 || byte == 10 || byte == 13 || byte == 9; }
+
+fn read_value(state, data) {
+    let at = skip_space(state, data);
+    if (at == length(data)) { return fail(state, at, "unexpected_end", "A JSON value is missing"); }
+    let byte = data[at];
+    if (byte == 34) { return read_string(state, data, at); }
+    if (byte == 123) { return read_object(state, data, at); }
+    if (byte == 91) { return read_array(state, data, at); }
+    if (byte == 45 || (byte >= 48 && byte <= 57)) { return read_number(state, data, at); }
+    if (byte == 116) { return read_word(state, data, "true", true); }
+    if (byte == 102) { return read_word(state, data, "false", false); }
+    if (byte == 110) { return read_word(state, data, "null", null()); }
+    return fail(state, at, "unexpected_token", "Expected a JSON value");
+}
+
+fn read_word(state, data, word, value) {
+    let at = state["at"];
+    let end = at + length(word);
+    if (end > length(data) || bytes_slice(data, at, end) != bytes_from_text(word)) {
+        return fail(state, at, "unexpected_token", "Expected a JSON value");
+    }
+    map_set(state, "at", end);
+    return value;
+}
+
+// Enter an array or object. The matching close reduces the depth again.
+
+fn open(state, at) {
+    if (state["depth"] == depth_limit) {
+        fail(state, at, "depth_limit", "Nesting exceeds 256 levels");
+        return false;
+    }
+    map_set(state, "depth", state["depth"] + 1);
+    map_set(state, "at", at + 1);
+    return true;
+}
+
+fn close(state) {
+    map_set(state, "at", state["at"] + 1);
+    map_set(state, "depth", state["depth"] - 1);
+}
+
+fn at_byte(state, data, byte) {
+    let at = skip_space(state, data);
+    return at < length(data) && data[at] == byte;
+}
+
+// After an item, consume a comma and return true, or consume the closing byte.
+
+fn another(state, data, closing, message) {
+    if (at_byte(state, data, 44)) {
+        map_set(state, "at", state["at"] + 1);
+        return true;
+    }
+    if (at_byte(state, data, closing)) { close(state); }
+    else { missing(state, data, message); }
+    return false;
+}
+
+fn missing(state, data, message) {
+    let at = state["at"];
+    if (at == length(data)) { fail(state, at, "unexpected_end", message); }
+    else { fail(state, at, "unexpected_token", message); }
+}
+
+fn read_array(state, data, start) {
+    let items = [];
+    if (!open(state, start)) { return items; }
+    if (at_byte(state, data, 93)) { close(state); return items; }
+    var more = true;
+    while (more) {
+        list_append(items, read_value(state, data));
+        more = state["code"] == "" && another(state, data, 93, "Expected ',' or ']' after an array item");
+    }
+    return items;
+}
+
+fn read_object(state, data, start) {
+    let entries = {};
+    if (!open(state, start)) { return entries; }
+    if (at_byte(state, data, 125)) { close(state); return entries; }
+    var more = true;
+    while (more) {
+        read_entry(state, data, entries);
+        more = state["code"] == "" && another(state, data, 125, "Expected ',' or a closing brace after an object entry");
+    }
+    return entries;
+}
+
+fn read_entry(state, data, entries) {
+    if (!at_byte(state, data, 34)) { return missing(state, data, "Expected a quoted object key"); }
+    let key = read_string(state, data, state["at"]);
+    if (state["code"] != "") { return; }
+    if (!at_byte(state, data, 58)) { return missing(state, data, "Expected ':' after an object key"); }
+    map_set(state, "at", state["at"] + 1);
+    let value = read_value(state, data);
+    if (state["code"] == "") { map_set(entries, key, value); }
+}
+
+fn digits_end(data, start) {
+    var at = 0 + start;
+    while (at < length(data) && data[at] >= 48 && data[at] <= 57) { at = at + 1; }
+    return at;
+}
+
+fn read_number(state, data, start) {
+    var at = 0 + start;
+    if (data[at] == 45) { at = at + 1; }
+    let whole = at;
+    at = digits_end(data, whole);
+    if (at == whole) { return fail(state, at, "invalid_number", "A number needs a digit here"); }
+    if (at - whole > 1 && data[whole] == 48) {
+        return fail(state, whole, "invalid_number", "A number cannot start with an extra zero");
+    }
+    var exact = true;
+    if (at < length(data) && data[at] == 46) {
+        exact = false;
+        let fraction = at + 1;
+        at = digits_end(data, fraction);
+        if (at == fraction) { return fail(state, at, "invalid_number", "A fraction needs a digit here"); }
+    }
+    if (at < length(data) && (data[at] == 101 || data[at] == 69)) {
+        exact = false;
+        at = at + 1;
+        if (at < length(data) && (data[at] == 43 || data[at] == 45)) { at = at + 1; }
+        let exponent = at;
+        at = digits_end(data, exponent);
+        if (at == exponent) { return fail(state, at, "invalid_number", "An exponent needs a digit here"); }
+    }
+    map_set(state, "at", at);
+    return convert_number(state, start, decoded(data, start, at), exact);
+}
+
+fn convert_number(state, start, digits, exact) {
+    if (exact) {
+        let whole = to_integer(digits);
+        if (result_is_ok(whole)) { return result_value(whole); }
+        return fail(state, start, "integer_range", "An integer is outside the signed 64-bit range");
+    }
+    let number = to_float(digits);
+    if (result_is_ok(number)) { return result_value(number); }
+    return fail(state, start, "float_range", "A number is outside the float range");
+}
+
+fn read_string(state, data, start) {
+    let pieces = [];
+    var from = start + 1;
+    var at = 0 + from;
+    while (at < length(data)) {
+        let byte = data[at];
+        if (byte == 34) {
+            map_set(state, "at", at + 1);
+            if (from < at) { list_append(pieces, decoded(data, from, at)); }
+            return text_join(pieces, "");
+        }
+        if (byte < 32) {
+            return fail(state, at, "invalid_string", "A control character in a string needs an escape");
+        }
+        if (byte == 92) {
+            if (from < at) { list_append(pieces, decoded(data, from, at)); }
+            map_set(state, "at", at);
+            list_append(pieces, read_escape(state, data, at));
+            if (state["code"] != "") { return; }
+            at = state["at"];
+            from = at;
+        } else { at = at + 1; }
+    }
+    fail(state, at, "unexpected_end", "A string is not closed");
+}
+
+// Decode one escape and move past it.
+
+fn read_escape(state, data, at) {
+    if (at + 1 >= length(data)) { return fail(state, at + 1, "unexpected_end", "A string is not closed"); }
+    let byte = data[at + 1];
+    map_set(state, "at", at + 2);
+    if (byte == 110) { return "\n"; }
+    if (byte == 34 || byte == 92 || byte == 47) { return character(byte); }
+    if (byte == 117) { return read_unicode(state, data, at); }
+    if (byte == 116) { return "\t"; }
+    if (byte == 114) { return "\r"; }
+    if (byte == 98) { return character(8); }
+    if (byte == 102) { return character(12); }
+    return fail(state, at, "invalid_escape", "A string contains an unknown escape");
+}
+
+fn read_unicode(state, data, at) {
+    let first = hexadecimal(data, at + 2);
+    if (first < 0) { return fail(state, at, "invalid_escape", "A Unicode escape needs four hexadecimal digits"); }
+    if (first == 0) { return fail(state, at, "nul_character", "Text cannot contain the NUL character"); }
+    map_set(state, "at", at + 6);
+    if (first < 55296 || first > 57343) { return character(first); }
+    // A high surrogate and the low surrogate after it encode one character.
+    var second = -1;
+    if (first < 56320 && at + 7 < length(data) && data[at + 6] == 92 && data[at + 7] == 117) {
+        second = hexadecimal(data, at + 8);
+    }
+    if (second < 56320 || second > 57343) {
+        return fail(state, at, "invalid_surrogate", "A Unicode escape contains an unpaired surrogate");
+    }
+    map_set(state, "at", at + 12);
+    return character(65536 + (first - 55296) * 1024 + second - 56320);
+}
+
+// Read four hexadecimal digits, or return -1.
+
+fn hexadecimal(data, start) {
+    if (start + 4 > length(data)) { return -1; }
+    var value = 0;
+    for (var index = 0; index < 4; index = index + 1) {
+        let byte = data[start + index];
+        if (byte >= 48 && byte <= 57) { value = value * 16 + byte - 48; }
+        else if (byte >= 65 && byte <= 70) { value = value * 16 + byte - 55; }
+        else if (byte >= 97 && byte <= 102) { value = value * 16 + byte - 87; }
+        else { return -1; }
+    }
+    return value;
+}
+
+// Encode a valid Unicode scalar value.
+
+fn character(value) {
+    let last = 128 + value % 64;
+    let third = 128 + value / 64 % 64;
+    var encoded = [value];
+    if (value >= 65536) { encoded = [240 + value / 262144, 128 + value / 4096 % 64, third, last]; }
+    else if (value >= 2048) { encoded = [224 + value / 4096, third, last]; }
+    else if (value >= 128) { encoded = [192 + value / 64, last]; }
+    return result_value(bytes_to_text(bytes(encoded)));
+}
+
+// Write a value as compact JSON text in a result. Unit becomes null. Reading the
+// text again gives equal data. Codes: unsupported_type for bytes, functions,
+// results, and modules; depth_limit, which also stops cycles; and too_large.
+
+export fn stringify(value) { return joined(written(value, 0, text_limit)); }
+
+// Write one entry per line, indented by 1 to 16 spaces for each level.
+
+export fn stringify_pretty(value, indent) {
+    assert(indent >= 1 && indent <= 16);
+    return joined(written(value, indent, text_limit));
+}
+
+// Write up to 64 MiB as a list of texts for file_write_parts. Indent 0 is compact.
+
+export fn stringify_parts(value, indent) {
+    assert(indent >= 0 && indent <= 16);
+    return written(value, indent, text_limit);
+}
+
+fn joined(parts) {
+    if (!result_is_ok(parts)) { return parts; }
+    return result_ok(text_join(result_value(parts), ""));
+}
+
+fn written(value, indent, limit) {
+    let spaces = [];
+    while (length(spaces) < indent) { list_append(spaces, " "); }
+    let output = {"done": [], "pending": [], "size": 0, "total": 0, "limit": limit, "indent": text_join(spaces, ""), "code": "", "message": ""};
+    write_value(output, value, 0);
+    if (output["code"] != "") { return result_error(output["code"], output["message"]); }
+    flush(output);
+    return result_ok(output["done"]);
+}
+
+fn reject(output, code, message) {
+    if (output["code"] != "") { return; }
+    map_set(output, "code", code);
+    map_set(output, "message", message);
+}
+
+// Join small fragments early, which bounds both list lengths and text sizes.
+
+fn emit(output, fragment) {
+    let size = length(bytes_from_text(fragment));
+    if (output["size"] + size > 32768) { flush(output); }
+    map_set(output, "size", output["size"] + size);
+    map_set(output, "total", output["total"] + size);
+    if (output["total"] > output["limit"]) { return reject(output, "too_large", "The JSON output exceeds its size limit."); }
+    list_append(output["pending"], fragment);
+}
+
+fn flush(output) {
+    if (length(output["pending"]) == 0) { return; }
+    list_append(output["done"], text_join(output["pending"], ""));
+    map_set(output, "pending", []);
+    map_set(output, "size", 0);
+}
+
+fn write_value(output, value, depth) {
+    let kind = type_of(value);
+    if (kind == "text") { write_string(output, value); }
+    else if (kind == "integer" || kind == "float" || kind == "boolean") { emit(output, to_text(value)); }
+    else if (kind == "unit") { emit(output, "null"); }
+    else if (kind == "list" || kind == "map") {
+        if (depth == depth_limit) { return reject(output, "depth_limit", "Nesting exceeds 256 levels or contains a cycle."); }
+        if (kind == "list") { write_list(output, value, depth + 1); }
+        else { write_map(output, value, depth + 1); }
+    } else { reject(output, "unsupported_type", "JSON cannot represent a value of type " + kind + "."); }
+}
+
+fn new_line(output, depth) {
+    if (output["indent"] == "") { return; }
+    emit(output, "\n");
+    for (var level = 0; level < depth; level = level + 1) { emit(output, output["indent"]); }
+}
+
+fn separate(output, index, depth) {
+    if (index > 0) { emit(output, ","); }
+    new_line(output, depth);
+}
+
+fn write_list(output, values, depth) {
+    emit(output, "[");
+    for (var index = 0; index < length(values) && output["code"] == ""; index = index + 1) {
+        separate(output, index, depth);
+        write_value(output, values[index], depth);
+    }
+    if (length(values) > 0) { new_line(output, depth - 1); }
+    emit(output, "]");
+}
+
+fn write_map(output, values, depth) {
+    let braces = ["{", "}"];
+    let keys = map_keys(values);
+    var colon = ":";
+    if (output["indent"] != "") { colon = ": "; }
+    emit(output, braces[0]);
+    for (var index = 0; index < length(keys) && output["code"] == ""; index = index + 1) {
+        separate(output, index, depth);
+        write_string(output, keys[index]);
+        emit(output, colon);
+        write_value(output, values[keys[index]], depth);
+    }
+    if (length(keys) > 0) { new_line(output, depth - 1); }
+    emit(output, braces[1]);
+}
+
+// Quotes, backslashes, and control characters need escapes. Other characters
+// are written unchanged as UTF-8.
+
+fn write_string(output, value) {
+    let data = bytes_from_text(value);
+    var from = 0;
+    emit(output, "\"");
+    for (var at = 0; at < length(data); at = at + 1) {
+        let byte = data[at];
+        if (byte < 32 || byte == 34 || byte == 92) {
+            if (from < at) { emit(output, decoded(data, from, at)); }
+            emit(output, escaped(byte));
+            from = at + 1;
+        }
+    }
+    if (from < length(data)) { emit(output, decoded(data, from, length(data))); }
+    emit(output, "\"");
+}
+
+fn escaped(byte) {
+    if (byte == 34) { return "\\\""; }
+    if (byte == 92) { return "\\\\"; }
+    if (byte == 10) { return "\\n"; }
+    if (byte == 13) { return "\\r"; }
+    if (byte == 9) { return "\\t"; }
+    if (byte == 8) { return "\\b"; }
+    if (byte == 12) { return "\\f"; }
+    return "\\u00" + to_text(byte / 16) + text_slice("0123456789abcdef", byte % 16, byte % 16 + 1);
+}

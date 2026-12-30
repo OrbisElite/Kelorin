@@ -4,7 +4,7 @@
 
 ## Current delivery
 
-Compiler **0.13.0**, bytecode **4**, native value profile **3**. The 26 active
+Compiler **0.13.0**, bytecode **4**, native value profile **3**. The 31 active
 `.kn` bytecode-compiler components reproduce exact bytecode generations. The native
 driver in `compiler/native/main.kn` builds from a seed and reproduces native compiler
 executables without the bootstrap VM. It emits assembly from bounded relative
@@ -15,6 +15,8 @@ native generations; distinct service 256 MiB tier; `KELORIN_REQUIRE_LOCK`;
 atomic bytecode publish; LSP definition/references/formatting; brace-aware
 `kelorin format`; hardening corpus; Linux CI workflow + `linux-verify.sh`;
 checksummed packages + `sign-release.sh` + install/upgrade/rollback.
+The freelist and the service tier have since been replaced by a native tracing
+collector; see [native memory](docs/native-memory.md).
 Portal/Control Center remains deferred until an owner tag. See
 [release readiness](docs/release-readiness.md) and
 [compatibility gates](docs/compatibility-gates.md).
@@ -85,15 +87,15 @@ Public repository: `https://github.com/OrbisElite/Kelorin`. Public grammar packa
 
 Worldwide foundation delivered in-tree:
 
-- Broader native arena reclaim; coded diagnostics; host I/O; non-capturing functions
-- Editor **0.6.0** VSIX (colorful scopes + `kelorin lsp` client) —
-  `Packages/Kelorin-Language.vsix`; grammar synced to `OrbisElite/kelorin-textmate`
+- Native tracing collector; coded diagnostics; host I/O; non-capturing functions
+- Editor package **0.7.0** (`Packages/Kelorin-Language.vsix`) and files for other
+  editor families — see [editor support](docs/editor-support.md)
 - Five-minute start — `scripts/get-started.sh`, `docs/first-kn.md`
 - Public language repo stays offline-first; **kelorinlabs.com** Control Panel,
   developers portal, and landing live only in the private KelorinLabs-Platform
   monorepo (not shipped here)
 
-Next (language-first): freelist/service lifetime; richer LSP navigation; package
+Next (language-first): Linux evidence for the native collector; richer LSP navigation; package
 registry client; signed multi-host distribution; registry recognition with usage
 evidence. Deploy kelorinlabs.com only after the language release gate in
 `docs/release-readiness.md`. Keep suites green. See `docs/roadmap.md`.
@@ -104,8 +106,8 @@ The bootstrap compiler and bytecode VM are project-authored Rust. The native com
 host SDKs and the implementation languages required by their APIs. The removed
 reference interpreter is not included, and no Python source is shipped.
 
-Static typing, worker concurrency (draft only), a comprehensive standard library,
-debugger, package registry client, reclaiming GC, full-language native compilation,
+Static typing, parallel execution on several cores, a comprehensive standard library,
+debugger, package registry client, full-language native compilation,
 and mobile integration remain future work. No cross-language superiority benchmark,
 universal tool registration, or automatic installation is claimed. Robotics and
 hard real-time are not claimed until clock/lifetime/scheduling foundations are
@@ -130,7 +132,7 @@ in-thumbnail logo approximation was removed; live thumbnails retain source text
 and the KELORIN text badge. No Finder overlay extension was introduced.
 
 A local declarative editor package is supplied in Packages/Kelorin-Language.vsix
-(version 0.5.0). Language mappings, icon contributions, editing rules, and
+(version 0.7.0). Language mappings, icon contributions, editing rules, and
 representative grammar patterns pass automated checks. `.kn` icons now use the
 approved document artwork with the exterior Kelorin logo badge. An installed
 editor executable is unavailable on this host, so interactive installation and

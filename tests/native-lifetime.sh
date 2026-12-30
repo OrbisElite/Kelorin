@@ -3,8 +3,8 @@
 # KELORIN / Native lifetime acceptance
 #
 # File     : tests/native-lifetime.sh
-# Purpose  : Verify nested-block and loop arena reclaim under ordinary limits.
-# Contract : Non-escaping scopes finish; escaping growth still exhausts.
+# Purpose  : Verify how long values live around blocks, loops, and calls.
+# Contract : Values outlive the scope that made them exactly while reachable.
 #
 # © Orbis Elite, Inc.
 # ==========================================================================
@@ -82,26 +82,39 @@ fn main() {
 }
 SOURCE
 
-"$compiler" native emit "$work/nested_block_temps.kn" -o "$work/nested_block_temps.s" > /dev/null
-grep -F 'Lkn_reclaim_' "$work/nested_block_temps.s" > /dev/null
-passed nested_block_emits_reclaim
+# Values that leave their scope must survive a collection at every allocation.
 
-# Escaping growth must still fail (length or arena), without reclaim markers.
+cat > "$work/escaping.kn" <<'SOURCE'
+let registry = map();
+fn build(n) { let local = ["built" + to_text(n)]; return local; }
+fn store(n) { let local = "stored" + to_text(n); map_set(registry, "entry" + to_text(n), local); }
+fn main() {
+    var outer = []; var last = "";
+    for (var i = 0; i < 20; i = i + 1) {
+        { let inner = build(i); if (i % 2 == 0) { list_append(outer, inner); } else { outer = [outer, inner]; } }
+        { let text = "last" + to_text(i); last = text; if (i == 15) { break; } }
+        store(i);
+    }
+    print(last); print(outer[1][0]); print(outer[0][2 - 1][0]); print(length(registry)); print(registry["entry3"]);
+}
+SOURCE
+"$root/tests/native-stress.sh" native build "$work/escaping.kn" -o "$work/escaping"
+"$work/escaping" > "$work/native.out"
+"$compiler" run "$work/escaping.kn" > "$work/vm.out"
+cmp "$work/native.out" "$work/vm.out"
+passed escaping_values_survive
+
+# Growth that stays reachable still ends at a limit.
+
 cat > "$work/escape_grow.kn" <<'SOURCE'
 fn main() {
     var s = "x";
-    var i = 0;
-    while (i < 20) { s = s + s; i = i + 1; }
+    while (true) { s = s + s; }
 }
 SOURCE
-"$compiler" native emit "$work/escape_grow.kn" -o "$work/escape_grow.s" > /dev/null
-if grep -F 'Lkn_reclaim_' "$work/escape_grow.s" > /dev/null; then
-    printf 'escaping growth unexpectedly reclaimed\n' >&2
-    exit 1
-fi
 "$compiler" native build "$work/escape_grow.kn" -o "$work/escape_grow" > /dev/null
 if "$work/escape_grow" > "$work/out" 2> "$work/err"; then exit 1; fi
-grep -E 'native arena capacity exceeded|string length limit exceeded' "$work/err" > /dev/null
-passed escape_growth_still_exhausts
+grep -F 'string length limit exceeded' "$work/err" > /dev/null
+passed escaping_growth_still_stops
 
 printf 'Native lifetime acceptance passed (%s checks).\n' "$count"

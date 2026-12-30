@@ -1,0 +1,95 @@
+// ==========================================================================
+// KELORIN / Standard library vectors
+//
+// File     : tests/data/standard-library/vectors.kn
+// Purpose  : Compare library modules with independently computed vectors.
+// Contract : The working directory contains the vector files.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/json.kn" as json;
+import "../../../library/time.kn" as time;
+import "../../../library/csv.kn" as csv;
+import "../../../library/encoding.kn" as encoding;
+import "../../../library/random.kn" as random;
+import "../../../library/test.kn" as test;
+
+fn load(name) { return result_value(json.parse(result_value(file_read_text(name)))); }
+
+fn json_vectors(suite) {
+    let items = load("json-oracle.json");
+    for (var i = 0; i < length(items); i = i + 1) {
+        let label = "json " + to_text(i);
+        let parsed = json.parse(items[i][0]);
+        test.is_ok(suite, label, parsed);
+        let value = result_value(parsed);
+        test.equal(suite, label + " text", result_value(json.stringify(value)), items[i][1]);
+        let pretty = result_value(json.stringify_pretty(value, 3));
+        test.equal(suite, label + " pretty", result_value(json.parse(pretty)), value);
+    }
+}
+
+fn date_vectors(suite) {
+    let items = load("dates.json");
+    for (var i = 0; i < length(items); i = i + 1) {
+        let item = items[i];
+        test.equal(suite, item[2], result_value(time.format_iso(item[0], item[1])), item[2]);
+        test.equal(suite, item[2] + " parse", result_value(time.parse_iso(item[2])), item[0]);
+        let fields = result_value(time.from_unix_ms(item[0], item[1]));
+        test.equal(suite, item[2] + " weekday", fields["weekday"], item[3]);
+        test.equal(suite, item[2] + " back", result_value(time.to_unix_ms(fields)), item[0]);
+    }
+}
+
+fn csv_vectors(suite) {
+    let items = load("csv-oracle.json");
+    for (var i = 0; i < length(items); i = i + 1) {
+        let label = "csv " + to_text(i);
+        test.equal(suite, label, result_value(csv.parse(items[i][1])), items[i][0]);
+        test.equal(suite, label + " quoted", result_value(csv.parse(items[i][2])), items[i][0]);
+        test.equal(suite, label + " back", result_value(csv.parse(csv.write(items[i][0]))), items[i][0]);
+    }
+}
+
+fn encoding_vectors(suite) {
+    let items = load("bytes-oracle.json");
+    for (var i = 0; i < length(items); i = i + 1) {
+        let label = "bytes " + to_text(i);
+        let data = result_value(encoding.hex_decode(items[i][0]));
+        test.equal(suite, label + " hex", encoding.hex_encode(data), items[i][0]);
+        test.equal(suite, label + " base64", encoding.base64_encode(data), items[i][1]);
+        test.equal(suite, label + " url", encoding.base64url_encode(data), items[i][2]);
+        test.equal(suite, label + " back", result_value(encoding.base64_decode(items[i][1])), data);
+        test.equal(suite, label + " url back", result_value(encoding.base64url_decode(items[i][2])), data);
+    }
+    let queries = load("query-oracle.json");
+    for (var i = 0; i < length(queries); i = i + 1) {
+        let label = "query " + to_text(i);
+        test.equal(suite, label, encoding.query_encode(queries[i][0]), queries[i][1]);
+        test.equal(suite, label + " back", result_value(encoding.query_decode(queries[i][1])), queries[i][0]);
+        test.equal(suite, label + " form", result_value(encoding.query_decode(queries[i][2])), queries[i][0]);
+    }
+}
+
+fn random_vectors(suite) {
+    let items = load("random-oracle.json");
+    for (var i = 0; i < length(items); i = i + 1) {
+        let label = "seed " + to_text(items[i][0]);
+        let source = random.seeded(items[i][0]);
+        for (var k = 0; k < 5; k = k + 1) { test.equal(suite, label, random.next_integer(source, 0, 4294967086), items[i][1][k]); }
+        for (var k = 0; k < 8; k = k + 1) { test.equal(suite, label, random.next_integer(source, 1, 6), items[i][2][k]); }
+        for (var k = 0; k < 3; k = k + 1) { test.equal(suite, label, random.next_integer(source, -500000000000000, 499999999999999), items[i][3][k]); }
+        for (var k = 0; k < 3; k = k + 1) { test.equal(suite, label, random.next_float(source), items[i][4][k]); }
+    }
+}
+
+fn main() {
+    let suite = test.suite("vectors");
+    json_vectors(suite);
+    date_vectors(suite);
+    csv_vectors(suite);
+    encoding_vectors(suite);
+    random_vectors(suite);
+    test.finish(suite);
+}

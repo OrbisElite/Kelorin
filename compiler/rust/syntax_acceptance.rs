@@ -120,6 +120,42 @@ fn retained_parser_matches_bootstrap_acceptance() {
         "if (true) fn f(){}",
         "fn f() { export let x=1; }",
         "import \"x.txt\" as x;",
+        "for (;;) { break; }",
+        "for (var i = 0; i < 3; i = i + 1) { if (i == 1) continue; }",
+        "for (x = 1; x < 2;) ;",
+        "for (let i = 0;;) fn f() { return i; }",
+        "while (true) { { break; } }",
+        "break;",
+        "continue;",
+        "while (true) { fn f() { break; } }",
+        "fn f() { for (;;) { return; } }",
+        "for (;;) { } break;",
+        "for (var i = 0; i < 3) { }",
+        "for (var i = 0; i < 3; i = i + 1;) { }",
+        "for (export let i = 0;;) { }",
+        "for () { }",
+        "while (true) { break }",
+        "let break = 1;",
+        "let m = {};",
+        "let m = {\"a\": 1, \"b\": {\"c\": [2]}};",
+        "{\"a\": 1};",
+        "let m = {\"a\": 1,};",
+        "let m = {\"a\" 1};",
+        "let m = {\"a\": };",
+        "let m = {: 1};",
+        "let m = {\"a\": 1;",
+        "f({})[0];",
+        "a: 1;",
+        "let x = 1.5;",
+        "let x = -0.25e-3;",
+        "let x = 1e5;",
+        "let x = 1.;",
+        "let x = .5;",
+        "let x = 1e;",
+        "let x = 1e+;",
+        "let x = 1.5.2;",
+        "let x = 1e999;",
+        "let x = 1.5e3.y;",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -143,7 +179,7 @@ fn retained_parser_matches_bootstrap_acceptance() {
         let expected = crate::frontend::compile(Path::new(&input)).is_ok();
         fixture.assert_acceptance(source, expected);
     }
-    assert_eq!(cases.len(), 109);
+    assert_eq!(cases.len(), 145);
 }
 
 #[test]

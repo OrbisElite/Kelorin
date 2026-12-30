@@ -17,11 +17,16 @@ export fn codes() {
     map_set(table, "assertion", "assertion");
     map_set(table, "call_limit", "call_limit");
     map_set(table, "execution_limit", "execution_limit");
+    map_set(table, "invalid_limit", "invalid_limit");
     map_set(table, "capacity", "capacity");
     map_set(table, "bounds", "bounds");
     map_set(table, "type", "type");
     map_set(table, "arity", "arity");
     map_set(table, "import", "import");
+    map_set(table, "deadlock", "deadlock");
+    map_set(table, "task_limit", "task_limit");
+    map_set(table, "memory", "memory");
+    map_set(table, "network", "network");
     map_set(table, "native_profile", "native_profile");
     return table;
 }

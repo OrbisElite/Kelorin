@@ -1,0 +1,189 @@
+// ==========================================================================
+// KELORIN / Task
+//
+// File     : library/task.kn
+// Purpose  : Limit time, pass values between tasks, and manage groups of them.
+// Contract : Tasks share one thread. Waiting returns the error codes cancelled
+//            and timed_out like the built-in operations; see docs/concurrency.md.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+// Let the running task wait for at most ms milliseconds from now, unless an
+// earlier deadline already applies. Return the previous deadline and pass it to
+// task_deadline afterwards.
+
+export fn limit_time(ms) {
+    assert(ms >= 0 && ms <= 86400000);
+    let previous = task_deadline(0);
+    // The current millisecond has partly passed already.
+    var moment = clock_monotonic_ms() + ms + 1;
+    if (previous > 0 && previous < moment) { moment = previous; }
+    task_deadline(moment);
+    return previous;
+}
+
+// Call operation(argument), which returns a result, under a time limit. Every
+// wait inside it shares the limit and then returns the error code timed_out.
+
+export fn within(ms, operation, argument) {
+    let previous = limit_time(ms);
+    let outcome = operation(argument);
+    task_deadline(previous);
+    return outcome;
+}
+
+fn join(task) { return task_join(task); }
+
+// Wait for a task for at most ms milliseconds. The task continues afterwards.
+
+export fn join_within(ms, task) { return within(ms, join, task); }
+
+// Tasks that wait for the same condition, in order. Numbers only grow, so
+// finding the first task that still waits is cheap.
+
+fn waiters() { return {"first": 0, "next": 0, "tasks": {}}; }
+
+fn wake_first(waiting) {
+    while (waiting["first"] < waiting["next"]) {
+        let key = to_text(waiting["first"]);
+        map_set(waiting, "first", waiting["first"] + 1);
+        if (map_has(waiting["tasks"], key)) {
+            let chosen = waiting["tasks"][key];
+            map_remove(waiting["tasks"], key);
+            task_wake(chosen);
+            return;
+        }
+    }
+}
+
+fn wake_all(waiting) { while (length(waiting["tasks"]) > 0) { wake_first(waiting); } }
+
+// Wait for a turn. A wake can also have another cause, so callers check their
+// condition again. A task that was chosen but gives up passes its turn on.
+
+fn wait_turn(waiting) {
+    let key = to_text(waiting["next"]);
+    map_set(waiting, "next", waiting["next"] + 1);
+    map_set(waiting["tasks"], key, task_current());
+    let outcome = task_wait();
+    if (map_has(waiting["tasks"], key)) { map_remove(waiting["tasks"], key); }
+    else if (!result_is_ok(outcome)) { wake_first(waiting); }
+    return outcome;
+}
+
+// Create a channel that holds up to capacity values, at least one. Values leave
+// in the order in which they were sent.
+
+export fn channel(capacity) {
+    assert(type_of(capacity) == "integer" && capacity > 0);
+    let slots = {};
+    return {"capacity": capacity, "first": 0, "slots": slots, "next": 0, "closed": false, "senders": waiters(), "receivers": waiters()};
+}
+
+export fn channel_size(channel) { return length(channel["slots"]); }
+
+fn closed() { return result_error("channel_closed", "The channel is closed."); }
+
+// Send without waiting. Codes: channel_full and channel_closed.
+
+export fn try_send(channel, value) {
+    if (channel["closed"]) { return closed(); }
+    if (length(channel["slots"]) >= channel["capacity"]) { return result_error("channel_full", "The channel is full."); }
+    map_set(channel["slots"], to_text(channel["next"]), value);
+    map_set(channel, "next", channel["next"] + 1);
+    wake_first(channel["receivers"]);
+    return result_ok(true);
+}
+
+// Receive without waiting. Codes: channel_empty, and channel_closed once no
+// value is left.
+
+export fn try_receive(channel) {
+    if (length(channel["slots"]) == 0) {
+        if (channel["closed"]) { return closed(); }
+        return result_error("channel_empty", "The channel is empty.");
+    }
+    let key = to_text(channel["first"]);
+    let value = channel["slots"][key];
+    map_remove(channel["slots"], key);
+    map_set(channel, "first", channel["first"] + 1);
+    wake_first(channel["senders"]);
+    return result_ok(value);
+}
+
+// Send a value, waiting while the channel is full. Codes: channel_closed,
+// cancelled, and timed_out; the value was not sent then.
+
+export fn send(channel, value) {
+    while (true) {
+        let sent = try_send(channel, value);
+        if (result_is_ok(sent) || result_code(sent) != "channel_full") { return sent; }
+        let turn = wait_turn(channel["senders"]);
+        if (!result_is_ok(turn)) { return turn; }
+    }
+}
+
+// Receive the next value in a result, waiting while the channel is empty. A
+// closed channel first gives out the values it still holds. Codes:
+// channel_closed, cancelled, and timed_out.
+
+export fn receive(channel) {
+    while (true) {
+        let received = try_receive(channel);
+        if (result_is_ok(received) || result_code(received) != "channel_empty") { return received; }
+        let turn = wait_turn(channel["receivers"]);
+        if (!result_is_ok(turn)) { return turn; }
+    }
+}
+
+// Refuse further values and wake every task that waits on the channel.
+
+export fn close(channel) {
+    map_set(channel, "closed", true);
+    wake_all(channel["senders"]);
+    wake_all(channel["receivers"]);
+}
+
+// Create a group of tasks that end together.
+
+export fn group() { return {"tasks": []}; }
+
+// Start operation(argument) as a task of the group and return the task.
+
+export fn start(group, operation, argument) {
+    let started = task_spawn(operation, argument);
+    list_append(group["tasks"], started);
+    return started;
+}
+
+// Wait for every task and return their values in starting order. When the caller
+// is cancelled or times out, the tasks continue; use cancel_all to end them.
+
+export fn wait_all(group) {
+    let values = [];
+    for (var index = 0; index < length(group["tasks"]); index = index + 1) {
+        let joined = task_join(group["tasks"][index]);
+        if (!result_is_ok(joined)) { return joined; }
+        list_append(values, result_value(joined));
+    }
+    map_set(group, "tasks", []);
+    return result_ok(values);
+}
+
+// Cancel every task and wait until all have ended, whatever happens to the
+// caller meanwhile. A task that ignores its cancellation delays the return.
+
+export fn cancel_all(group) {
+    let tasks = group["tasks"];
+    let previous = task_deadline(0);
+    var interrupted = false;
+    for (var index = 0; index < length(tasks); index = index + 1) { task_cancel(tasks[index]); }
+    for (var next = 0; next < length(tasks); next = next + 1) {
+        while (!result_is_ok(task_join(tasks[next]))) { interrupted = true; }
+    }
+    map_set(group, "tasks", []);
+    task_deadline(previous);
+    // Keep a cancellation of the caller for its next wait.
+    if (interrupted) { task_cancel(task_current()); }
+}

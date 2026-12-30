@@ -134,13 +134,15 @@ Language surface: [LANGUAGE_SPECIFICATION.md](LANGUAGE_SPECIFICATION.md)
 | Bytecode | Deterministic format-4 programs; source and saved bytecode share one runtime |
 | Self-hosting | Kelorin-authored compiler core with exact multi-generation bytecode reproduction |
 | Native | Bounded native emission; native compiler seed can rebuild without the bytecode VM |
-| Identity | `.kn` document artwork with exterior Kelorin logo; editor package **0.6.0** |
-| Host I/O | env, stdio bytes, clock/sleep, blocking TCP; thin `library/{env,time,net,files}.kn` |
-| Editor | Colorful TextMate grammar + optional `kelorin lsp` diagnostics via VSIX |
+| Identity | `.kn` document artwork with exterior Kelorin logo; editor package **0.7.0** |
+| Host I/O | env, stdio bytes, clock/sleep, TCP; thin `library/{env,net,files}.kn` |
+| Tasks | Cooperative tasks on one thread, deadlines, cancellation, channels; see [tasks and timeouts](docs/concurrency.md) |
+| Standard library | JSON, CSV, dates, encodings, paths, seeded random, plain HTTP, tasks, tests; see [reference](docs/standard-library.md) |
+| Editor | Colorful grammar + optional `kelorin lsp` diagnostics via VSIX |
 
 **Five-minute start:** `sh scripts/get-started.sh` then [docs/first-kn.md](docs/first-kn.md).
 
-Still deliberate future work: full static typing, worker concurrency, package
+Still deliberate future work: full static typing, parallel execution on several cores, package
 registry client, marketplace publication, and complete visual acceptance on every
 supported desktop host. Public `kelorinlabs.com` (www / Control Panel / developers)
 lives in a **private** Orbis Elite platform repository—not in this language tree.
@@ -196,7 +198,7 @@ and a transparent exterior logo badge at the lower right
 
 | Surface | Package |
 | --- | --- |
-| Editor recognition | `Packages/Kelorin-Language.vsix` — grammar, snippets, document icons |
+| Editor recognition | `Packages/Kelorin-Language.vsix` — grammar, snippets, document icons; [other editors](docs/editor-support.md) |
 | Desktop adapters | Application bundle, shell provider, and file-type integration |
 | Brand gallery | [Gallery](Assets/Gallery/index.html) · [Package guide](Assets/Gallery/guide.html) |
 
@@ -222,6 +224,8 @@ fn main() {
 ```sh
 ./build/kelorin run examples/modules/main.kn
 ./build/kelorin run examples/data/main.kn
+./build/kelorin run examples/library/orders.kn -- examples/library/orders.json
+./build/kelorin run examples/library/report.kn -- examples/library/sales.csv
 ./build/kelorin project run examples/project
 ./build/kelorin project test examples/project
 ```
@@ -248,10 +252,10 @@ Acceptance records: [docs/native-acceptance.md](docs/native-acceptance.md) ·
 
 | Group | Documents |
 | --- | --- |
-| Language | [Specification](LANGUAGE_SPECIFICATION.md) · [Modules](docs/modules.md) · [Built-ins](docs/builtins.md) · [Collections](docs/collections.md) · [Results & files](docs/results-and-files.md) · [Projects](docs/projects.md) |
+| Language | [Specification](LANGUAGE_SPECIFICATION.md) · [Modules](docs/modules.md) · [Built-ins](docs/builtins.md) · [Checking](docs/checking.md) · [Collections](docs/collections.md) · [Standard library](docs/standard-library.md) · [Results & files](docs/results-and-files.md) · [Projects](docs/projects.md) |
 | Compiler | [Design](COMPILER_DESIGN.md) · [Generations](docs/compiler-generations.md) · [Kelorin compiler](docs/kelorin-compiler.md) · [Native backend](docs/native-backend.md) · [Self-hosting](docs/self-hosting.md) |
 | Engineering | [Foundation](Kelorin_Foundation.md) · [Building](docs/building.md) · [Guide](docs/engineering-guide.md) · [Release readiness](docs/release-readiness.md) · [Release notes](docs/release-notes.md) · [Status](DEVELOPMENT_STATUS.md) · [Diagnostics plan](docs/diagnostics-plan.md) · [Native lifetime plan](docs/native-lifetime-plan.md) |
-| Identity | [Source support](LANGUAGE_SUPPORT.md) · [Desktop & editor](docs/desktop-and-editor.md) · [File icons](docs/file-icons.md) · [Language recognition](docs/github-language-recognition.md) · [Website & i18n](docs/website-and-i18n.md) · [Docs site](site/index.html) · [Gallery](Assets/Gallery/index.html) · [Brand guide](Assets/Gallery/guide.html) |
+| Identity | [Source support](LANGUAGE_SUPPORT.md) · [Desktop & editor](docs/desktop-and-editor.md) · [File icons](docs/file-icons.md) · [Language recognition](docs/language-recognition.md) · [Website & i18n](docs/website-and-i18n.md) · [Docs site](site/index.html) · [Gallery](Assets/Gallery/index.html) · [Brand guide](Assets/Gallery/guide.html) |
 
 | Path | Role |
 | --- | --- |
@@ -268,7 +272,7 @@ identity, and release direction. English is the reference language for
 documentation, interfaces, diagnostics, and examples.
 
 This repository is **public**. Language direction remains with the project
-steward, Orbis Elite, Inc. The MIT TextMate grammar for `.kn` recognition is
+steward, Orbis Elite, Inc. The MIT grammar for `.kn` recognition is
 published separately at [OrbisElite/kelorin-textmate](https://github.com/OrbisElite/kelorin-textmate).
 Multilingual documentation preview: [site/index.html](site/index.html).
 

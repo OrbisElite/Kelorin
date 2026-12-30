@@ -1,0 +1,17 @@
+// ==========================================================================
+// KELORIN / Time
+//
+// File     : library/time.kn
+// Purpose  : Thin wrappers around host clock and sleep builtins.
+// Contract : clock_now_ms is wall-clock Unix epoch milliseconds.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+export fn now_ms() {
+    return clock_now_ms();
+}
+
+export fn sleep(ms) {
+    return sleep_ms(ms);
+}

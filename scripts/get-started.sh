@@ -19,7 +19,7 @@ make engine
 printf '\nRunning examples/functions.kn...\n'
 ./build/kelorin run examples/functions.kn
 
-printf '\nInstall editor colors (Cursor / VS Code):\n'
+printf '\nInstall editor colors (any editor that accepts VSIX packages):\n'
 printf '  Extensions: Install from VSIX → Packages/Kelorin-Language.vsix\n'
 printf '  Then open any .kn file and confirm language mode is Kelorin.\n'
 printf '\nOptional LSP diagnostics:\n'

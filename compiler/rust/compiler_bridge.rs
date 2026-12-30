@@ -119,7 +119,7 @@ fn export(
         Value::Unit => Data::Unit,
         Value::Int(value) => Data::Integer(*value),
         Value::Bool(value) => Data::Boolean(*value),
-        Value::Text(value) => {
+        Value::Text(value, _) => {
             budget.charge(machine, depth, value.len())?;
             Data::Text(value.to_string())
         }

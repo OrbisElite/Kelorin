@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "kelorin": {
+      "command": ["kelorin", "lsp"],
+      "rootIndicationFileNames": ["kelorin.project"],
+      "highlightingModeRegex": "^Kelorin$"
+    }
+  }
+}

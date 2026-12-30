@@ -1,0 +1,28 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: Failing checks
+//
+// File     : tests/data/standard-library/failing.kn
+// Purpose  : Prove that failed checks are explained and stop the program.
+// Contract : This program must fail; the driver compares its error output.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/test.kn" as test;
+
+fn main() {
+    let suite = test.suite("failing");
+    test.is_true(suite, "true", false);
+    test.is_false(suite, "false", true);
+    test.equal(suite, "types", 1, 1.0);
+    test.equal(suite, "nested", {"a": [1, "b\n"]}, {"a": [1, "c"]});
+    test.not_equal(suite, "same", [1], [1]);
+    test.near(suite, "near", 1.0, 2.0, 0.5);
+    test.is_ok(suite, "ok", result_error("broken", "It broke."));
+    test.is_error(suite, "code", result_error("broken", "It broke."), "other");
+    test.is_error(suite, "success", result_ok(1), "other");
+    test.equal(suite, "passes", [1, {"a": result_ok(2.5)}], [1, {"a": result_ok(2.5)}]);
+    test.near(suite, "passes too", 1.0, 1.25, 0.5);
+    test.finish(suite);
+    print("unreachable");
+}

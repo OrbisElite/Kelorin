@@ -15,8 +15,35 @@ import "capacity.kn" as capacity;
 
 import "diagnostics.kn" as diagnostics;
 
-let words = ["fn", "let", "var", "if", "else", "while", "return",
-            "true", "false", "import", "as", "export"];
+fn reserved() {
+    let names = ["fn", "let", "var", "if", "else", "while", "return",
+                "true", "false", "import", "as", "export", "break", "continue", "for"];
+    let table = map();
+    var index = 0;
+    while (index < length(names)) { map_set(table, names[index], true); index = index + 1; }
+    return table;
+}
+
+let words = reserved();
+
+// Byte classes: 1 continues a name, 2 is a digit, 3 is punctuation, 0 is neither.
+
+fn mark(table, text, class) {
+    let data = bytes_from_text(text);
+    var index = 0;
+    while (index < length(data)) { list_set(table, data[index], class); index = index + 1; }
+}
+
+fn classify() {
+    let table = [];
+    while (length(table) < 256) { list_append(table, 0); }
+    mark(table, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_", 1);
+    mark(table, "0123456789", 2);
+    mark(table, "(){}[];:,.+-*/%!<>=", 3);
+    return table;
+}
+
+let classes = classify();
 
 // Decoded string values are separate from their original source byte spans.
 
@@ -47,31 +74,128 @@ fn advance(state) {
     return value;
 }
 
-fn letter(value) {
-    return (value >= 65 && value <= 90) ||
-        (value >= 97 && value <= 122) || value == 95;
+// Skip spaces and comments with local positions, then publish them once.
+
+fn skip(state) {
+    let source = state["source"];
+    let size = length(source);
+    var position = state["position"];
+    var line = state["line"];
+    var origin = position - state["column"];
+    var skipping = true;
+    while (skipping && position < size) {
+        let value = source[position];
+        if (value == 32) { position = position + 1; }
+        else if (value == 10) { origin = position; position = position + 1; line = line + 1; }
+        else if (value == 9 || value == 13) { position = position + 1; }
+        else if (value == 47 && position + 1 < size && source[position + 1] == 47) {
+            while (position < size && source[position] != 10) { position = position + 1; }
+        } else { skipping = false; }
+    }
+    map_set(state, "position", position);
+    map_set(state, "line", line);
+    map_set(state, "column", position - origin);
 }
 
-fn digit(value) { return value >= 48 && value <= 57; }
+// Advance within one line.
+
+fn move(state, position) {
+    map_set(state, "column", state["column"] + position - state["position"]);
+    map_set(state, "position", position);
+}
+
+// Names and digits never contain a line break, so only the column advances.
+
+fn span(state, digits) {
+    let source = state["source"];
+    let size = length(source);
+    let start = state["position"];
+    var position = start + 1;
+    var more = true;
+    while (more && position < size) {
+        let class = classes[source[position]];
+        more = class == 2 || (class == 1 && !digits);
+        if (more) { position = position + 1; }
+    }
+    move(state, position);
+    return decoded(state, start, position);
+}
 
 fn decoded(state, start, end) {
     return result_value(bytes_to_text(bytes_slice(state["source"], start, end)));
 }
 
+// A fraction or exponent needs a digit after its marker; otherwise the marker
+// belongs to the next token.
+
+fn number(state, line, column) {
+    let start = state["position"];
+    var text = span(state, true);
+    var kind = "integer";
+    if (peek(state, 0) == 46 && classes[peek(state, 1)] == 2) {
+        move(state, state["position"] + 1);
+        span(state, true);
+        kind = "float";
+    }
+    let marker = peek(state, 0);
+    if (marker == 101 || marker == 69) {
+        var width = 1;
+        if (peek(state, 1) == 43 || peek(state, 1) == 45) { width = 2; }
+        if (classes[peek(state, width)] == 2) {
+            move(state, state["position"] + width);
+            span(state, true);
+            kind = "float";
+        }
+    }
+    if (kind == "float") { text = decoded(state, start, state["position"]); }
+    return token(kind, text, line, column);
+}
+
 fn failure(code, message) { return result_error(code, message); }
 
-fn scan(state) {
-    var skipping = true;
-    while (skipping) {
-        var value = peek(state, 0);
-        while (value == 32 || value == 9 || value == 13 || value == 10) {
+// Failures leave the position immediately after the character that caused them.
+
+fn literal(state, line, column) {
+    let source = state["source"];
+    let size = length(source);
+    let contents = [];
+    var position = state["position"] + 1;
+    while (position < size && source[position] != 34) {
+        var value = source[position];
+        if (value == 10 || value == 13) {
+            move(state, position);
             advance(state);
-            value = peek(state, 0);
+            return failure("line_break", "String contains an unescaped line break.");
         }
-        if (value == 47 && peek(state, 1) == 47) {
-            while (peek(state, 0) != 0 && peek(state, 0) != 10) { advance(state); }
-        } else { skipping = false; }
+        position = position + 1;
+        if (value == 92) {
+            if (position >= size) {
+                move(state, position);
+                return failure("escape", "Unterminated escape sequence.");
+            }
+            value = source[position];
+            if (value == 110) { value = 10; }
+            else if (value == 114) { value = 13; }
+            else if (value == 116) { value = 9; }
+            else if (value != 92 && value != 34) {
+                move(state, position);
+                advance(state);
+                return failure("escape", "Unknown string escape.");
+            }
+            position = position + 1;
+        }
+        list_append(contents, value);
     }
+    if (position >= size) {
+        move(state, position);
+        return failure("string", "Unterminated string.");
+    }
+    move(state, position + 1);
+    return result_ok(token("text", result_value(bytes_to_text(bytes(contents))), line, column));
+}
+
+fn scan(state) {
+    skip(state);
     let line = state["line"];
     let column = state["column"];
     let start = state["position"];
@@ -80,64 +204,21 @@ fn scan(state) {
     map_set(state, "start_column", column);
     let first = peek(state, 0);
     if (first == 0) { return result_ok(token("end", "", line, column)); }
-    if (letter(first)) {
-        while (letter(peek(state, 0)) || digit(peek(state, 0))) { advance(state); }
-        let text = decoded(state, start, state["position"]);
-
+    let class = classes[first];
+    if (class == 1) {
+        let text = span(state, false);
         var kind = "name";
-        var index = 0;
-        while (index < length(words)) {
-            if (words[index] == text) { kind = text; }
-            index = index + 1;
-        }
+        if (map_has(words, text)) { kind = text; }
         return result_ok(token(kind, text, line, column));
     }
-    if (digit(first)) {
-        while (digit(peek(state, 0))) { advance(state); }
-        return result_ok(token("integer", decoded(state, start, state["position"]), line, column));
-    }
-    if (first == 34) {
-        advance(state);
-        let contents = [];
-        while (peek(state, 0) != 0 && peek(state, 0) != 34) {
-            var value = advance(state);
-            if (value == 10 || value == 13) {
-                return failure("line_break", "String contains an unescaped line break.");
-            }
-            if (value == 92) {
-                if (peek(state, 0) == 0) {
-                    return failure("escape", "Unterminated escape sequence.");
-                }
-                value = advance(state);
-                if (value == 110) { value = 10; }
-                else if (value == 114) { value = 13; }
-                else if (value == 116) { value = 9; }
-                else if (value != 92 && value != 34) {
-                    return failure("escape", "Unknown string escape.");
-                }
-            }
-            list_append(contents, value);
-        }
-        if (peek(state, 0) == 0) { return failure("string", "Unterminated string."); }
-        advance(state);
-        let text = result_value(bytes_to_text(bytes(contents)));
-        return result_ok(token("text", text, line, column));
-    }
-    advance(state);
-    var combined = false;
-    if (peek(state, 0) == 61 &&
-        (first == 61 || first == 33 || first == 60 || first == 62)) {
-        advance(state);
-        combined = true;
-    } else if ((first == 38 && peek(state, 0) == 38) ||
-        (first == 124 && peek(state, 0) == 124)) {
-        advance(state);
-        combined = true;
-    }
-    if (first > 127) { return failure("character", "Unexpected character."); }
-    if (!combined && !text_contains("(){}[];,.+-*/%!<>=", result_value(bytes_to_text(bytes([first]))))) {
-        return failure("character", "Unexpected character.");
-    }
+    if (class == 2) { return result_ok(number(state, line, column)); }
+    if (first == 34) { return literal(state, line, column); }
+    let next = peek(state, 1);
+    var width = 1;
+    if ((next == 61 && (first == 61 || first == 33 || first == 60 || first == 62)) ||
+        (next == first && (first == 38 || first == 124))) { width = 2; }
+    move(state, start + width);
+    if (first > 127 || (width == 1 && class != 3)) { return failure("character", "Unexpected character."); }
     let text = decoded(state, start, state["position"]);
     return result_ok(token(text, text, line, column));
 }

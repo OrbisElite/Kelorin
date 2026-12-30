@@ -18,13 +18,13 @@ release gate is green.
 | --- | --- | --- |
 | Compiler core | Bytecode and native reproduction; application parity; `kelorin identity`; hardening corpus | Broader compatibility policy across more hosts |
 | Diagnostics | Spans + codes; JSON; project multi-diagnostic aggregate; import-site codes | Exhaustive import-site coverage in every frontend path |
-| Memory | Watermark + freelist hybrid + ordinary/service/compiler tiers | Optional tracing / cycle policy (explicit non-goal for 0.13) |
+| Memory | Tracing collectors in the VM and native output; stress and bounded-size suites on Intel Mac | The same suites on Linux; measured pause times |
 | File boundary | Atomic publish; crash/recovery tests; `KELORIN_REQUIRE_LOCK` | Registry-backed lock generation |
 | Toolchain | Linux 1.75.0 and Intel Mac pinned 1.99.1 acceptance | Broader host matrix and release signing identity |
 | Targets | Linux and Intel Mac native execution; both assembly targets | Further architectures and backends |
 | Distribution | Source + binary package scripts; checksum; install/upgrade/rollback drill | Signed binaries when Orbis Elite signing identity is configured |
-| Desktop/editor | VSIX 0.6.7+; Cocoa UTI adapters; hygiene formatter | Interactive icon/preview acceptance on every supported host |
-| Ecosystem | LSP + format + lock verify; Linguist kit gated on usage | Registry client; full formatter; debugger; upstream detection |
+| Desktop/editor | Editor package 0.7.0; Cocoa UTI adapters; hygiene formatter | Interactive icon/preview acceptance on every supported host |
+| Ecosystem | LSP + format + lock verify; registry kit gated on usage | Registry client; full formatter; debugger; upstream detection |
 | Robotics/humanoids | Intended application domain | Hardware, timing, fault handling and system-level safety evidence |
 
 The Rust bootstrap remains available for seed recovery and bytecode execution.
@@ -48,7 +48,7 @@ operational. See [building](building.md) and [acceptance](native-acceptance.md).
 - [x] Linux evidence path: `.github/workflows/linux-verify.yml` + `scripts/linux-verify.sh` (run when Docker/CI available)
 - [ ] `make test-reference` green where required (record per host)
 - [x] `kelorin identity --json` matches docs / Cargo.toml version (`0.13.0` / bytecode 4 / native 3)
-- [x] Native lifetime + active freelist growth reclaim + service 256 MiB + diagnostics suites green
+- [x] Native collector, lifetime, storage reuse, service profile and diagnostics suites green on Intel Mac
 - [x] `scripts/package-release.sh` / `package-binary.sh` / `sign-release.sh` / `install-verify.sh`
 - [x] LSP definition / references / formatting active (`tests/navigate.sh`)
 - [x] Editor VSIX installs and `.kn` language mode is Kelorin

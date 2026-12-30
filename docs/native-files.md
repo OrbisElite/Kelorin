@@ -15,11 +15,11 @@ Linux x86-64 and Intel macOS. Current execution verification is Linux only.
 
 | Operation | Success | Boundary |
 | --- | --- | --- |
-| `file_read_text(path)` | Result containing text | Regular file, valid UTF-8, no NUL, at most 65,536 bytes |
-| `file_read_bytes(path)` | Result containing bytes | Regular file, at most 65,536 bytes |
+| `file_read_text(path)` | Result containing text | Regular file, valid UTF-8, no NUL, at most 64 MiB |
+| `file_read_bytes(path)` | Result containing bytes | Regular file, at most 64 MiB |
 | `file_write_text(path, value)` | Result containing unit | Text payload, fresh destination |
 | `file_write_bytes(path, value)` | Result containing unit | Byte payload, fresh destination |
-| `file_write_parts(path, parts)` | Result containing unit | Text-only list, concatenation at most 8 MiB |
+| `file_write_parts(path, parts)` | Result containing unit | Text-only list, concatenation at most 64 MiB |
 | `path_canonical(path)` | Result containing text | Existing path, resolved text at most 4,096 bytes |
 | `process_arguments()` | Fresh list of text | Excludes executable name; at most 256 arguments |
 
@@ -33,8 +33,8 @@ scalars. Arguments and paths are not shell commands and are not shell-expanded.
 
 The native reader opens without blocking on a FIFO, inspects the opened descriptor,
 and rejects nonregular files. It checks size before reading, handles interrupted
-and short reads, and checks the final length. Its bounded stack buffer is copied
-into arena storage only after the descriptor has been closed. Length changes fail;
+and short reads, and checks the final length. It reads directly into the
+storage of the new value, which is returned only after the descriptor is closed. Length changes fail;
 same-size concurrent edits are not detectable and no snapshot consistency is promised.
 Symlinks are followed when reading. Canonicalization also follows filesystem links.
 
@@ -81,7 +81,7 @@ header; use the matching updated runtime. Rebuild saved compiler generations.
 ./build/kelorin execute program.kbc -- first second
 ```
 
-Existing VM byte reads retain their 1 MiB ceiling; native byte reads are 64 KiB.
+VM and native file sizes share the same 64 MiB ceiling.
 Existing VM text/byte writers retain create-new streaming semantics: a failure can
 leave a partial new destination. The new VM fragment writer stages and publishes
 without replacement. Native output writers all use staged publication. Error

@@ -83,7 +83,18 @@ reject unknown 'print(missing);' 'undefined name'
 reject duplicate 'let a=1;let a=2;' 'already defined'
 reject parameter 'fn f(a,a){return a;}' 'duplicate parameter'
 reject call_limit 'fn f(){return f();}f();' 'call depth limit'
+accept long_loop 'var i=0;while(i<1000000){i=i+1;}print(i);' '1000000'
+accept deep_recursion 'fn depth(n){if(n==0)return 0;return 1+depth(n-1);}print(depth(1500));' '1500'
+KELORIN_STEP_LIMIT=1000000; export KELORIN_STEP_LIMIT
 reject instruction_limit 'while(true){}' 'instruction budget'
+KELORIN_STEP_LIMIT=none
+reject invalid_step_limit 'print(1);' 'KELORIN_STEP_LIMIT must be a positive integer'
+unset KELORIN_STEP_LIMIT
+accept reclaimed 'var i=0;while(i<200000){let a=["x"+"y",map()];map_set(a[1],"a",a);i=i+1;}print(i);' '200000'
+KELORIN_MEMORY_LIMIT_MIB=8; export KELORIN_MEMORY_LIMIT_MIB
+accept reclaimed_small 'var i=0;while(i<200000){let a=["x"+"y",map()];map_set(a[1],"a",a);i=i+1;}print(i);' '200000'
+reject retained 'let all=[];while(true){let a=map();map_set(a,"k",all);list_append(all,[a,[1,2,3]]);}' 'limit exceeded'
+unset KELORIN_MEMORY_LIMIT_MIB
 reject malformed_escape 'print("\\q");' 'unknown string escape'
 reject literal 'print(9223372036854775808);' 'out of range'
 printf '\377' > "$temporary/encoding.kn"

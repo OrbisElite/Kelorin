@@ -1,0 +1,114 @@
+// ==========================================================================
+// KELORIN / Random
+//
+// File     : library/random.kn
+// Purpose  : Produce repeatable pseudorandom values from an integer seed.
+// Contract : Equal seeds give equal sequences in every execution path. This
+//            generator is NOT cryptographic: never use it for passwords,
+//            tokens, keys, or anything an attacker must not predict.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+// Two recurrences of order three combine into a period near 2^191. Every product
+// stays below 2^53, so checked integer arithmetic never overflows.
+
+let first_modulus = 4294967087;
+let second_modulus = 4294944443;
+
+fn positive_remainder(value, modulus) {
+    let rest = value % modulus;
+    if (rest < 0) { return rest + modulus; }
+    return rest;
+}
+
+// Create a generator from any integer. For a different sequence on each run,
+// seed with clock_now_ms(); such a seed is easy to guess.
+
+export fn seeded(seed) {
+    assert(type_of(seed) == "integer");
+    let low = positive_remainder(seed, first_modulus);
+    let high = positive_remainder(seed / first_modulus, second_modulus);
+    var direction = 1;
+    if (seed < 0) { direction = 2; }
+    let generator = [low, high, 12345 + direction, high, low % second_modulus, 67890];
+    // Early values still resemble the seed, so discard them.
+    for (var index = 0; index < 20; index = index + 1) { step(generator); }
+    return generator;
+}
+
+// Advance the generator and return an integer from 0 through 4294967086.
+
+fn step(generator) {
+    let first = positive_remainder(1403580 * generator[1] - 810728 * generator[0], first_modulus);
+    let second = positive_remainder(527612 * generator[5] - 1370589 * generator[3], second_modulus);
+    list_set(generator, 0, generator[1]);
+    list_set(generator, 1, generator[2]);
+    list_set(generator, 2, first);
+    list_set(generator, 3, generator[4]);
+    list_set(generator, 4, generator[5]);
+    list_set(generator, 5, second);
+    return positive_remainder(first - second, first_modulus);
+}
+
+// Return an integer from 0 up to span. Values past the last whole multiple of
+// span are drawn again, so every integer is equally likely.
+
+fn below(generator, span) {
+    if (span > first_modulus) { return below_wide(generator, span); }
+    let limit = first_modulus - first_modulus % span;
+    var value = step(generator);
+    while (value >= limit) { value = step(generator); }
+    return value % span;
+}
+
+fn below_wide(generator, span) {
+    let whole = 4611686018427387904;
+    let limit = whole - whole % span;
+    var value = limit;
+    while (value >= limit) {
+        value = below(generator, 2147483648) * 2147483648 + below(generator, 2147483648);
+    }
+    return value % span;
+}
+
+// Return an integer from low through high, both included. The range may hold at
+// most 2^62 integers; a larger or empty range is a fatal error.
+
+export fn next_integer(generator, low, high) {
+    assert(low <= high);
+    let span = high - low + 1;
+    assert(span <= 4611686018427387904);
+    return low + below(generator, span);
+}
+
+// Return a float of at least 0.0 and below 1.0 with 53 random bits.
+
+export fn next_float(generator) {
+    let high = below(generator, 134217728);
+    let low = below(generator, 67108864);
+    return float(high * 67108864 + low) / 9007199254740992.0;
+}
+
+export fn next_boolean(generator) { return below(generator, 2) == 1; }
+
+// Return one item. An empty list is a fatal error.
+
+export fn choose(generator, values) {
+    assert(length(values) > 0);
+    return values[below(generator, length(values))];
+}
+
+// Return a copy in random order.
+
+export fn shuffled(generator, values) {
+    let result = [];
+    for (var index = 0; index < length(values); index = index + 1) { list_append(result, values[index]); }
+    for (var last = length(result) - 1; last > 0; last = last - 1) {
+        let other = below(generator, last + 1);
+        let held = result[last];
+        list_set(result, last, result[other]);
+        list_set(result, other, held);
+    }
+    return result;
+}

@@ -1,0 +1,61 @@
+// ==========================================================================
+// KELORIN / Order summary
+//
+// File     : examples/library/orders.kn
+// Purpose  : Read a JSON document, total it by customer, and print JSON.
+// Contract : The optional argument is the path of an order file.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../library/collections.kn" as collections;
+import "../../library/json.kn" as json;
+import "../../library/time.kn" as time;
+
+fn stop(message) {
+    stderr_write_bytes(bytes_from_text(message + "\n"));
+    assert(false);
+}
+
+fn load(path) {
+    let source = file_read_text(path);
+    if (!result_is_ok(source)) { stop(path + ": " + result_message(source)); }
+    let document = json.parse(result_value(source));
+    if (!result_is_ok(document)) { stop(path + ": " + result_message(document)); }
+    return result_value(document);
+}
+
+fn order_cents(order) {
+    let items = order["items"];
+    var cents = 0;
+    for (var index = 0; index < length(items); index = index + 1) {
+        cents = cents + items[index]["quantity"] * items[index]["cents"];
+    }
+    return cents;
+}
+
+fn largest_first(left, right) { return right["cents"] - left["cents"]; }
+
+fn main() {
+    var path = "orders.json";
+    if (length(process_arguments()) > 0) { path = process_arguments()[0]; }
+    let document = load(path);
+    let customers = {};
+    var latest = 0;
+    for (var index = 0; index < length(document["orders"]); index = index + 1) {
+        let order = document["orders"][index];
+        let name = order["customer"];
+        if (!map_has(customers, name)) { map_set(customers, name, {"customer": name, "orders": 0, "cents": 0}); }
+        let total = customers[name];
+        map_set(total, "orders", total["orders"] + 1);
+        map_set(total, "cents", total["cents"] + order_cents(order));
+        let placed = time.parse_iso(order["placed"]);
+        if (!result_is_ok(placed)) { stop("Order " + to_text(order["id"]) + ": " + result_message(placed)); }
+        if (result_value(placed) > latest) { latest = result_value(placed); }
+    }
+    let rows = [];
+    let names = map_keys(customers);
+    for (var index = 0; index < length(names); index = index + 1) { list_append(rows, customers[names[index]]); }
+    let summary = {"currency": document["currency"], "latest": result_value(time.format_iso(latest, 0)), "customers": collections.sort_by(rows, largest_first)};
+    print(result_value(json.stringify_pretty(summary, 2)));
+}

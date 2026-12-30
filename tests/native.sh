@@ -130,7 +130,13 @@ failure 'fn main() { print(1 % 0); }' 'division by zero'
 failure 'fn main() { assert(false); }' 'assertion failed'
 printf 'fn main() { while (true) {} }\n' > "$work/loop.kn"
 "$compiler" native build "$work/loop.kn" -o "$work/loop" > /dev/null
+KELORIN_STEP_LIMIT=1000000; export KELORIN_STEP_LIMIT
 reject 'execution limit exceeded' "$work/loop"
+for invalid in 0 -1 many 99999999999999999999 ''; do
+    KELORIN_STEP_LIMIT=$invalid
+    reject 'must be a positive integer' "$work/loop"
+done
+unset KELORIN_STEP_LIMIT
 printf 'fn recurse(n) { return recurse(n + 1); } fn main() { recurse(0); }\n' > "$work/recursion.kn"
 "$compiler" native build "$work/recursion.kn" -o "$work/recursion" > /dev/null
 reject 'call limit exceeded' "$work/recursion"
@@ -195,8 +201,10 @@ while [ "$i" -lt 383 ]; do
     i=$((i + 1))
 done
 compare "$work/functions.kn"
-printf 'fn extra() { return 0; }\n' >> "$work/functions.kn"
-reject '384 functions' "$compiler" native emit "$work/functions.kn" -o "$work/functions.s"
+grep -v '^fn main' "$work/functions.kn" > "$work/part-one.kn"
+cp "$work/part-one.kn" "$work/part-two.kn"
+printf 'import "part-one.kn" as one;\nimport "part-two.kn" as two;\n' >> "$work/functions.kn"
+reject '1024 functions' "$compiler" native emit "$work/functions.kn" -o "$work/functions.s"
 test ! -e "$work/functions.s"
 cat > "$work/arguments.kn" <<'SOURCE'
 fn sum(a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p) {

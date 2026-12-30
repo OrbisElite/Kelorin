@@ -1,257 +1,187 @@
+// ==========================================================================
+// KELORIN / Editor extension
+//
+// File     : integrations/editors/extension.js
+// Purpose  : Connect the editor to the Kelorin language server and icons.
+// Contract : Starts a program only in a trusted workspace and changes user
+//            settings only when the user asks for it.
+//
 // © Orbis Elite, Inc.
-// Minimal Kelorin language services: spawn `kelorin lsp` when available.
+// ==========================================================================
 "use strict";
 
+const os = require("os");
+const path = require("path");
 const vscode = require("vscode");
-const { spawn } = require("child_process");
+const { Documents } = require("./documents.js");
+const { registerProviders, toDiagnostic } = require("./providers.js");
+const { LanguageServer } = require("./server.js");
 
-/** @type {import("child_process").ChildProcessWithoutNullStreams | undefined} */
+const ICON_QUESTION = "kelorin.askedAboutIcons";
+
+/** @type {LanguageServer | undefined} */
 let server;
-/** @type {vscode.DiagnosticCollection | undefined} */
-let diagnostics;
-let nextId = 1;
-/** @type {Map<number, (value: any) => void>} */
-const pending = new Map();
-let buffer = Buffer.alloc(0);
 
+function setting(name, fallback) {
+  return vscode.workspace.getConfiguration("kelorin").get(name, fallback);
+}
+
+/** A bare name is found on PATH; anything else becomes an absolute path. */
 function executable() {
-  return vscode.workspace.getConfiguration("kelorin").get("executable", "kelorin") || "kelorin";
-}
-
-function preferredIconTheme() {
-  return vscode.workspace.getConfiguration("kelorin").get("iconTheme", "kelorin") || "kelorin";
-}
-
-function send(message) {
-  if (!server || !server.stdin.writable) {
-    return;
+  const value = String(setting("executable", "kelorin")).trim() || "kelorin";
+  if (value.startsWith("~/")) {
+    return path.join(os.homedir(), value.slice(2));
   }
-  const body = JSON.stringify(message);
-  server.stdin.write(`Content-Length: ${Buffer.byteLength(body, "utf8")}\r\n\r\n${body}`);
-}
-
-function request(method, params) {
-  const id = nextId++;
-  return new Promise((resolve) => {
-    pending.set(id, resolve);
-    send({ jsonrpc: "2.0", id, method, params });
-  });
-}
-
-function notify(method, params) {
-  send({ jsonrpc: "2.0", method, params });
-}
-
-function handleBody(text) {
-  let message;
-  try {
-    message = JSON.parse(text);
-  } catch {
-    return;
+  if (!/[\\/]/.test(value) || path.isAbsolute(value)) {
+    return value;
   }
-  if (message.id != null && pending.has(message.id)) {
-    const resolve = pending.get(message.id);
-    pending.delete(message.id);
-    resolve(message);
-    return;
-  }
-  if (message.method === "textDocument/publishDiagnostics" && diagnostics) {
-    const uri = vscode.Uri.parse(message.params.uri);
-    const items = (message.params.diagnostics || []).map((item) => {
-      const range = new vscode.Range(
-        item.range.start.line,
-        item.range.start.character,
-        item.range.end.line,
-        item.range.end.character
-      );
-      return new vscode.Diagnostic(range, item.message, vscode.DiagnosticSeverity.Error);
-    });
-    diagnostics.set(uri, items);
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+  return folder?.scheme === "file" ? path.resolve(folder.fsPath, value) : value;
+}
+
+async function offerSettings(reason) {
+  const choice = await vscode.window.showWarningMessage(
+    `Kelorin language features are off: ${reason}. ` +
+      "Highlighting still works. Set the path of the kelorin program to enable them.",
+    "Open Settings"
+  );
+  if (choice) {
+    await vscode.commands.executeCommand(
+      "workbench.action.openSettings",
+      "kelorin.executable"
+    );
   }
 }
 
-function onData(chunk) {
-  buffer = Buffer.concat([buffer, chunk]);
-  while (true) {
-    const headerEnd = buffer.indexOf("\r\n\r\n");
-    if (headerEnd < 0) {
-      return;
-    }
-    const header = buffer.slice(0, headerEnd).toString("utf8");
-    const match = /Content-Length:\s*(\d+)/i.exec(header);
-    if (!match) {
-      buffer = buffer.slice(headerEnd + 4);
-      continue;
-    }
-    const length = Number(match[1]);
-    const start = headerEnd + 4;
-    if (buffer.length < start + length) {
-      return;
-    }
-    const body = buffer.slice(start, start + length).toString("utf8");
-    buffer = buffer.slice(start + length);
-    handleBody(body);
+/** Start, restart, or stop the server so that it matches the settings. */
+async function updateServer() {
+  // The executable can come from workspace settings, and the server reads
+  // workspace files. Neither may happen before the user trusts the workspace.
+  if (vscode.workspace.isTrusted && setting("lsp.enabled", true)) {
+    await server.start(executable());
+  } else {
+    await server.stop();
   }
 }
 
-async function startServer() {
-  const enabled = vscode.workspace.getConfiguration("kelorin").get("lsp.enabled", true);
-  if (!enabled) {
-    return;
-  }
-  const command = executable();
-  try {
-    server = spawn(command, ["lsp"], { stdio: ["pipe", "pipe", "pipe"] });
-  } catch (error) {
-    vscode.window.showWarningMessage(`Kelorin LSP could not start (${command}): ${error}`);
-    return;
-  }
-  server.stdout.on("data", onData);
-  server.stderr.on("data", () => {});
-  server.on("exit", () => {
-    server = undefined;
-  });
-  await request("initialize", {
-    processId: process.pid,
-    capabilities: {},
-    clientInfo: { name: "kelorin-language", version: "0.6.7" },
-  });
-  notify("initialized", {});
-}
-
-function openDocument(document) {
-  if (document.languageId !== "kelorin" || !server) {
-    return;
-  }
-  notify("textDocument/didOpen", {
-    textDocument: {
-      uri: document.uri.toString(),
-      languageId: "kelorin",
-      version: document.version,
-      text: document.getText(),
+function connectServer(context) {
+  const log = vscode.window.createOutputChannel("Kelorin");
+  const diagnostics = vscode.languages.createDiagnosticCollection("kelorin");
+  let warned = false;
+  server = new LanguageServer({
+    clientVersion: context.extension.packageJSON.version,
+    log: (text) => log.appendLine(text),
+    onDiagnostics: ({ uri, diagnostics: items }) =>
+      diagnostics.set(vscode.Uri.parse(uri), items.map(toDiagnostic)),
+    onReady: () => {
+      documents.reset();
+      vscode.workspace.textDocuments.forEach((document) => documents.open(document));
+    },
+    onUnavailable: (reason) => {
+      log.appendLine(`Language server unavailable: ${reason}`);
+      diagnostics.clear();
+      if (!warned) {
+        warned = true;
+        offerSettings(reason);
+      }
     },
   });
-}
-
-function changeDocument(document) {
-  if (document.languageId !== "kelorin" || !server) {
-    return;
-  }
-  notify("textDocument/didChange", {
-    textDocument: {
-      uri: document.uri.toString(),
-      version: document.version,
-    },
-    contentChanges: [{ text: document.getText() }],
-  });
+  const documents = new Documents(server);
+  const { workspace } = vscode;
+  context.subscriptions.push(
+    log,
+    diagnostics,
+    ...registerProviders(server, documents),
+    workspace.onDidOpenTextDocument((document) => documents.open(document)),
+    workspace.onDidChangeTextDocument((event) => documents.change(event.document)),
+    workspace.onDidSaveTextDocument((document) => documents.save(document)),
+    workspace.onDidCloseTextDocument((document) => {
+      documents.close(document);
+      diagnostics.delete(document.uri);
+    }),
+    workspace.onDidGrantWorkspaceTrust(updateServer),
+    workspace.onDidChangeConfiguration((event) => {
+      if (["kelorin.executable", "kelorin.lsp"].some((key) => event.affectsConfiguration(key))) {
+        warned = false;
+        diagnostics.clear();
+        updateServer();
+      }
+    }),
+    vscode.commands.registerCommand("kelorin.restartServer", () => {
+      warned = false;
+      return updateServer();
+    })
+  );
 }
 
 async function applyFileIcons() {
-  const themeId = preferredIconTheme();
-  const config = vscode.workspace.getConfiguration();
-  await config.update("workbench.iconTheme", themeId, vscode.ConfigurationTarget.Global);
-  await config.update("explorer.decorations.badges", true, vscode.ConfigurationTarget.Global);
-  await config.update("explorer.decorations.colors", true, vscode.ConfigurationTarget.Global);
-  const active = vscode.workspace.getConfiguration().get("workbench.iconTheme");
-  if (active !== themeId) {
-    console.warn(`Kelorin icon theme '${themeId}' did not stick (active=${active})`);
+  const theme = setting("iconTheme", "kelorin");
+  const config = vscode.workspace.getConfiguration("workbench");
+  await config.update("iconTheme", theme, vscode.ConfigurationTarget.Global);
+  const active = vscode.workspace.getConfiguration("workbench").get("iconTheme");
+  if (active === theme) {
+    vscode.window.showInformationMessage("Kelorin file icons applied.");
+  } else {
+    // A workspace setting can override the user setting that was just written.
     vscode.window.showWarningMessage(
-      `Kelorin icon theme '${themeId}' was requested but the editor kept '${active || "none"}'. Open File Icon Theme and choose Kelorin.`
+      `This workspace keeps the file icon theme "${active}". Choose Kelorin under File Icon Theme.`
     );
-    return false;
   }
-  return true;
 }
 
-async function recognizeKnFiles() {
-  const config = vscode.workspace.getConfiguration();
-  const associations = Object.assign({}, config.get("files.associations") || {});
-  associations["*.kn"] = "kelorin";
-  await config.update("files.associations", associations, vscode.ConfigurationTarget.Global);
+/** Associate `.kn` with Kelorin for users whose settings say otherwise. */
+async function recognizeFiles() {
+  const config = vscode.workspace.getConfiguration("files");
+  const associations = { ...config.get("associations"), "*.kn": "kelorin" };
+  await config.update("associations", associations, vscode.ConfigurationTarget.Global);
   for (const document of vscode.workspace.textDocuments) {
-    if (document.uri.fsPath.toLowerCase().endsWith(".kn") && document.languageId !== "kelorin") {
+    if (document.uri.path.endsWith(".kn") && document.languageId !== "kelorin") {
       await vscode.languages.setTextDocumentLanguage(document, "kelorin");
     }
   }
+  vscode.window.showInformationMessage("Kelorin now recognizes *.kn files.");
 }
 
-async function ensureKelorinRecognition() {
-  await recognizeKnFiles();
-  await applyFileIcons();
-}
-
-function registerFileDecorations(context) {
-  const orange = new vscode.ThemeColor("charts.orange");
-  const provider = {
-    onDidChangeFileDecorations: undefined,
-    provideFileDecoration(uri) {
-      if (!uri.path.toLowerCase().endsWith(".kn")) {
-        return undefined;
-      }
-      return {
-        badge: "K",
-        tooltip: "Kelorin",
-        color: orange,
-        propagate: false,
-      };
-    },
-  };
-  context.subscriptions.push(vscode.window.registerFileDecorationProvider(provider));
-}
-
-/**
- * @param {vscode.ExtensionContext} context
- */
-async function activate(context) {
-  diagnostics = vscode.languages.createDiagnosticCollection("kelorin");
-  context.subscriptions.push(diagnostics);
-  registerFileDecorations(context);
-  context.subscriptions.push(
-    vscode.commands.registerCommand("kelorin.applyFileIcons", async () => {
-      const ok = await applyFileIcons();
-      if (ok) {
-        vscode.window.showInformationMessage("Kelorin file icons applied.");
-      }
-    }),
-    vscode.commands.registerCommand("kelorin.recognizeKnFiles", async () => {
-      await recognizeKnFiles();
-      vscode.window.showInformationMessage("Kelorin now recognizes *.kn files.");
-    })
-  );
-  try {
-    await ensureKelorinRecognition();
-  } catch (error) {
-    console.warn("Kelorin recognition setup failed", error);
+/** Offer the icon theme once. Changing it unasked would replace the user's. */
+async function offerIcons(context) {
+  const current = vscode.workspace.getConfiguration("workbench").get("iconTheme");
+  if (context.globalState.get(ICON_QUESTION) || String(current).startsWith("kelorin")) {
+    return;
   }
-  await startServer();
-  for (const document of vscode.workspace.textDocuments) {
-    openDocument(document);
-  }
-  context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument(openDocument),
-    vscode.workspace.onDidChangeTextDocument((event) => changeDocument(event.document)),
-    vscode.workspace.onDidCloseTextDocument((document) => {
-      if (diagnostics) {
-        diagnostics.delete(document.uri);
-      }
-      if (server) {
-        notify("textDocument/didClose", {
-          textDocument: { uri: document.uri.toString() },
-        });
-      }
-    })
+  await context.globalState.update(ICON_QUESTION, true);
+  const choice = await vscode.window.showInformationMessage(
+    "Use the Kelorin file icon theme? It replaces your current file icons.",
+    "Use Icons",
+    "Not Now"
   );
+  if (choice === "Use Icons") {
+    await applyFileIcons();
+  }
+}
+
+function markFiles() {
+  const color = new vscode.ThemeColor("charts.orange");
+  return vscode.window.registerFileDecorationProvider({
+    provideFileDecoration: (uri) =>
+      uri.path.endsWith(".kn") ? { badge: "K", tooltip: "Kelorin", color } : undefined,
+  });
+}
+
+/** @param {vscode.ExtensionContext} context */
+function activate(context) {
+  context.subscriptions.push(
+    markFiles(),
+    vscode.commands.registerCommand("kelorin.applyFileIcons", applyFileIcons),
+    vscode.commands.registerCommand("kelorin.recognizeKnFiles", recognizeFiles)
+  );
+  connectServer(context);
+  // Neither may delay activation: one waits for a process, one for the user.
+  updateServer();
+  offerIcons(context);
 }
 
 function deactivate() {
-  if (server) {
-    request("shutdown", null).finally(() => {
-      notify("exit", null);
-      if (server) {
-        server.kill();
-      }
-    });
-  }
+  return server?.stop();
 }
 
 module.exports = { activate, deactivate };

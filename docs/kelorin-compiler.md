@@ -4,7 +4,7 @@
 
 ## Current distribution update
 
-Version 0.13.0 has 26 active bytecode-compiler modules and native value profile 3.
+Version 0.13.0 has 31 active bytecode-compiler modules and native value profile 3.
 The native `.kn` file driver and native compiler reproduction now execute on the
 development host. System assembler/linker dependencies remain. Older
 numbered distribution records below are historical. Current limits and evidence
@@ -169,21 +169,21 @@ parity remains pending because retained-node spans may precede operator location
 
 | Resource | Ceiling |
 | --- | --- |
-| Source per module | 16 KiB UTF-8 |
-| Aggregate source | 64 KiB UTF-8 |
-| Modules | 16 including entry |
+| Source per module | 32 KiB UTF-8 |
+| Aggregate source | 512 KiB UTF-8 |
+| Modules | 32 including entry |
 | Canonical path | 4,096 UTF-8 bytes |
-| Per-module parser | 2,048 tokens, 512 nodes, 32 grammar entries |
-| Per-module IR | 32 bodies, 512 instructions; existing stack/scope limits apply |
-| Linked instructions | 2,048 before container terminator |
-| Linked functions | 256 |
-| Executable output | 65,536 bytes |
-| Data transfer | 48 levels, 131,072 charged nodes, 4 MiB charged data per direction |
-| VM invocation | Existing 1,000,000 steps and 128 MiB accounted allocation |
+| Per-module parser | 8,192 tokens, 4,096 nodes, 64 grammar entries |
+| Per-module IR | 128 bodies, 8,192 instructions; existing stack/scope limits apply |
+| Linked instructions | 32,768 before container terminator |
+| Linked functions | 1,024 |
+| Executable output | 1 MiB |
+| Data transfer | 48 levels, 2,097,152 charged nodes, 64 MiB charged data per direction |
+| VM invocation | 50,000,000 steps and 512 MiB accounted allocation |
 
 These are ceilings, not guarantees that every input below one ceiling completes.
 Combined parsing, validation, linking, and emission can exhaust another budget
-first. Lowering each module and final emission use separate ordinary VM invocations.
+first. Lowering each module and final emission use separate VM invocations.
 No target-program runtime budget was raised.
 
 Transfer copies plain data and does not preserve mutable alias identities across
@@ -205,7 +205,7 @@ when sources change concurrently.
 | `link_cycle` | Direct or indirect cycle |
 | `link_unreachable` | Disconnected supplied module |
 | `link_capacity` | Aggregate instruction or function limit |
-| `bytecode_limit` | Output exceeds 64 KiB |
+| `bytecode_limit` | Output exceeds 1 MiB |
 | Host input checks | Resolution, file type, encoding, or source/path limits |
 | Transfer checks | Non-data value or exceeded depth, nodes, or charged bytes |
 

@@ -4,7 +4,7 @@
 
 ## Current distribution update
 
-Version 0.13.0 has 26 active bytecode-compiler modules and native value profile 3.
+Version 0.13.0 has 31 active bytecode-compiler modules and native value profile 3.
 The native `.kn` file driver and native compiler reproduction now execute on the
 development host. System assembler/linker dependencies remain. Older
 numbered distribution records below are historical. Current limits and evidence
@@ -40,7 +40,7 @@ The [syntax contract](syntax-parser.md) documents every public field, node kind,
 source-coordinate convention, diagnostic code, resource ceiling, and limitation.
 Ten isolated workloads check source/bytecode execution, structure, diagnostics,
 recovery, and bounds. Native tests compare acceptance against the bootstrap on
-109 cases and verify that parsing neither resolves imports nor executes input.
+145 cases and verify that parsing neither resolves imports nor executes input.
 
 ```sh
 ./build/kelorin project test compiler/selfhost
@@ -127,6 +127,6 @@ startup and OS services remain dependencies.
 
 The [native self-hosting record](native-selfhosting.md) documents the delivered
 memory improvements, file services, explicit compiler capacities and generation
-evidence. A reclaiming native memory policy, broader targets, full language coverage
+evidence. Broader targets, full language coverage
 and target-device acceptance remain open. The extension `.kn` alone does not prove
 implementation independence or production readiness.

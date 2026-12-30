@@ -20,7 +20,7 @@ make engine
 ## 2. Colorful `.kn` in the editor
 
 1. Command Palette → **Extensions: Install from VSIX**
-2. Select [`Packages/Kelorin-Language.vsix`](../Packages/Kelorin-Language.vsix) (0.6.0+)
+2. Select [`Packages/Kelorin-Language.vsix`](../Packages/Kelorin-Language.vsix) (0.7.0)
 3. Open `library/files.kn`
 4. Status bar language mode must read **Kelorin** (not Plain Text)
 5. Keywords, strings, numbers, and builtins should be theme-colored

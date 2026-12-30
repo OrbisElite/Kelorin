@@ -39,7 +39,8 @@ the defining module, for example through an exported function. Copying a member
 into a `let` captures its current value. Collection values share a mutable
 object, so copying or exporting them does not create a deep-frozen snapshot. Local names in different modules do not
 collide. Duplicate aliases or bindings within one scope fail during execution,
-as do missing/private members; `check` is not a static name/type checker.
+as do missing/private members. `check` reports these mistakes in advance when
+they are certain; see [checking](checking.md).
 
 ## Resolution and initialization
 

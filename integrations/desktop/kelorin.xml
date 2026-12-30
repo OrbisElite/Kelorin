@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- KELORIN / Highlighting for desktop text editors.  © Orbis Elite, Inc. -->
+<!-- The builtin list is written by integrations/grammars/sync.cjs. -->
+<!DOCTYPE language>
+<language name="Kelorin" section="Sources" version="1" kateversion="5.0" extensions="*.kn" mimetype="text/x-kelorin" author="Orbis Elite" indenter="cstyle">
+  <highlighting>
+    <list name="controlflow">
+      <item>if</item>
+      <item>else</item>
+      <item>while</item>
+      <item>for</item>
+      <item>break</item>
+      <item>continue</item>
+      <item>return</item>
+    </list>
+    <list name="keywords">
+      <item>fn</item>
+      <item>let</item>
+      <item>var</item>
+    </list>
+    <list name="modules">
+      <item>import</item>
+      <item>as</item>
+      <item>export</item>
+    </list>
+    <list name="constants">
+      <item>true</item>
+      <item>false</item>
+    </list>
+    <list name="builtins">
+      <!-- kelorin:builtins -->
+      <item>print</item>
+      <item>length</item>
+      <item>type_of</item>
+      <item>assert</item>
+      <item>list_append</item>
+      <item>list_pop</item>
+      <item>list_set</item>
+      <item>map</item>
+      <item>map_set</item>
+      <item>map_get</item>
+      <item>map_has</item>
+      <item>map_remove</item>
+      <item>map_keys</item>
+      <item>text_slice</item>
+      <item>text_contains</item>
+      <item>text_split</item>
+      <item>text_join</item>
+      <item>result_ok</item>
+      <item>result_error</item>
+      <item>result_is_ok</item>
+      <item>result_value</item>
+      <item>result_code</item>
+      <item>result_message</item>
+      <item>bytes</item>
+      <item>bytes_from_text</item>
+      <item>bytes_to_text</item>
+      <item>bytes_to_list</item>
+      <item>bytes_slice</item>
+      <item>file_read_bytes</item>
+      <item>file_read_text</item>
+      <item>file_write_bytes</item>
+      <item>file_write_text</item>
+      <item>process_arguments</item>
+      <item>file_write_parts</item>
+      <item>path_canonical</item>
+      <item>env_get</item>
+      <item>stdin_read_bytes</item>
+      <item>stdout_write_bytes</item>
+      <item>stderr_write_bytes</item>
+      <item>clock_now_ms</item>
+      <item>sleep_ms</item>
+      <item>tcp_connect</item>
+      <item>tcp_listen</item>
+      <item>tcp_accept</item>
+      <item>tcp_read</item>
+      <item>tcp_write</item>
+      <item>tcp_close</item>
+      <item>to_text</item>
+      <item>to_integer</item>
+      <item>float</item>
+      <item>to_float</item>
+      <item>float_truncate</item>
+      <item>float_sqrt</item>
+      <item>float_bits</item>
+      <item>task_spawn</item>
+      <item>task_join</item>
+      <item>task_yield</item>
+      <item>task_cancel</item>
+      <item>task_current</item>
+      <item>task_wait</item>
+      <item>task_wake</item>
+      <item>task_deadline</item>
+      <item>clock_monotonic_ms</item>
+      <!-- kelorin:end -->
+    </list>
+    <contexts>
+      <context name="Normal" attribute="Normal" lineEndContext="#stay">
+        <DetectSpaces/>
+        <Detect2Chars attribute="Comment" context="Comment" char="/" char1="/"/>
+        <DetectChar attribute="String" context="String" char="&quot;"/>
+        <RegExpr attribute="Normal" context="#stay" String="\.\s*[A-Za-z_][A-Za-z0-9_]*"/>
+        <keyword attribute="Control Flow" context="#stay" String="controlflow"/>
+        <keyword attribute="Keyword" context="#stay" String="keywords"/>
+        <keyword attribute="Import" context="#stay" String="modules"/>
+        <keyword attribute="Constant" context="#stay" String="constants"/>
+        <keyword attribute="Builtin" context="#stay" String="builtins"/>
+        <RegExpr attribute="Function" context="#stay" String="\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()"/>
+        <DetectIdentifier/>
+        <RegExpr attribute="Float" context="#stay" String="\b[0-9]+(?:\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)"/>
+        <RegExpr attribute="Integer" context="#stay" String="\b[0-9]+"/>
+        <DetectChar attribute="Operator" context="#stay" char="{" beginRegion="block"/>
+        <DetectChar attribute="Operator" context="#stay" char="}" endRegion="block"/>
+        <AnyChar attribute="Operator" context="#stay" String="()[];:,+-*/%&lt;&gt;=!&amp;|"/>
+      </context>
+      <context name="String" attribute="String" lineEndContext="#pop">
+        <RegExpr attribute="Escape" context="#stay" String="\\[\\&quot;nrt]"/>
+        <RegExpr attribute="Error" context="#stay" String="\\."/>
+        <DetectChar attribute="String" context="#pop" char="&quot;"/>
+      </context>
+      <context name="Comment" attribute="Comment" lineEndContext="#pop"/>
+    </contexts>
+    <itemDatas>
+      <itemData name="Normal" defStyleNum="dsNormal"/>
+      <itemData name="Control Flow" defStyleNum="dsControlFlow"/>
+      <itemData name="Keyword" defStyleNum="dsKeyword"/>
+      <itemData name="Import" defStyleNum="dsImport"/>
+      <itemData name="Constant" defStyleNum="dsConstant"/>
+      <itemData name="Builtin" defStyleNum="dsBuiltIn"/>
+      <itemData name="Function" defStyleNum="dsFunction"/>
+      <itemData name="Float" defStyleNum="dsFloat"/>
+      <itemData name="Integer" defStyleNum="dsDecVal"/>
+      <itemData name="Operator" defStyleNum="dsOperator"/>
+      <itemData name="String" defStyleNum="dsString"/>
+      <itemData name="Escape" defStyleNum="dsSpecialChar"/>
+      <itemData name="Error" defStyleNum="dsError"/>
+      <itemData name="Comment" defStyleNum="dsComment"/>
+    </itemDatas>
+  </highlighting>
+  <general>
+    <comments>
+      <comment name="singleLine" start="//"/>
+    </comments>
+    <keywords casesensitive="1"/>
+  </general>
+</language>

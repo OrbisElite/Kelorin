@@ -17,7 +17,7 @@ use std::{
 };
 pub fn init(directory: &str) -> Outcome<()> {
     let error = |m| Diagnostic::new(directory, 1, 1, m);
-    if directory.is_empty() || directory.len() > TEXT_LIMIT {
+    if directory.is_empty() || directory.len() > PROJECT_PATH_LIMIT {
         return Err(error("invalid project directory".into()));
     }
     fs::create_dir(directory).map_err(|e| {
@@ -193,14 +193,11 @@ fn verify_lock_text(source: &str) -> Outcome<()> {
         let expected = digest
             .strip_prefix("sha256-")
             .ok_or_else(|| error(format!("kelorin.lock digest for '{path}' must use sha256-")))?;
-        let bytes = fs::read(path).map_err(|e| {
-            error(format!("kelorin.lock cannot read package '{path}': {e}"))
-        })?;
+        let bytes = fs::read(path)
+            .map_err(|e| error(format!("kelorin.lock cannot read package '{path}': {e}")))?;
         let actual = sha256::digest_hex(&bytes);
         if actual != expected {
-            return Err(error(format!(
-                "kelorin.lock digest mismatch for '{path}'"
-            )));
+            return Err(error(format!("kelorin.lock digest mismatch for '{path}'")));
         }
         cursor = &cursor[rel + 6..];
     }

@@ -14,13 +14,87 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-pub const TEXT_LIMIT: usize = 65536;
+/// Source literals and serialized constants share one bound.
+pub const LITERAL_LIMIT: usize = 65536;
+pub const PROJECT_PATH_LIMIT: usize = 65536;
+/// Compilation runs embedded programs under small, deterministic value limits.
+pub const EMBEDDED_TEXT_LIMIT: usize = 65536;
+pub const EMBEDDED_COLLECTION_LIMIT: usize = 65536;
+/// Limits for values in running programs; native output applies the same ones.
+pub const APPLICATION_TEXT_LIMIT: usize = 64 * 1024 * 1024;
+pub const APPLICATION_COLLECTION_LIMIT: usize = 16 * 1024 * 1024;
+/// Largest request for one standard input or socket read.
+pub const HOST_READ_LIMIT: usize = 1024 * 1024;
+
+pub enum FloatError {
+    Syntax,
+    Range,
+}
+
+/// Read `-`? digits (`.` digits)? (`e` sign? digits)?. The host parser alone
+/// would also accept infinities, NaN, a leading `+`, and missing digits.
+pub fn parse_float(text: &str) -> Result<f64, FloatError> {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let body = text.strip_prefix('-').unwrap_or(text);
+    let (number, exponent) = match body.split_once(['e', 'E']) {
+        Some((number, exponent)) => (
+            number,
+            exponent.strip_prefix(['+', '-']).unwrap_or(exponent),
+        ),
+        None => (body, "0"),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, "0"));
+    if !digits(whole) || !digits(fraction) || !digits(exponent) {
+        return Err(FloatError::Syntax);
+    }
+    match text.parse::<f64>() {
+        Ok(value) if value.is_finite() => Ok(value),
+        Ok(_) => Err(FloatError::Range),
+        Err(_) => Err(FloatError::Syntax),
+    }
+}
+
+/// Write the fewest correctly rounded digits that read back as the same value.
+/// Native output applies the same rule, so every path prints identical text.
+pub fn float_text(value: f64) -> String {
+    let shortest = format!("{value:e}");
+    let mantissa = shortest.split('e').next().unwrap_or(&shortest);
+    let mut precision = mantissa.bytes().filter(u8::is_ascii_digit).count() - 1;
+    let mut text = format!("{value:.precision$e}");
+    while text.parse::<f64>() != Ok(value) && precision < 16 {
+        precision += 1;
+        text = format!("{value:.precision$e}");
+    }
+    let exponent: i32 = text
+        .split_once('e')
+        .and_then(|(_, digits)| digits.parse().ok())
+        .unwrap_or(0);
+    if !(-4..16).contains(&exponent) {
+        return text;
+    }
+    let places = (precision as i32 - exponent).max(1) as usize;
+    format!("{value:.places$}")
+}
 pub const SOURCE_LIMIT: usize = 4 * 1024 * 1024;
-pub const COLLECTION_LIMIT: usize = 65536;
 pub const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
+pub const MEMORY_LIMIT_MESSAGE: &str = "bootstrap memory limit exceeded";
 pub type Outcome<T> = Result<T, Diagnostic>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+impl Severity {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+        }
+    }
+}
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
+    pub severity: Severity,
     pub path: String,
     pub line: u32,
     pub column: u32,
@@ -35,6 +109,7 @@ pub struct Diagnostic {
 impl Diagnostic {
     pub fn new(path: &str, line: u32, column: u32, message: impl Into<String>) -> Self {
         Self {
+            severity: Severity::Error,
             path: path.into(),
             line,
             column,
@@ -61,9 +136,35 @@ impl Diagnostic {
         self
     }
 
-    pub fn with_related(mut self, related: Vec<Diagnostic>) -> Self {
-        self.related = related;
+    pub fn with_severity(mut self, severity: Severity) -> Self {
+        self.severity = severity;
         self
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+
+    /// Combine findings into one object. A single finding stays unchanged.
+    pub fn aggregate(mut findings: Vec<Diagnostic>) -> Option<Self> {
+        if findings.len() < 2 {
+            return findings.pop();
+        }
+        let errors = findings.iter().filter(|item| item.is_error()).count();
+        let warnings = findings.len() - errors;
+        let (severity, message) = match (errors, warnings) {
+            (0, _) => (Severity::Warning, format!("{warnings} warnings")),
+            (_, 0) => (Severity::Error, format!("{errors} diagnostic failures")),
+            _ => (
+                Severity::Error,
+                format!("{errors} diagnostic failures, {warnings} warnings"),
+            ),
+        };
+        let mut result = Self::new("kelorin", 1, 1, message)
+            .with_code("diagnostic_aggregate")
+            .with_severity(severity);
+        result.related = findings;
+        Some(result)
     }
 
     /// NDJSON / structured CLI object (one diagnostic).
@@ -85,7 +186,8 @@ impl Diagnostic {
             format!(",\"related\":[{body}]")
         };
         format!(
-            "{{\"schema\":1,\"severity\":\"error\",\"path\":\"{}\",\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"code\":{},\"message\":\"{}\"{related}}}",
+            "{{\"schema\":1,\"severity\":\"{}\",\"path\":\"{}\",\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"code\":{},\"message\":\"{}\"{related}}}",
+            self.severity.label(),
             json_escape(&self.path),
             self.line,
             self.column,
@@ -94,15 +196,6 @@ impl Diagnostic {
             code,
             json_escape(&self.message)
         )
-    }
-
-    /// Flatten primary + related for multi-diagnostic CLI text output.
-    pub fn flatten(&self) -> Vec<&Diagnostic> {
-        let mut out = vec![self];
-        for item in &self.related {
-            out.extend(item.flatten());
-        }
-        out
     }
 }
 
@@ -125,8 +218,12 @@ impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{}:{}:{}: error: {}",
-            self.path, self.line, self.column, self.message
+            "{}:{}:{}: {}: {}",
+            self.path,
+            self.line,
+            self.column,
+            self.severity.label(),
+            self.message
         )
     }
 }
@@ -150,6 +247,34 @@ impl Budget {
         }
     }
 
+    pub(crate) fn with_limit(limit: usize) -> Self {
+        Self { used: 0, limit }
+    }
+
+    pub(crate) fn used(&self) -> usize {
+        self.used
+    }
+
+    pub(crate) fn limit(&self) -> usize {
+        self.limit
+    }
+
+    // A completed collection replaces the ledger with measured live storage.
+    pub(crate) fn recount(&mut self, live: usize) {
+        self.used = live;
+    }
+
+    // Reserve without building a diagnostic on the successful path.
+    pub(crate) fn reserve(&mut self, bytes: usize) -> bool {
+        match self.used.checked_add(bytes).filter(|n| *n <= self.limit) {
+            Some(used) => {
+                self.used = used;
+                true
+            }
+            None => false,
+        }
+    }
+
     // Release only charges owned by storage that has actually been dropped.
     pub(crate) fn release(&mut self, bytes: usize) {
         self.used = self
@@ -159,23 +284,20 @@ impl Budget {
     }
 
     pub fn charge(&mut self, bytes: usize, at: &Diagnostic) -> Outcome<()> {
-        self.used = self
-            .used
-            .checked_add(bytes)
-            .filter(|n| *n <= self.limit)
-            .ok_or_else(|| {
-                Diagnostic::new(
-                    &at.path,
-                    at.line,
-                    at.column,
-                    "bootstrap memory limit exceeded",
-                )
-            })?;
-        Ok(())
+        if self.reserve(bytes) {
+            Ok(())
+        } else {
+            Err(Diagnostic::new(
+                &at.path,
+                at.line,
+                at.column,
+                MEMORY_LIMIT_MESSAGE,
+            ))
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
+#[repr(u8)]
 pub enum Op {
     Int,
     Text,
@@ -216,10 +338,12 @@ pub enum Op {
     Export,
     List,
     Index,
+    Map,
+    Float,
 }
 impl Op {
     fn from(n: u32) -> Option<Self> {
-        const OPS: [Op; 39] = [
+        const OPS: [Op; 41] = [
             Op::Int,
             Op::Text,
             Op::True,
@@ -259,6 +383,8 @@ impl Op {
             Op::Export,
             Op::List,
             Op::Index,
+            Op::Map,
+            Op::Float,
         ];
         OPS.get(n as usize).copied()
     }
@@ -415,7 +541,7 @@ impl Program {
         }
         for _ in 0..count {
             let len = n(r, path)?;
-            if len > TEXT_LIMIT {
+            if len > LITERAL_LIMIT {
                 return Err(error("bytecode text limit exceeded"));
             }
             budget.charge(len + 32, &error(""))?;
@@ -486,6 +612,7 @@ impl Program {
             if matches!(
                 op,
                 Op::Int
+                    | Op::Float
                     | Op::Text
                     | Op::Load
                     | Op::Let
@@ -506,7 +633,9 @@ impl Program {
             if op == Op::Import && operand >= p.modules.len() {
                 return Err(error("invalid module reference"));
             }
-            if op == Op::List && operand > 256 {
+            if (op == Op::List && operand > 256)
+                || (op == Op::Map && (operand > 256 || operand % 2 != 0))
+            {
                 return Err(error("invalid list literal size"));
             }
             if op == Op::Call && operand > 64 {

@@ -1,0 +1,85 @@
+================================================================================
+Imports and exports
+================================================================================
+
+import "lib/text.kn" as text;
+export fn greet(name) { return text.join(name); }
+export let limit = 9;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (import_declaration
+    path: (string (string_content))
+    alias: (identifier))
+  (export_declaration
+    (function_declaration
+      name: (identifier)
+      parameters: (parameters (identifier))
+      body: (block
+        (return_statement
+          (call_expression
+            function: (member_expression
+              object: (identifier)
+              member: (member_identifier))
+            arguments: (arguments (identifier)))))))
+  (export_declaration
+    (binding
+      name: (identifier)
+      value: (integer))))
+
+================================================================================
+Loops with every and no clause
+================================================================================
+
+for (var i = 0; i < 3; i = i + 1) { continue; }
+for (;;) break;
+for (i = 0; true;) ;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (for_statement
+    start: (binding name: (identifier) value: (integer))
+    condition: (binary_expression left: (identifier) right: (integer))
+    step: (assignment
+      name: (identifier)
+      value: (binary_expression left: (identifier) right: (integer)))
+    body: (block (continue_statement)))
+  (for_statement body: (break_statement))
+  (for_statement
+    start: (expression_statement
+      (assignment name: (identifier) value: (integer)))
+    condition: (boolean)
+    body: (empty_statement)))
+
+================================================================================
+Else belongs to the nearest if
+================================================================================
+
+if (a) if (b) c(); else d();
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_statement
+    condition: (parenthesized_expression (identifier))
+    consequence: (if_statement
+      condition: (parenthesized_expression (identifier))
+      consequence: (expression_statement
+        (call_expression function: (identifier) arguments: (arguments)))
+      alternative: (expression_statement
+        (call_expression function: (identifier) arguments: (arguments))))))
+
+================================================================================
+A leading brace opens a block
+================================================================================
+
+{}
+let empty = {};
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (block)
+  (binding name: (identifier) value: (map)))

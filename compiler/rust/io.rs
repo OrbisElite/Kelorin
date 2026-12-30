@@ -11,18 +11,36 @@
 //! ==========================================================================
 
 use crate::{
+    host_wait::{self, Watch},
     program::*,
-    runtime::{HostSocket, Machine, Value},
+    runtime::{HostSocket, Machine, SocketSlot, Value},
+    tasks::{Connect, Operation},
 };
 use std::{
     env,
     fs::{self, OpenOptions},
-    io::{self, Error, ErrorKind, Read, Write},
-    net::{TcpListener, TcpStream},
+    io::{self, BufRead, Error, ErrorKind, Read, Write},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
     rc::Rc,
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+pub(crate) const SOCKET_CHARGE: usize = 64;
+// Capacity of the standard input buffer in the host library.
+const INPUT_BUFFER: usize = 8192;
+
+fn write_remaining(stream: &mut TcpStream, data: &[u8], sent: &mut usize) -> io::Result<()> {
+    while *sent < data.len() {
+        match stream.write(&data[*sent..]) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(count) => *sent += count,
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    stream.flush()
+}
+
 impl Machine<'_> {
     fn bytes_value(&mut self, data: Vec<u8>) -> Outcome<Value> {
         self.charge(data.len() + 32)?;
@@ -63,7 +81,7 @@ impl Machine<'_> {
         if path.is_empty() {
             return self.operation_error("invalid_path", "The file path must not be empty.");
         }
-        let limit = if text { TEXT_LIMIT } else { 1024 * 1024 };
+        let limit = self.text_limit;
         let meta = match fs::metadata(path) {
             Ok(m) => m,
             Err(e) => return self.file_error(e),
@@ -186,18 +204,210 @@ impl Machine<'_> {
     }
 
     fn allocate_socket(&mut self, socket: HostSocket) -> Outcome<Value> {
-        self.charge(64)?;
-        let id = self.sockets.len() as i64;
-        self.sockets.push(Some(socket));
-        Ok(Value::Int(id))
+        self.charge(SOCKET_CHARGE)?;
+        let slot = self.free_sockets.pop().unwrap_or(self.sockets.len());
+        if slot == self.sockets.len() {
+            self.sockets.push(SocketSlot::default());
+        }
+        let entry = &mut self.sockets[slot];
+        entry.socket = Some(socket);
+        entry.nonblocking = false;
+        Ok(Value::Int(i64::from(entry.generation) << 32 | slot as i64))
     }
 
-    fn socket_error(&mut self, e: Error) -> Outcome<Value> {
+    // Find the slot of an open socket, or explain why there is none.
+
+    fn socket_slot(&self, handle: i64) -> Result<usize, &'static str> {
+        const INVALID: &str = "The TCP handle is not valid.";
+        let slot = (handle & i64::from(u32::MAX)) as usize;
+        let entry = self.sockets.get(slot).ok_or(INVALID)?;
+        let generation = i64::from(entry.generation);
+        if handle < 0 || handle >> 32 > generation {
+            return Err(INVALID);
+        }
+        if handle >> 32 < generation || entry.socket.is_none() {
+            return Err("The TCP handle is closed.");
+        }
+        Ok(slot)
+    }
+
+    pub(crate) fn socket(&self, handle: i64) -> Result<&HostSocket, &'static str> {
+        let slot = self.socket_slot(handle)?;
+        let socket = self.sockets[slot].socket.as_ref();
+        socket.ok_or("The TCP handle is closed.")
+    }
+
+    // Once tasks are in use, an operation that would block suspends its task.
+
+    fn prepare_socket(&mut self, handle: i64) -> Result<&mut HostSocket, &'static str> {
+        let slot = self.socket_slot(handle)?;
+        let tasks = self.tasks.active();
+        let entry = &mut self.sockets[slot];
+        let socket = entry.socket.as_mut().ok_or("The TCP handle is closed.")?;
+        if tasks && !entry.nonblocking {
+            // A failure here appears in the operation that follows.
+            entry.nonblocking = match socket {
+                HostSocket::Stream(stream) => stream.set_nonblocking(true),
+                HostSocket::Listener(listener) => listener.set_nonblocking(true),
+            }
+            .is_ok();
+        }
+        Ok(socket)
+    }
+
+    fn close_socket(&mut self, handle: i64) -> Outcome<Value> {
+        let slot = match self.socket_slot(handle) {
+            Ok(slot) => slot,
+            Err(message) => return self.operation_error("invalid_handle", message),
+        };
+        self.tasks.socket_closed(handle);
+        let entry = &mut self.sockets[slot];
+        entry.socket = None;
+        entry.generation += 1;
+        // Handles must stay positive, so an exhausted slot is not used again.
+        if entry.generation < i32::MAX as u32 {
+            self.free_sockets.push(slot);
+        }
+        self.budget.release(SOCKET_CHARGE);
+        self.result(Value::Unit, None)
+    }
+
+    /// Try an operation on standard input or a socket. Nothing is returned when
+    /// it would have to wait, which happens only once tasks are in use.
+    pub(crate) fn perform(&mut self, operation: &mut Operation) -> Outcome<Option<Value>> {
+        let finished = match operation {
+            Operation::Input { max } => return self.read_input(*max),
+            Operation::Connect(connect) if self.tasks.active() => {
+                return self.advance_connect(connect);
+            }
+            Operation::Connect(connect) => match TcpStream::connect(&connect.address) {
+                Ok(stream) => Ok(self.allocate_socket(HostSocket::Stream(stream))?),
+                Err(error) => Err(error),
+            },
+            Operation::Accept { handle } => {
+                let accepted = match self.prepare_socket(*handle) {
+                    Ok(HostSocket::Listener(listener)) => listener.accept(),
+                    Ok(HostSocket::Stream(_)) => {
+                        return self.invalid_handle("tcp_accept requires a listener handle.");
+                    }
+                    Err(message) => return self.invalid_handle(message),
+                };
+                match accepted {
+                    Ok((stream, _)) => Ok(self.allocate_socket(HostSocket::Stream(stream))?),
+                    Err(error) => Err(error),
+                }
+            }
+            Operation::Read { handle, max } => {
+                let mut buffer = vec![0u8; *max];
+                let read = match self.prepare_socket(*handle) {
+                    Ok(HostSocket::Stream(stream)) => stream.read(&mut buffer),
+                    Ok(HostSocket::Listener(_)) => {
+                        return self.invalid_handle("tcp_read requires a connected stream handle.");
+                    }
+                    Err(message) => return self.invalid_handle(message),
+                };
+                match read {
+                    Ok(count) => {
+                        buffer.truncate(count);
+                        Ok(self.bytes_value(buffer)?)
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Operation::Write { handle, data, sent } => match self.prepare_socket(*handle) {
+                Ok(HostSocket::Stream(stream)) => {
+                    write_remaining(stream, data, sent).map(|()| Value::Unit)
+                }
+                Ok(HostSocket::Listener(_)) => {
+                    return self.invalid_handle("tcp_write requires a connected stream handle.");
+                }
+                Err(message) => return self.invalid_handle(message),
+            },
+            _ => return Err(self.error("this operation does not use the host")),
+        };
+        match finished {
+            Ok(value) => self.result(value, None).map(Some),
+            Err(error) if error.kind() == ErrorKind::WouldBlock && self.tasks.active() => Ok(None),
+            Err(error) => self.socket_error(error).map(Some),
+        }
+    }
+
+    fn invalid_handle(&mut self, message: &str) -> Outcome<Option<Value>> {
+        self.operation_error("invalid_handle", message).map(Some)
+    }
+
+    // Try each address in turn and report the failure of the last one.
+
+    fn advance_connect(&mut self, connect: &mut Connect) -> Outcome<Option<Value>> {
+        let mut failure = Error::from(ErrorKind::InvalidInput);
+        if let Some(stream) = connect.stream.take() {
+            match stream.take_error() {
+                Ok(None) => {
+                    let handle = self.allocate_socket(HostSocket::Stream(stream))?;
+                    return self.result(handle, None).map(Some);
+                }
+                Ok(Some(error)) | Err(error) => failure = error,
+            }
+        }
+        if connect.remaining.is_none() {
+            match connect.address.to_socket_addrs() {
+                Ok(addresses) => connect.remaining = Some(addresses),
+                Err(error) => return self.socket_error(error).map(Some),
+            }
+        }
+        for address in connect.remaining.iter_mut().flatten() {
+            match host_wait::start_connect(&address) {
+                Ok(stream) => {
+                    connect.stream = Some(stream);
+                    return Ok(None);
+                }
+                Err(error) => failure = error,
+            }
+        }
+        self.socket_error(failure).map(Some)
+    }
+
+    fn read_input(&mut self, max: usize) -> Outcome<Option<Value>> {
+        if self.tasks.active() && self.input_ahead == 0 {
+            let mut watch = [Watch::input()];
+            if host_wait::wait(&mut watch, 0).is_ok() && !watch[0].ready(false) {
+                return Ok(None);
+            }
+        }
+        let mut input = io::stdin().lock();
+        // Large reads bypass the buffer of the host library.
+        let read = if self.input_ahead == 0 && max >= INPUT_BUFFER {
+            let mut buffer = vec![0u8; max];
+            input.read(&mut buffer).map(|count| {
+                buffer.truncate(count);
+                buffer
+            })
+        } else {
+            let read = input.fill_buf().map(|data| {
+                let count = data.len().min(max);
+                self.input_ahead = data.len() - count;
+                data[..count].to_vec()
+            });
+            if let Ok(data) = &read {
+                input.consume(data.len());
+            }
+            read
+        };
+        drop(input);
+        let Ok(buffer) = read else {
+            return self
+                .operation_error("io_error", "stdin could not be read.")
+                .map(Some);
+        };
+        let value = self.bytes_value(buffer)?;
+        self.result(value, None).map(Some)
+    }
+
+    pub(crate) fn socket_error(&mut self, e: Error) -> Outcome<Value> {
         let (code, message) = match e.kind() {
-            ErrorKind::ConnectionRefused => (
-                "connection_refused",
-                "The TCP connection was refused.",
-            ),
+            ErrorKind::ConnectionRefused => {
+                ("connection_refused", "The TCP connection was refused.")
+            }
             ErrorKind::TimedOut => ("timed_out", "The TCP operation timed out."),
             ErrorKind::AddrInUse => ("address_in_use", "The TCP address is already in use."),
             ErrorKind::PermissionDenied => ("permission_denied", "The operation is not permitted."),
@@ -219,7 +429,7 @@ impl Machine<'_> {
                 }
                 match env::var(&*name) {
                     Ok(value) => {
-                        if value.len() > TEXT_LIMIT {
+                        if value.len() > self.text_limit {
                             return self.operation_error(
                                 "too_large",
                                 "The environment value exceeds the text size limit.",
@@ -228,10 +438,8 @@ impl Machine<'_> {
                         let text = self.text(value)?;
                         self.result(text, None)
                     }
-                    Err(env::VarError::NotPresent) => self.operation_error(
-                        "not_found",
-                        "The environment variable does not exist.",
-                    ),
+                    Err(env::VarError::NotPresent) => self
+                        .operation_error("not_found", "The environment variable does not exist."),
                     Err(env::VarError::NotUnicode(_)) => self.operation_error(
                         "invalid_utf8",
                         "The environment value is not valid Unicode text.",
@@ -240,19 +448,12 @@ impl Machine<'_> {
             }
             36 => {
                 let max = self.require_integer(&args[0], "stdin read size must be an integer")?;
-                if max < 0 || max > 65536 {
-                    return Err(self.error("stdin read size must be from 0 through 65536"));
+                if max < 0 || max > HOST_READ_LIMIT as i64 {
+                    return Err(self.error(format!(
+                        "stdin read size must be from 0 through {HOST_READ_LIMIT}"
+                    )));
                 }
-                let mut buffer = vec![0u8; max as usize];
-                let read = match io::stdin().lock().read(&mut buffer) {
-                    Ok(n) => n,
-                    Err(_) => {
-                        return self.operation_error("io_error", "stdin could not be read.");
-                    }
-                };
-                buffer.truncate(read);
-                let value = self.bytes_value(buffer)?;
-                self.result(value, None)
+                self.operate(Operation::Input { max: max as usize })
             }
             37 | 38 => {
                 let bytes = if let Value::Bytes(b) = &args[0] {
@@ -292,6 +493,9 @@ impl Machine<'_> {
                         "Sleep duration exceeds 86400000 milliseconds.",
                     );
                 }
+                if self.tasks.active() {
+                    return self.sleep_task(ms);
+                }
                 thread::sleep(Duration::from_millis(ms as u64));
                 self.result(Value::Unit, None)
             }
@@ -310,14 +514,11 @@ impl Machine<'_> {
                         "The TCP port must be from 0 through 65535.",
                     );
                 }
-                let address = format!("{host}:{port}");
-                match TcpStream::connect(&address) {
-                    Ok(stream) => {
-                        let handle = self.allocate_socket(HostSocket::Stream(stream))?;
-                        self.result(handle, None)
-                    }
-                    Err(e) => self.socket_error(e),
-                }
+                self.operate(Operation::Connect(Connect {
+                    address: format!("{host}:{port}"),
+                    remaining: None,
+                    stream: None,
+                }))
             }
             42 => {
                 let port = self.require_integer(&args[0], "tcp listen port must be an integer")?;
@@ -337,98 +538,34 @@ impl Machine<'_> {
             }
             43 => {
                 let handle = self.require_integer(&args[0], "tcp handle must be an integer")?;
-                if handle < 0 || handle as usize >= self.sockets.len() {
-                    return self.operation_error("invalid_handle", "The TCP handle is not valid.");
-                }
-                let accepted = match self.sockets.get_mut(handle as usize).and_then(|s| s.as_mut()) {
-                    Some(HostSocket::Listener(listener)) => listener.accept().map(|(s, _)| s),
-                    Some(HostSocket::Stream(_)) => {
-                        return self.operation_error(
-                            "invalid_handle",
-                            "tcp_accept requires a listener handle.",
-                        );
-                    }
-                    None => {
-                        return self.operation_error("invalid_handle", "The TCP handle is closed.");
-                    }
-                };
-                match accepted {
-                    Ok(stream) => {
-                        let child = self.allocate_socket(HostSocket::Stream(stream))?;
-                        self.result(child, None)
-                    }
-                    Err(e) => self.socket_error(e),
-                }
+                self.operate(Operation::Accept { handle })
             }
             44 => {
                 let handle = self.require_integer(&args[0], "tcp handle must be an integer")?;
                 let max = self.require_integer(&args[1], "tcp read size must be an integer")?;
-                if max < 0 || max > 65536 {
-                    return Err(self.error("tcp read size must be from 0 through 65536"));
+                if max < 0 || max > HOST_READ_LIMIT as i64 {
+                    return Err(self.error(format!(
+                        "tcp read size must be from 0 through {HOST_READ_LIMIT}"
+                    )));
                 }
-                if handle < 0 || handle as usize >= self.sockets.len() {
-                    return self.operation_error("invalid_handle", "The TCP handle is not valid.");
-                }
-                let mut buffer = vec![0u8; max as usize];
-                let read = match self.sockets.get_mut(handle as usize).and_then(|s| s.as_mut()) {
-                    Some(HostSocket::Stream(stream)) => stream.read(&mut buffer),
-                    Some(HostSocket::Listener(_)) => {
-                        return self.operation_error(
-                            "invalid_handle",
-                            "tcp_read requires a connected stream handle.",
-                        );
-                    }
-                    None => {
-                        return self.operation_error("invalid_handle", "The TCP handle is closed.");
-                    }
-                };
-                match read {
-                    Ok(n) => {
-                        buffer.truncate(n);
-                        let value = self.bytes_value(buffer)?;
-                        self.result(value, None)
-                    }
-                    Err(e) => self.socket_error(e),
-                }
+                let max = max as usize;
+                self.operate(Operation::Read { handle, max })
             }
             45 => {
                 let handle = self.require_integer(&args[0], "tcp handle must be an integer")?;
-                let bytes = if let Value::Bytes(b) = &args[1] {
-                    b.clone()
-                } else {
+                let Value::Bytes(data) = &args[1] else {
                     return Err(self.error("tcp_write requires bytes"));
                 };
-                if handle < 0 || handle as usize >= self.sockets.len() {
-                    return self.operation_error("invalid_handle", "The TCP handle is not valid.");
-                }
-                let written = match self.sockets.get_mut(handle as usize).and_then(|s| s.as_mut()) {
-                    Some(HostSocket::Stream(stream)) => {
-                        stream.write_all(&bytes).and_then(|_| stream.flush())
-                    }
-                    Some(HostSocket::Listener(_)) => {
-                        return self.operation_error(
-                            "invalid_handle",
-                            "tcp_write requires a connected stream handle.",
-                        );
-                    }
-                    None => {
-                        return self.operation_error("invalid_handle", "The TCP handle is closed.");
-                    }
-                };
-                match written {
-                    Ok(()) => self.result(Value::Unit, None),
-                    Err(e) => self.socket_error(e),
-                }
+                let data = data.clone();
+                self.operate(Operation::Write {
+                    handle,
+                    data,
+                    sent: 0,
+                })
             }
             46 => {
                 let handle = self.require_integer(&args[0], "tcp handle must be an integer")?;
-                if handle < 0 || handle as usize >= self.sockets.len() {
-                    return self.operation_error("invalid_handle", "The TCP handle is not valid.");
-                }
-                if self.sockets[handle as usize].take().is_none() {
-                    return self.operation_error("invalid_handle", "The TCP handle is closed.");
-                }
-                self.result(Value::Unit, None)
+                self.close_socket(handle)
             }
             _ => Err(self.error("unknown host builtin")),
         }
@@ -470,13 +607,15 @@ impl Machine<'_> {
                 let text = self.require_text(part, "file parts must be text")?;
                 total = total
                     .checked_add(text.len())
-                    .filter(|n| *n <= 8_388_608)
-                    .ok_or_else(|| self.error("file parts exceed 8388608 bytes"))?;
+                    .filter(|n| *n <= APPLICATION_TEXT_LIMIT)
+                    .ok_or_else(|| {
+                        self.error(format!("file parts exceed {APPLICATION_TEXT_LIMIT} bytes"))
+                    })?;
             }
             self.charge(total)?;
             let mut content = Vec::with_capacity(total);
             for part in &parts {
-                if let Value::Text(text) = part {
+                if let Value::Text(text, _) = part {
                     content.extend_from_slice(text.as_bytes());
                 }
             }
@@ -518,7 +657,7 @@ impl Machine<'_> {
                 }
                 _ => {
                     if let Some((code, message)) = &r.error {
-                        Ok(Value::Text(if id == 21 {
+                        Ok(Value::text(if id == 21 {
                             code.clone()
                         } else {
                             message.clone()
@@ -558,7 +697,7 @@ impl Machine<'_> {
                 return Err(self.error("byte operation requires bytes"));
             };
             if id == 25 {
-                if bytes.len() > TEXT_LIMIT {
+                if bytes.len() > self.text_limit {
                     return self
                         .operation_error("too_large", "Decoded text exceeds the text size limit.");
                 }

@@ -1,0 +1,118 @@
+// ==========================================================================
+// KELORIN / Standard library contracts
+//
+// File     : tests/data/standard-library/contracts.kn
+// Purpose  : Check JSON, text, and collection behavior, stability, and speed.
+// Contract : The working directory contains the vector files.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/collections.kn" as collections;
+import "../../../library/json.kn" as json;
+import "../../../library/random.kn" as random;
+import "../../../library/test.kn" as test;
+import "../../../library/text.kn" as text;
+
+fn json_contracts(suite) {
+    let cases = result_value(json.parse(result_value(file_read_text("json-cases.json"))));
+    for (var i = 0; i < length(cases); i = i + 1) {
+        let parsed = json.parse(cases[i][0]);
+        if (cases[i][1] == "") { test.is_ok(suite, cases[i][0], parsed); }
+        else { test.is_error(suite, cases[i][0], parsed, cases[i][1]); }
+    }
+    test.equal(suite, "place", result_message(json.parse("[1,\n \"é\" x]")), "Expected ',' or ']' after an array item at line 2, column 6.");
+    test.equal(suite, "duplicate", result_value(json.stringify(result_value(json.parse("{\"a\":1,\"b\":2,\"a\":3}")))), "{\"a\":3,\"b\":2}");
+    test.is_true(suite, "null", json.is_null(result_value(json.parse("null"))));
+    test.is_ok(suite, "depth", json.parse(text.repeat("[", 256) + text.repeat("]", 256)));
+    test.is_error(suite, "too deep", json.parse(text.repeat("[", 257)), "depth_limit");
+    let cycle = [];
+    list_append(cycle, cycle);
+    test.is_error(suite, "cycle", json.stringify(cycle), "depth_limit");
+    test.is_error(suite, "bytes", json.stringify([bytes([1])]), "unsupported_type");
+    test.equal(suite, "large", length(result_value(json.stringify([text.repeat("a", 40000), text.repeat("b", 40000)]))), 80007);
+    test.equal(suite, "parts", length(result_value(json.stringify_parts([text.repeat("a", 40000), text.repeat("b", 40000)], 0))) > 1, true);
+}
+
+fn text_contracts(suite) {
+    test.equal(suite, "split", text.split("a,b,,c", ","), ["a", "b", "", "c"]);
+    test.equal(suite, "index", [text.index_of("héllo wörld", "wö"), text.index_of("abc", "x"), text.index_of("abc", "")], [6, -1, 0]);
+    test.equal(suite, "replace", text.replace("aXXbXX", "XX", "-"), "a-b-");
+    test.equal(suite, "overlap", text.replace("aaa", "aa", "b"), "ba");
+    test.equal(suite, "trim", [text.trim(" \t é\n"), text.trim_start(" a "), text.trim_end(" a "), text.trim("  ")], ["é", "a ", " a", ""]);
+    test.equal(suite, "case", [text.upper("héllo"), text.lower("HÉLLO")], ["HéLLO", "hÉllo"]);
+    test.equal(suite, "pad", [text.pad_start("7", 3, "0"), text.pad_end("é", 3, "·"), text.pad_start("long", 2, " ")], ["007", "é··", "long"]);
+    test.equal(suite, "lines", [text.lines("a\r\nb\n\nc"), text.lines(""), text.lines("a\n")], [["a", "b", "", "c"], [], ["a"]]);
+    test.equal(suite, "characters", text.characters("a世😀é"), ["a", "世", "😀", "é"]);
+    let points = [1, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111];
+    for (var i = 0; i < length(points); i = i + 1) {
+        test.equal(suite, "code point", text.code_point(result_value(text.from_code_point(points[i]))), points[i]);
+    }
+    test.is_error(suite, "surrogate", text.from_code_point(55296), "invalid_code_point");
+    test.is_error(suite, "zero", text.from_code_point(0), "invalid_code_point");
+    test.equal(suite, "classes", [text.is_digit("09"), text.is_digit(""), text.is_letter("aZ"), text.is_alphanumeric("a-"), text.is_space(" \t")], [true, false, true, false, true]);
+}
+
+fn by_group(left, right) { return left[0] - right[0]; }
+fn above(value, limit) { return value > limit; }
+fn plus(value, amount) { return value + amount; }
+fn negative(value) { return value < 0; }
+
+fn collection_contracts(suite) {
+    let source = random.seeded(42);
+    let items = [];
+    for (var i = 0; i < 5000; i = i + 1) { list_append(items, [random.next_integer(source, 0, 20), i]); }
+    let sorted = collections.sort_by(items, by_group);
+    var stable = length(sorted) == 5000;
+    for (var i = 1; i < length(sorted); i = i + 1) {
+        let before = sorted[i - 1];
+        let after = sorted[i];
+        if (before[0] > after[0] || (before[0] == after[0] && before[1] >= after[1])) { stable = false; }
+    }
+    test.is_true(suite, "stable sort", stable);
+    test.equal(suite, "input unchanged", items[1][1], 1);
+    test.equal(suite, "text order", collections.sort_values(["b", "a", "é", "aa", "", "世"]), ["", "a", "aa", "b", "é", "世"]);
+    test.equal(suite, "float order", collections.sort_values([2.5, -1.0, 0.0]), [-1.0, 0.0, 2.5]);
+    test.equal(suite, "small sorts", [collections.sort_values([]), collections.sort_values([1]), collections.sort_values([3, 2, 1])], [[], [1], [1, 2, 3]]);
+    test.equal(suite, "unique", collections.unique_values([1, 1.0, true, 1, "1", 0.0, -0.0]), [1, 1.0, true, "1", 0.0]);
+    test.equal(suite, "slices", [collections.slice_values([1, 2, 3], 1, 3), collections.concat_values([1], [2]), collections.reverse_values([1, 2, 3])], [[2, 3], [1, 2], [3, 2, 1]]);
+    test.equal(suite, "range", collections.range_values(2, 5), [2, 3, 4]);
+    test.equal(suite, "find", [collections.index_of([1, "a", 2.0], 2.0), collections.contains_value([1], "1"), collections.find_index([1, -1], negative)], [2, false, 1]);
+    test.is_error(suite, "find nothing", collections.find_value([1], negative), "not_found");
+    test.equal(suite, "context", [collections.map_with([1, 2], plus, 10), collections.filter_with([1, 5], above, 3)], [[11, 12], [5]]);
+    let queue = collections.queue_new();
+    for (var i = 0; i < 4; i = i + 1) { collections.queue_push(queue, i); }
+    let first = collections.queue_pop(queue);
+    collections.queue_push(queue, 9);
+    test.equal(suite, "queue", [first, collections.queue_peek(queue), collections.queue_size(queue)], [0, 1, 4]);
+    let left = collections.set_of(["a", "b"]);
+    let right = collections.set_of(["b", "c"]);
+    test.equal(suite, "sets", [collections.set_values(collections.set_union(left, right)), collections.set_values(collections.set_intersection(left, right)), collections.set_values(collections.set_difference(left, right))], [["a", "b", "c"], ["b"], ["a"]]);
+}
+
+// Generous ceilings detect quadratic behavior without depending on the host.
+
+fn speed(suite) {
+    let parts = [];
+    for (var i = 0; i < 900; i = i + 1) {
+        list_append(parts, "{\"id\":" + to_text(i) + ",\"name\":\"user \\\"" + to_text(i) + "\\\"\",\"score\":1.5,\"tags\":[\"a\",\"b\",null]}");
+    }
+    let source = "[" + text_join(parts, ",") + "]";
+    test.is_true(suite, "size", length(source) > 58000);
+    let start = clock_now_ms();
+    let value = json.parse(source);
+    test.is_true(suite, "large round trip", result_value(json.stringify(result_value(value))) == source);
+    test.is_true(suite, "json time", clock_now_ms() - start < 5000);
+    let middle = clock_now_ms();
+    test.equal(suite, "large split", length(text.split(text.repeat("a,", 30000), ",")), 30001);
+    test.is_true(suite, "split time", clock_now_ms() - middle < 5000);
+}
+
+fn main() {
+    let suite = test.suite("contracts");
+    json_contracts(suite);
+    text_contracts(suite);
+    collection_contracts(suite);
+    speed(suite);
+    test.finish(suite);
+}

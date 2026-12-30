@@ -6,7 +6,7 @@
 
 | Command | Behavior |
 | --- | --- |
-| `kelorin lsp` | Language server: diagnostics, go-to-definition, references, document formatting |
+| `kelorin lsp` | Language server: diagnostics, completion, hover, call help, symbols, navigation, formatting |
 | `kelorin format file.kn` | Brace-aware 4-space indent, LF endings, strip trailing spaces, final newline |
 | `kelorin format file.kn --check` | Fail if formatting would change the file |
 | `kelorin identity [--json]` | Canonical compiler / bytecode / native profile |
@@ -14,19 +14,21 @@
 
 ## Editor package
 
-Install `Packages/Kelorin-Language.vsix` (0.6.7+). Commands:
+Install `Packages/Kelorin-Language.vsix` (0.7.0). Commands:
 
 - **Kelorin: Apply File Icons**
 - **Kelorin: Recognize .kn Files**
+- **Kelorin: Restart Language Server**
+
+Other editors: see [editor support](editor-support.md).
 
 Marketplace publish remains gated on `VSCE_PAT` / `OVSX_PAT` via
 `integrations/editors/publish.sh`.
 
 ## Navigation scope
 
-Definition and references are same-file identifier indexes suitable for editor
-workflows. Cross-module semantic resolution remains available through the
-selfhost analyzer and can be wired as a later LSP enrichment.
+Definitions follow scopes and imports into other modules. References cover the
+current document.
 
 ## Compatibility
 

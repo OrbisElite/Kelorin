@@ -82,16 +82,18 @@ export fn emit(s) {
     ], "\n"));
 
     out.emit(s, text_join([
-        "    cmpq $65536, %rax",
+        "    cmpq $" + out.text_limit + ", %rax",
         "    ja Lkn_read_large_close",
         "    movq %rax, -24(%rbp)",
-        "    # A bounded stack buffer postpones arena allocation until the fd is closed.",
-        "    subq $65552, %rsp",
-        "    movq %rsp, -32(%rbp)",
+        "# One spare byte reveals a file that grew after its size was read.",
+        "    leaq 17(%rax), %rdi",
+        "    call Lkn_allocate",
+        "    movq %rax, -32(%rbp)",
         "    movq $0, -40(%rbp)",
         "Lkn_read_loop:",
         "    movq -16(%rbp), %rdi",
         "    movq -32(%rbp), %rsi",
+        "    addq $16, %rsi",
         "    addq -40(%rbp), %rsi",
         "    movq -24(%rbp), %rdx",
         "    incq %rdx",
@@ -118,16 +120,9 @@ export fn emit(s) {
         "    movq -24(%rbp), %rax",
         "    cmpq -40(%rbp), %rax",
         "    jne Lkn_read_io",
-        "    leaq 16(%rax), %rdi",
-        "    call Lkn_allocate",
-        "    movq %rax, -48(%rbp)",
-        "    movq -24(%rbp), %rcx",
-        "    movq %rcx, (%rax)",
-        "    movq %rcx, 8(%rax)",
-        "    leaq 16(%rax), %rdi",
-        "    movq -32(%rbp), %rsi",
-        "    rep movsb",
-        "    movq -48(%rbp), %rdi",
+        "    movq -32(%rbp), %rdi",
+        "    movq %rax, (%rdi)",
+        "    movq %rax, 8(%rdi)",
         "    cmpq $1, -8(%rbp)",
         "    je Lkn_read_decode",
         "    movq $4, %rsi",
@@ -434,7 +429,7 @@ export fn emit(s) {
         "    movq (%rax), %rax",
         "    addq %rax, -32(%rbp)",
         "    jc Lkn_parts_limit",
-        "    cmpq $8388608, -32(%rbp)",
+        "    cmpq $" + out.text_limit + ", -32(%rbp)",
         "    ja Lkn_parts_limit",
         "    incq -24(%rbp)",
         "    jmp Lkn_parts_validate",
@@ -474,7 +469,7 @@ export fn emit(s) {
 
     let codes = ["invalid_path", "not_found", "not_regular", "too_large", "io_error", "already_exists", "permission_denied", "cleanup_failed"];
     let messages = ["The file path is empty or exceeds 4096 bytes.", "The file or a parent directory does not exist.",
-        "Only regular files can be read.", "The file exceeds 65536 bytes.", "The file operation could not be completed.",
+        "Only regular files can be read.", "The file exceeds " + out.text_limit + " bytes.", "The file operation could not be completed.",
         "The destination already exists and was preserved.", "The operation is not permitted.",
         "The destination was published, but its temporary link could not be removed."];
     out.emit(s, "Lkn_file_error:");
@@ -491,7 +486,7 @@ export fn emit(s) {
     out.emit(s, "    jmp Lkn_value_type_error");
     let labels = ["arguments_limit", "arguments_invalid", "parts_limit"];
     let fail_codes = ["capacity", "type", "capacity"];
-    let errors = ["process argument limit exceeded", "process arguments must be valid UTF-8", "file parts exceed 8388608 bytes"];
+    let errors = ["process argument limit exceeded", "process arguments must be valid UTF-8", "file parts exceed " + out.text_limit + " bytes"];
     i = 0;
     while (i < length(labels)) {
         let text = out.literal(s, diagnostics.format_native(fail_codes[i], errors[i]));

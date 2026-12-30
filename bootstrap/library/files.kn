@@ -1,0 +1,38 @@
+// ==========================================================================
+// KELORIN / Files
+//
+// File     : library/files.kn
+// Purpose  : Compose explicit file results using Kelorin source modules.
+// Scope    : Independent, general-purpose Kelorin development.
+// Maintain : writes are exclusive; failures must not be silently
+//            discarded.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "results.kn" as results;
+
+fn split_lines(value) { return text_split(value, "\n"); }
+
+export fn read_lines(path) {
+    return results.map_result(file_read_text(path), split_lines);
+}
+
+export fn write_lines(path, lines) {
+    return file_write_text(path, text_join(lines, "\n"));
+}
+
+export fn copy_file(source, destination) {
+    let input = file_read_bytes(source);
+    if (!result_is_ok(input)) { return input; }
+    return file_write_bytes(destination, result_value(input));
+}
+
+export fn read_text_or(path, fallback) {
+    assert(type_of(fallback) == "text");
+    let input = file_read_text(path);
+    if (!result_is_ok(input) && result_code(input) == "not_found") {
+        return result_ok(fallback);
+    }
+    return input;
+}

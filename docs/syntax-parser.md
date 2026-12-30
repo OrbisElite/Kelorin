@@ -110,14 +110,18 @@ Optional children use `-1`. Lists of children contain node indices.
 | `block` | `items` |
 | `if` | `condition`, `then`, `otherwise`: node or `-1` |
 | `while` | `condition`, `body` |
+| `for` | `initializer`, `condition`, `step`: node or `-1`; `body` |
+| `break`, `continue` | No additional kind-specific fields |
 | `return` | `value`: node or `-1` |
 | `expression` | `value` |
 | `empty` | No additional kind-specific fields |
 | `integer` | `text`: decimal spelling; exact minimum signed literal is normalized |
+| `float` | `text`: literal spelling, checked against the finite range |
 | `text` | `value`: decoded string |
 | `boolean` | `value`: boolean |
 | `name` | `name` |
 | `list` | `elements` |
+| `map` | `elements`: key and value nodes, alternating in source order |
 | `group` | `value` |
 | `unary` | `operator`, `operand` |
 | `binary` | `operator`, `left`, `right` |
@@ -142,7 +146,7 @@ lowering can preserve short-circuit semantics. Parsing itself performs no evalua
 Precedence from lowest to highest is assignment, `||`, `&&`, equality, comparison,
 addition/subtraction, multiplication/division/remainder, unary, and postfix.
 Assignment accepts a bare name only. Index/member assignment, grouped assignment
-targets, trailing commas, floating-point literals, and future type syntax are not
+targets, trailing commas, and future type syntax are not
 silently added to the language.
 
 The parser checks duplicate parameters, parameter/call/list limits, integer range,
@@ -169,9 +173,10 @@ callers propagate failure without adding a cascade for that same entry.
 | `expected_token` | Missing delimiter, name, keyword, or terminator |
 | `expected_expression` | Missing or invalid expression start |
 | `integer_range` | Unsupported integer magnitude |
+| `float_range` | Float literal outside the finite range |
 | `duplicate_parameter` | Repeated parameter name |
 | `parameter_limit`, `element_limit` | Parameter, call-argument, or list-element boundary |
-| `return_scope`, `import_scope`, `export_scope` | Invalid declaration/control context |
+| `return_scope`, `loop_scope`, `import_scope`, `export_scope` | Invalid declaration/control context |
 | `export_declaration` | Export applied to an unsupported declaration kind |
 | `import_path` | Invalid lexical form of a relative `.kn` import |
 | `nesting_limit`, `node_limit` | Terminal parser budget boundary |
@@ -198,6 +203,7 @@ module root is exposed after recovery.
 | Function parameters | 64 |
 | Call arguments | 64 |
 | List literal elements | 256 |
+| Map literal entries | 128 |
 
 The existing VM instruction, allocation, scope, and call limits still apply and
 can fail earlier on expensive inputs. The component ceilings are not a guarantee
@@ -223,7 +229,7 @@ not by disguising runtime failures or claiming self-hosting from filenames.
 - `tests.kn`: fast local-project smoke test; `lexer_tests.kn`: retained lexical suite.
 - `tests/selfhost.sh`: ten isolated source/bytecode acceptance workloads.
 - `compiler/rust/syntax_acceptance.rs`: independent bootstrap acceptance comparison
-  for 109 inputs plus explicit no-resolution/no-execution checks.
+  for 145 inputs plus explicit no-resolution/no-execution checks.
 
 ```sh
 make test

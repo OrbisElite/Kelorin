@@ -4,7 +4,7 @@
 
 ## Current distribution update
 
-Version 0.13.0 has 26 active bytecode-compiler modules and native value profile 3.
+Version 0.13.0 has 31 active bytecode-compiler modules and native value profile 3.
 The native `.kn` file driver and native compiler reproduction now execute on the
 development host. System assembler/linker dependencies remain. Older
 numbered distribution records below are historical. Current limits and evidence
@@ -41,8 +41,8 @@ Lists, maps, indexing, and text operations are implemented in `compiler/rust/dat
 Reusable algorithms are written in `library/*.kn`. See `collections.md`.
 
 Bounded file I/O, result values, immutable bytes, and local project commands
-are implemented. Bounded native module and data code generation is delivered separately. Network
-I/O, concurrency, package distribution, and broader native language coverage
+are implemented. Bounded native module and data code generation is delivered separately. Tasks and
+network waiting are specified in `concurrency.md`. Package distribution, and broader native language coverage
 each need separate contracts and acceptance evidence. Broad
 usefulness comes from interoperable, tested facilities rather than an unsupported
 claim that one release solves every software problem.

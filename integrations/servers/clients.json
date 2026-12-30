@@ -1,0 +1,9 @@
+{
+  "clients": {
+    "kelorin": {
+      "enabled": true,
+      "command": ["kelorin", "lsp"],
+      "selector": "source.kelorin"
+    }
+  }
+}

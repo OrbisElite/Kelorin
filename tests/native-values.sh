@@ -212,9 +212,9 @@ test ! -e "$work/globals.s"
 passed global_capacity_rejection
 compare join_capacity <<'SOURCE'
 fn main() {
-    var value="x"; var i=0; while(i<15) { value=value+value; i=i+1; }
-    let joined=text_join([value,value],""); assert(length(joined)==65536); print(length(joined));
+    var value="x"; var i=0; while(i<25) { value=value+value; i=i+1; }
+    let joined=text_join([value,value],""); assert(length(joined)==67108864); print(length(joined));
 }
 SOURCE
-failure 'fn main() { var x="x"; var i=0; while(i<15) { x=x+x; i=i+1; } text_join([x,x],"!"); }' 'string length limit exceeded'
+failure 'fn main() { var x="x"; var i=0; while(i<25) { x=x+x; i=i+1; } text_join([x,x],"!"); }' 'string length limit exceeded'
 printf 'PASS: %s native value acceptance checks\n' "$count"

@@ -41,9 +41,11 @@ retain their extensionless names and their existing text.
 | Location | Responsibility |
 | --- | --- |
 | `compiler/rust/main.rs` | Active command dispatch and process lifecycle |
+| `compiler/rust/execute.rs` | Bytecode decoding and the VM dispatch loop |
+| `compiler/rust/scopes.rs` | Static scope layout used to resolve variables |
 | `compiler/rust/frontend.rs` | Source tokens, module graph, and instruction generation |
 | `compiler/rust/program.rs` | Diagnostics, source loading, budgets, and bytecode persistence |
-| `compiler/rust/runtime.rs` | Values, scopes, calls, and instruction execution |
+| `compiler/rust/runtime.rs` | Values, scopes, builtin calls, and module loading |
 | `compiler/rust/project.rs` | Offline project initialization and descriptor validation |
 | `compiler/rust/io.rs` | Results, bytes, and bounded file transfers |
 | `compiler/rust/data.rs` | Collections and Unicode text operations |

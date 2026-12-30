@@ -1,0 +1,10 @@
+FAIL: failing: true: expected the condition to be true
+FAIL: failing: false: expected the condition to be false
+FAIL: failing: types: expected 1.0, got 1
+FAIL: failing: nested: expected {"a": [1, "c"]}, got {"a": [1, "b\n"]}
+FAIL: failing: same: did not expect [1]
+FAIL: failing: near: expected 2.0 within 0.5, got 1.0
+FAIL: failing: ok: expected success, got error(broken: It broke.)
+FAIL: failing: code: expected error other, got error(broken: It broke.)
+FAIL: failing: success: expected error other, got ok(1)
+FAIL: failing (9 of 11 checks failed)

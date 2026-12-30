@@ -37,7 +37,20 @@ const COMPONENTS: &[(&str, &str)] = &[
         "native_modules.kn",
         include_str!("../selfhost/native_modules.kn"),
     ),
+    ("native_heap.kn", include_str!("../selfhost/native_heap.kn")),
+    (
+        "native_collector.kn",
+        include_str!("../selfhost/native_collector.kn"),
+    ),
     ("native_data.kn", include_str!("../selfhost/native_data.kn")),
+    (
+        "native_search.kn",
+        include_str!("../selfhost/native_search.kn"),
+    ),
+    (
+        "native_floats.kn",
+        include_str!("../selfhost/native_floats.kn"),
+    ),
     (
         "native_values.kn",
         include_str!("../selfhost/native_values.kn"),
@@ -54,18 +67,15 @@ const COMPONENTS: &[(&str, &str)] = &[
         "native_files.kn",
         include_str!("../selfhost/native_files.kn"),
     ),
+    ("native_host.kn", include_str!("../selfhost/native_host.kn")),
     (
-        "native_host.kn",
-        include_str!("../selfhost/native_host.kn"),
+        "native_tasks.kn",
+        include_str!("../selfhost/native_tasks.kn"),
     ),
     ("native_maps.kn", include_str!("../selfhost/native_maps.kn")),
     (
         "native_support.kn",
         include_str!("../selfhost/native_support.kn"),
-    ),
-    (
-        "native_scopes.kn",
-        include_str!("../selfhost/native_scopes.kn"),
     ),
     (
         "native_expressions.kn",
@@ -162,10 +172,17 @@ fn invoke(compiler: &Program, operation: &str, args: &[Data], expanded: bool) ->
 }
 
 pub fn compile(entry: &Path) -> Outcome<Compilation> {
-    Ok(discover(entry, components()?, false)?.0)
+    Ok(discover(entry, components()?)?.0)
 }
 
-fn discover(entry: &Path, compiler: &Program, expanded: bool) -> Outcome<(Compilation, Snapshot)> {
+// Building always uses the expanded profile of capacity.kn. Inspection requests
+// keep the ordinary profile.
+
+const MODULE_SOURCE_LIMIT: usize = 32_768;
+const TOTAL_SOURCE_LIMIT: usize = 524_288;
+const MODULE_LIMIT: usize = 32;
+
+fn discover(entry: &Path, compiler: &Program) -> Outcome<(Compilation, Snapshot)> {
     let resolved = std::fs::canonicalize(entry).map_err(|e| {
         failure(
             &entry.to_string_lossy(),
@@ -184,9 +201,7 @@ fn discover(entry: &Path, compiler: &Program, expanded: bool) -> Outcome<(Compil
         let name = path_text(&path)?;
         let source = read_source(&path)?;
         total += source.len();
-        if source.len() > (if expanded { 32768 } else { 16384 })
-            || total > (if expanded { 262144 } else { 65536 })
-        {
+        if source.len() > MODULE_SOURCE_LIMIT || total > TOTAL_SOURCE_LIMIT {
             return Err(failure(
                 &name,
                 "Kelorin compiler source limit exceeded for the selected profile",
@@ -196,7 +211,7 @@ fn discover(entry: &Path, compiler: &Program, expanded: bool) -> Outcome<(Compil
             compiler,
             "lower",
             &[Data::Text(source.clone()), Data::Text(name.clone())],
-            expanded,
+            true,
         )?;
         if !matches!(report.field("ok"), Some(Data::Boolean(true))) {
             return Err(report_error(&report, &name));
@@ -222,7 +237,7 @@ fn discover(entry: &Path, compiler: &Program, expanded: bool) -> Outcome<(Compil
             let target_id = if let Some(id) = indices.get(&target) {
                 *id
             } else {
-                if paths.len() >= (if expanded { 32 } else { 16 }) {
+                if paths.len() >= MODULE_LIMIT {
                     return Err(failure(
                         &name,
                         "Kelorin compiler module limit exceeded for the selected profile",
@@ -248,7 +263,7 @@ fn discover(entry: &Path, compiler: &Program, expanded: bool) -> Outcome<(Compil
         index += 1;
     }
     let name = path_text(&paths[0])?;
-    let compilation = emit(compiler, modules, &edges, &name, expanded)?;
+    let compilation = emit(compiler, modules, &edges, &name, true)?;
     Ok((compilation, Snapshot { units, edges }))
 }
 
@@ -321,7 +336,7 @@ pub fn verify_generations(directory: &Path, artifact: Option<&Path>) -> Outcome<
     } else {
         components()?
     };
-    let (first, snapshot) = discover(&entry, seed, true)?;
+    let (first, snapshot) = discover(&entry, seed)?;
     println!(
         "Generation 1: {} modules, {} bytecode bytes",
         snapshot.units.len(),
@@ -346,7 +361,7 @@ pub fn verify_generations(directory: &Path, artifact: Option<&Path>) -> Outcome<
 
 pub fn compile_with_bytecode(entry: &Path, artifact: &Path) -> Outcome<Compilation> {
     let compiler = load_compiler(artifact)?;
-    Ok(discover(entry, &compiler, false)?.0)
+    Ok(discover(entry, &compiler)?.0)
 }
 
 pub fn build_generation(directory: &Path, output: &Path, artifact: Option<&Path>) -> Outcome<()> {
@@ -481,7 +496,7 @@ pub fn native_assembly_mode(
         let name = path_text(path)?;
         let source = read_source(path)?;
         total += source.len();
-        if source.len() > 32768 || total > 262144 {
+        if source.len() > MODULE_SOURCE_LIMIT || total > TOTAL_SOURCE_LIMIT {
             return Err(failure(&name, "native graph source limit exceeded"));
         }
         let report = compiler_bridge::invoke_compiler(

@@ -1,0 +1,176 @@
+// ==========================================================================
+// KELORIN / Test
+//
+// File     : library/test.kn
+// Purpose  : Check program behavior and explain every failure.
+// Contract : Checks record failures and continue. finish stops the program with
+//            an error status when any check failed.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+// Start a named group of checks. Pass the returned suite to each function below.
+
+export fn suite(name) {
+    assert(type_of(name) == "text");
+    return {"name": name, "checks": 0, "failures": 0};
+}
+
+fn report(message) { stderr_write_bytes(bytes_from_text(message + "\n")); }
+
+fn record(suite, label, passed, message) {
+    map_set(suite, "checks", suite["checks"] + 1);
+    if (passed) { return; }
+    map_set(suite, "failures", suite["failures"] + 1);
+    report("FAIL: " + suite["name"] + ": " + label + ": " + message);
+}
+
+export fn is_true(suite, label, condition) {
+    record(suite, label, condition, "expected the condition to be true");
+}
+
+export fn is_false(suite, label, condition) {
+    record(suite, label, !condition, "expected the condition to be false");
+}
+
+// Compare contents, including nested lists, maps, and results. Values of
+// different types are never equal, and map order does not matter.
+
+export fn equal(suite, label, actual, expected) {
+    if (same_value(actual, expected)) { return record(suite, label, true, ""); }
+    record(suite, label, false, "expected " + describe(expected) + ", got " + describe(actual));
+}
+
+export fn not_equal(suite, label, actual, unwanted) {
+    if (!same_value(actual, unwanted)) { return record(suite, label, true, ""); }
+    record(suite, label, false, "did not expect " + describe(unwanted));
+}
+
+// Compare two floats, allowing a difference of at most tolerance.
+
+export fn near(suite, label, actual, expected, tolerance) {
+    let difference = actual - expected;
+    if (difference <= tolerance && difference >= -tolerance) { return record(suite, label, true, ""); }
+    record(suite, label, false, "expected " + describe(expected) + " within " + describe(tolerance) + ", got " + describe(actual));
+}
+
+export fn is_ok(suite, label, value) {
+    if (result_is_ok(value)) { return record(suite, label, true, ""); }
+    record(suite, label, false, "expected success, got " + describe(value));
+}
+
+// Require an error result with this code.
+
+export fn is_error(suite, label, value, code) {
+    if (!result_is_ok(value) && result_code(value) == code) { return record(suite, label, true, ""); }
+    record(suite, label, false, "expected error " + code + ", got " + describe(value));
+}
+
+// Print a summary. Any failure ends the program through a failed assertion.
+
+export fn finish(suite) {
+    let checks = to_text(suite["checks"]);
+    if (suite["failures"] == 0) { print("PASS: " + suite["name"] + " (" + checks + " checks)"); return; }
+    report("FAIL: " + suite["name"] + " (" + to_text(suite["failures"]) + " of " + checks + " checks failed)");
+    assert(suite["failures"] == 0);
+}
+
+// Compare contents without a suite. Nesting beyond 128 levels counts as unequal.
+
+export fn same_value(left, right) { return same_at(left, right, 0); }
+
+fn same_at(left, right, depth) {
+    let kind = type_of(left);
+    if (kind != type_of(right) || depth > 128) { return false; }
+    if (left == right) { return true; }
+    if (kind == "list") { return same_lists(left, right, depth + 1); }
+    if (kind == "map") { return same_maps(left, right, depth + 1); }
+    if (kind == "result") { return same_results(left, right, depth + 1); }
+    return false;
+}
+
+fn same_lists(left, right, depth) {
+    if (length(left) != length(right)) { return false; }
+    for (var index = 0; index < length(left); index = index + 1) {
+        if (!same_at(left[index], right[index], depth)) { return false; }
+    }
+    return true;
+}
+
+fn same_maps(left, right, depth) {
+    if (length(left) != length(right)) { return false; }
+    let keys = map_keys(left);
+    for (var index = 0; index < length(keys); index = index + 1) {
+        let key = keys[index];
+        if (!map_has(right, key) || !same_at(left[key], right[key], depth)) { return false; }
+    }
+    return true;
+}
+
+fn same_results(left, right, depth) {
+    if (result_is_ok(left) != result_is_ok(right)) { return false; }
+    if (result_is_ok(left)) { return same_at(result_value(left), result_value(right), depth); }
+    return result_code(left) == result_code(right) && result_message(left) == result_message(right);
+}
+
+// Describe any value on one line. Long texts, long collections, and deep nesting
+// are shortened with "...".
+
+export fn describe(value) { return described(value, 0); }
+
+fn described(value, depth) {
+    let kind = type_of(value);
+    if (kind == "text") { return quoted(value); }
+    if (kind == "integer" || kind == "float" || kind == "boolean") { return to_text(value); }
+    if (kind == "list" && depth < 4) { return described_list(value, depth + 1); }
+    if (kind == "map" && depth < 4) { return described_map(value, depth + 1); }
+    if (kind == "result" && depth < 4) {
+        if (result_is_ok(value)) { return "ok(" + described(result_value(value), depth + 1) + ")"; }
+        return "error(" + result_code(value) + ": " + shortened(result_message(value)) + ")";
+    }
+    if (kind == "bytes") { return "<" + to_text(length(value)) + " bytes>"; }
+    if (kind == "unit") { return "unit"; }
+    return "<" + kind + ">";
+}
+
+fn shortened(value) {
+    if (length(value) <= 80) { return value; }
+    return text_slice(value, 0, 80) + "...";
+}
+
+fn quoted(value) {
+    let short = shortened(value);
+    let parts = ["\""];
+    for (var index = 0; index < length(short); index = index + 1) {
+        let character = short[index];
+        if (character == "\"") { list_append(parts, "\\\""); }
+        else if (character == "\\") { list_append(parts, "\\\\"); }
+        else if (character == "\n") { list_append(parts, "\\n"); }
+        else if (character == "\r") { list_append(parts, "\\r"); }
+        else if (character == "\t") { list_append(parts, "\\t"); }
+        else { list_append(parts, character); }
+    }
+    return text_join(parts, "") + "\"";
+}
+
+fn shown(count) { if (count > 8) { return 8; } return count; }
+
+fn described_list(values, depth) {
+    let parts = [];
+    for (var index = 0; index < shown(length(values)); index = index + 1) {
+        list_append(parts, described(values[index], depth));
+    }
+    if (length(values) > length(parts)) { list_append(parts, "..."); }
+    return "[" + text_join(parts, ", ") + "]";
+}
+
+fn described_map(values, depth) {
+    let braces = ["{", "}"];
+    let keys = map_keys(values);
+    let parts = [];
+    for (var index = 0; index < shown(length(keys)); index = index + 1) {
+        list_append(parts, quoted(keys[index]) + ": " + described(values[keys[index]], depth));
+    }
+    if (length(keys) > length(parts)) { list_append(parts, "..."); }
+    return braces[0] + text_join(parts, ", ") + braces[1];
+}

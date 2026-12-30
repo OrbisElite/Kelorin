@@ -63,9 +63,9 @@ docker run --rm \
     make engine
     ./build/kelorin identity --json
     if test "${KELORIN_VERIFY_MODE}" = smoke; then
-      echo "[5/5] smoke: generations + freelist + service + navigate + format"
+      echo "[5/5] smoke: generations + memory reuse + service + navigate + format"
       sh tests/native-generations.sh
-      sh tests/native-freelist.sh
+      sh tests/native-reuse.sh
       sh tests/native-service-profile.sh
       sh tests/navigate.sh
       sh tests/format.sh

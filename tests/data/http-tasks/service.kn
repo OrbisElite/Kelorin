@@ -1,0 +1,103 @@
+// ==========================================================================
+// KELORIN / Concurrent HTTP acceptance
+//
+// File     : tests/data/http-tasks/service.kn
+// Purpose  : Serve with short limits, and check client limits and shutdown.
+// Contract : Arguments are a role (serve or client), a port, and for serve the
+//            time limit in milliseconds.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/http.kn" as http;
+import "../../../library/task.kn" as tasks;
+import "../../../library/test.kn" as check;
+
+fn hello(request, context) { return http.text_response(200, "hello"); }
+
+fn slow(request, context) {
+    map_set(context, "active", context["active"] + 1);
+    if (context["active"] > context["most"]) { map_set(context, "most", context["active"]); }
+    let rest = sleep_ms(300);
+    map_set(context, "active", context["active"] - 1);
+    if (!result_is_ok(rest)) { map_set(context, "cancelled", context["cancelled"] + 1); }
+    return http.text_response(200, "slow");
+}
+
+fn large(request, context) { return http.response(200, "application/octet-stream", context["data"]); }
+
+fn length_of(request, context) { return http.text_response(200, to_text(length(request["body"]))); }
+
+fn stop(request, context) {
+    tcp_close(context["listener"]);
+    return http.text_response(200, "bye");
+}
+
+fn state_for(listener) {
+    var part = "0123456789abcdef";
+    while (length(part) < 16777216) { part = part + part; }
+    return {"listener": listener, "data": bytes_from_text(part), "cancelled": 0, "active": 0, "most": 0};
+}
+
+fn routes_for(state) {
+    let routes = http.router();
+    http.route(routes, "GET", "/hello", hello, 0);
+    http.route(routes, "GET", "/slow", slow, state);
+    http.route(routes, "GET", "/large", large, state);
+    http.route(routes, "POST", "/length", length_of, 0);
+    http.route(routes, "GET", "/stop", stop, state);
+    return routes;
+}
+
+fn serve(port, ms) {
+    let listener = result_value(http.listen(port));
+    let limits = {"connections": 20, "requests": 3, "idle_ms": ms, "head_ms": ms, "body_ms": ms, "write_ms": ms};
+    let outcome = http.serve_with(listener, http.dispatch, routes_for(state_for(listener)), 0, limits);
+    print("stopped: " + result_code(outcome));
+}
+
+fn serve_all(work) { return http.serve_with(work[0], http.dispatch, work[1], work[2], http.default_limits()); }
+
+fn fetch(url) { return http.get(url); }
+
+fn limited(url, ms) { return http.request_with("GET", url, {}, "", {"head_bytes": 1000, "header_count": 10, "body_bytes": 1000, "request_ms": ms}); }
+
+fn client(port) {
+    let suite = check.suite("http tasks");
+    let listener = result_value(http.listen(port));
+    let base = "http://127.0.0.1:" + to_text(port);
+    let start = clock_monotonic_ms();
+    check.is_error(suite, "silent server", limited(base, 50), "timed_out");
+    check.is_error(suite, "outer limit", tasks.within(50, fetch, base), "timed_out");
+    check.is_true(suite, "limits are short", clock_monotonic_ms() - start < 3000);
+    result_value(tcp_accept(listener));
+    result_value(tcp_accept(listener));
+
+    // One program is server and client; count waits for all its connections.
+    let state = {"listener": listener, "data": bytes([]), "cancelled": 0, "active": 0, "most": 0};
+    let counted = task_spawn(serve_all, [listener, routes_for(state), 5]);
+    let group = tasks.group();
+    for (var index = 0; index < 5; index = index + 1) { tasks.start(group, fetch, base + "/slow"); }
+    let replies = result_value(tasks.wait_all(group));
+    for (var next = 0; next < 5; next = next + 1) { check.equal(suite, "reply", result_value(replies[next])["status"], 200); }
+    check.is_true(suite, "side by side", state["most"] > 1);
+    check.equal(suite, "count", result_value(task_join(counted)), result_ok(5));
+
+    // Cancelling the server ends the handler that waits, then the server.
+    let server = task_spawn(serve_all, [listener, routes_for(state), 0]);
+    let pending = task_spawn(fetch, base + "/slow");
+    while (state["active"] == 0) { sleep_ms(1); }
+    task_cancel(server);
+    check.is_error(suite, "server cancelled", result_value(task_join(server)), "cancelled");
+    check.equal(suite, "handler cancelled", state["cancelled"], 1);
+    check.is_ok(suite, "handler still answers", result_value(task_join(pending)));
+    check.is_ok(suite, "listener stays open", tcp_close(listener));
+    check.finish(suite);
+}
+
+fn main() {
+    let arguments = process_arguments();
+    let port = result_value(to_integer(arguments[1]));
+    if (arguments[0] == "serve") { serve(port, result_value(to_integer(arguments[2]))); return; }
+    client(port);
+}

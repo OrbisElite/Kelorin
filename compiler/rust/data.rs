@@ -11,12 +11,29 @@
 
 use crate::{
     program::*,
-    runtime::{Machine, OrderedMap, Value},
+    runtime::{Machine, Value},
 };
-use std::rc::Rc;
+use std::{fmt::Write, rc::Rc};
+
+// Text with as many scalars as bytes is ASCII, where a scalar index is already an
+// offset. Other text is scanned once, from its start to the end of the range.
+
+fn scalar_range(text: &str, scalars: u32, start: usize, end: usize) -> &str {
+    if text.len() == scalars as usize {
+        return &text[start..end];
+    }
+    let offset = |text: &str, index: usize| {
+        text.char_indices()
+            .nth(index)
+            .map_or(text.len(), |(offset, _)| offset)
+    };
+    let tail = &text[offset(text, start)..];
+    &tail[..offset(tail, end - start)]
+}
+
 impl Machine<'_> {
     pub fn require_text(&self, v: &Value, message: &str) -> Outcome<Rc<str>> {
-        if let Value::Text(s) = v {
+        if let Value::Text(s, _) = v {
             Ok(s.clone())
         } else {
             Err(self.error(message))
@@ -69,13 +86,9 @@ impl Machine<'_> {
                     .1
                     .clone())
             }
-            Value::Text(s) => {
-                let i = self.checked_index(&index, s.chars().count())?;
-                let c = s
-                    .chars()
-                    .nth(i)
-                    .ok_or_else(|| self.error("index out of bounds"))?;
-                self.text(c.to_string())
+            Value::Text(s, scalars) => {
+                let i = self.checked_index(&index, scalars as usize)?;
+                self.text(scalar_range(&s, scalars, i, i + 1))
             }
             Value::Bytes(b) => {
                 let i = self.require_integer(&index, "byte index must be an integer")?;
@@ -98,6 +111,95 @@ impl Machine<'_> {
         }
         self.lists[id].push(v);
         Ok(())
+    }
+    pub fn to_text(&mut self, value: &Value) -> Outcome<Value> {
+        match value {
+            Value::Int(n) => self.compose(|text| {
+                // Writing to a string cannot fail.
+                let _ = write!(text, "{n}");
+            }),
+            Value::Float(n) => self.text(float_text(*n)),
+            Value::Bool(b) => self.text(b.to_string()),
+            Value::Text(..) => Ok(value.clone()),
+            _ => Err(self.error("to_text requires a number, boolean, or text")),
+        }
+    }
+    // Floats are always finite: results outside the range fail like integers do.
+
+    fn finite(&self, value: f64) -> Outcome<Value> {
+        if value.is_finite() {
+            Ok(Value::Float(value))
+        } else {
+            Err(self.error("float overflow"))
+        }
+    }
+    pub fn float_binary(&self, op: Op, x: f64, y: f64) -> Outcome<Value> {
+        if y == 0.0 && matches!(op, Op::Div | Op::Mod) {
+            return Err(self.error("division by zero"));
+        }
+        match op {
+            Op::Add => self.finite(x + y),
+            Op::Sub => self.finite(x - y),
+            Op::Mul => self.finite(x * y),
+            Op::Div => self.finite(x / y),
+            Op::Mod => self.finite(x % y),
+            Op::Lt => Ok(Value::Bool(x < y)),
+            Op::Le => Ok(Value::Bool(x <= y)),
+            Op::Gt => Ok(Value::Bool(x > y)),
+            Op::Ge => Ok(Value::Bool(x >= y)),
+            _ => Err(self.error("invalid binary instruction")),
+        }
+    }
+    pub fn float_call(&mut self, id: usize, value: &Value) -> Outcome<Value> {
+        if id == 49 {
+            let n = self.require_integer(value, "float requires an integer")?;
+            return Ok(Value::Float(n as f64));
+        }
+        if id == 50 {
+            let text = self.require_text(value, "to_float requires text")?;
+            return match parse_float(&text) {
+                Ok(n) => self.result(Value::Float(n), None),
+                Err(FloatError::Syntax) => {
+                    self.operation_error("invalid_float", "Text is not a decimal number.")
+                }
+                Err(FloatError::Range) => {
+                    self.operation_error("float_range", "Number is outside the float range.")
+                }
+            };
+        }
+        let Value::Float(n) = *value else {
+            return Err(self.error("float operation requires a float"));
+        };
+        match id {
+            51 => {
+                // Both bounds are exact powers of two; the upper one is excluded.
+                let limit = 9_223_372_036_854_775_808.0;
+                if n < -limit || n >= limit {
+                    return Err(self.error("integer overflow"));
+                }
+                Ok(Value::Int(n as i64))
+            }
+            52 if n < 0.0 => Err(self.error("square root of a negative number")),
+            52 => Ok(Value::Float(n.sqrt())),
+            53 => Ok(Value::Int(n.to_bits() as i64)),
+            _ => Err(self.error("invalid float function")),
+        }
+    }
+    // An optional minus sign and ASCII digits; nothing else is trimmed or skipped.
+
+    pub fn to_integer(&mut self, value: &Value) -> Outcome<Value> {
+        let text = self.require_text(value, "to_integer requires text")?;
+        let digits = text.strip_prefix('-').unwrap_or(&text);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return self.operation_error("invalid_integer", "Text is not a decimal integer.");
+        }
+        match text.parse() {
+            Ok(n) => self.result(Value::Int(n), None),
+            Err(_) => self.operation_error(
+                "integer_range",
+                "Integer is outside the signed 64-bit range.",
+            ),
+        }
     }
     pub fn data_call(&mut self, id: usize, args: &[Value]) -> Outcome<Value> {
         if id <= 6 {
@@ -122,10 +224,7 @@ impl Machine<'_> {
             return Ok(Value::Unit);
         }
         if id == 7 {
-            self.charge(96)?;
-            let i = self.maps.len();
-            self.maps.push(OrderedMap::default());
-            return Ok(Value::Map(i));
+            return self.map();
         }
         if id <= 12 {
             let map = if let Value::Map(i) = args[0] {
@@ -137,7 +236,7 @@ impl Machine<'_> {
                 let keys = self.maps[map]
                     .entries
                     .iter()
-                    .filter_map(|e| e.as_ref().map(|(k, _)| Value::Text(k.clone())))
+                    .filter_map(|e| e.as_ref().map(|(k, _)| Value::text(k.clone())))
                     .collect();
                 return self.list(keys);
             }
@@ -146,7 +245,10 @@ impl Machine<'_> {
             match id {
                 8 => {
                     if let Some(i) = existing {
-                        self.maps[map].entries[i] = Some((key, args[2].clone()));
+                        self.maps[map].entries[i]
+                            .as_mut()
+                            .expect("indexed map entry")
+                            .1 = args[2].clone();
                     } else {
                         if self.maps[map].index.len() >= self.collection_limit {
                             return Err(self.error("collection size limit exceeded"));
@@ -200,7 +302,7 @@ impl Machine<'_> {
             for v in &self.lists[list] {
                 let s = self.require_text(v, "text_join requires a list of text")?;
                 size += s.len() + if pieces.is_empty() { 0 } else { sep.len() };
-                if size > TEXT_LIMIT {
+                if size > self.text_limit {
                     return Err(self.error("string length limit exceeded"));
                 }
                 pieces.push(s);
@@ -210,14 +312,18 @@ impl Machine<'_> {
         } else {
             let s = self.require_text(&args[0], "text operation requires text")?;
             if id == 13 {
+                let scalars = match args[0] {
+                    Value::Text(_, scalars) => scalars,
+                    _ => 0,
+                };
                 let (start, end) = self.bounds(
                     &args[1],
                     &args[2],
-                    s.chars().count(),
+                    scalars as usize,
                     "slice bounds must be integers",
                     "slice bounds out of range",
                 )?;
-                return self.text(s.chars().skip(start).take(end - start).collect::<String>());
+                return self.text(scalar_range(&s, scalars, start, end));
             }
             let pattern = self.require_text(&args[1], "text pattern must be text")?;
             if id == 14 {

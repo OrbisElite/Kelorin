@@ -23,6 +23,7 @@ export fn state(tokens, path) {
     map_set(value, "terminal", false);
     map_set(value, "depth", 0);
     map_set(value, "functions", 0);
+    map_set(value, "loops", 0);
     return value;
 }
 
@@ -153,4 +154,5 @@ export fn synchronize(state, start) {
     map_set(state, "failed", false);
     map_set(state, "depth", 0);
     map_set(state, "functions", 0);
+    map_set(state, "loops", 0);
 }

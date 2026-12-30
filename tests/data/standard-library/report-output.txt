@@ -1,0 +1,9 @@
+REGION       UNITS     REVENUE
+South          122      617.98
+North           79      493.46
+West             9      141.75
+
+region,units,revenue
+South,122,617.98
+North,79,493.46
+West,9,141.75

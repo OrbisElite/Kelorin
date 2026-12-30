@@ -1,0 +1,135 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: Collections
+//
+// File     : tests/data/standard-library/collections.kn
+// Purpose  : Check copies, searches, stable sorting, queues, and sets.
+// Contract : Every execution path prints the same summary.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/collections.kn" as collections;
+import "../../../library/random.kn" as random;
+import "../../../library/test.kn" as check;
+
+fn scaled(value, factor) { return value * factor; }
+
+fn under(value, limit) { return value < limit; }
+
+fn is_three(value) { return value == 3; }
+
+fn never(value) { return false; }
+
+fn by_first(left, right) { return left[0] - right[0]; }
+
+fn descending(left, right) { return collections.compare_values(right, left); }
+
+fn copies(suite) {
+    let values = [1, 2, 3, 4];
+    check.equal(suite, "map_with", collections.map_with(values, scaled, 10), [10, 20, 30, 40]);
+    check.equal(suite, "filter_with", collections.filter_with(values, under, 3), [1, 2]);
+    check.equal(suite, "slice", collections.slice_values(values, 1, 3), [2, 3]);
+    check.equal(suite, "slice empty", collections.slice_values(values, 4, 4), []);
+    check.equal(suite, "concat", collections.concat_values([1], [2, 3]), [1, 2, 3]);
+    check.equal(suite, "concat self", collections.concat_values(values, values), [1, 2, 3, 4, 1, 2, 3, 4]);
+    check.equal(suite, "reverse", collections.reverse_values(values), [4, 3, 2, 1]);
+    check.equal(suite, "reverse empty", collections.reverse_values([]), []);
+    check.equal(suite, "range", collections.range_values(-1, 3), [-1, 0, 1, 2]);
+    check.equal(suite, "range empty", collections.range_values(3, 3), []);
+    check.equal(suite, "source unchanged", values, [1, 2, 3, 4]);
+}
+
+fn searches(suite) {
+    let shared = [1];
+    let mixed = [1, "1", 1.0, true, shared, 3];
+    check.equal(suite, "index_of text", collections.index_of(mixed, "1"), 1);
+    check.equal(suite, "index_of float", collections.index_of(mixed, 1.0), 2);
+    check.equal(suite, "index_of list identity", collections.index_of(mixed, shared), 4);
+    check.equal(suite, "index_of other list", collections.index_of(mixed, [1]), -1);
+    check.is_true(suite, "contains", collections.contains_value(mixed, true));
+    check.is_false(suite, "does not contain", collections.contains_value(mixed, false));
+    check.equal(suite, "find_index", collections.find_index([1, 3, 3], is_three), 1);
+    check.equal(suite, "find_index missing", collections.find_index([1], never), -1);
+    check.equal(suite, "find_value", collections.find_value([1, 3], is_three), result_ok(3));
+    check.is_error(suite, "find_value missing", collections.find_value([], never), "not_found");
+    check.equal(suite, "unique", collections.unique_values([2, "a", 2, 1, "a", 2.0, true, true]), [2, "a", 1, 2.0, true]);
+    check.equal(suite, "unique zeros", length(collections.unique_values([0.0, -0.0, 0])), 2);
+    check.equal(suite, "unique identity", length(collections.unique_values([shared, shared, [1]])), 2);
+}
+
+fn sorting(suite) {
+    check.equal(suite, "sort integers", collections.sort_values([3, -1, 2, -1]), [-1, -1, 2, 3]);
+    check.equal(suite, "sort floats", collections.sort_values([2.5, -1.0, 0.0]), [-1.0, 0.0, 2.5]);
+    check.equal(suite, "sort texts", collections.sort_values(["b", "", "世", "ab", "é", "a", "😀", "Z"]), ["", "Z", "a", "ab", "b", "é", "世", "😀"]);
+    check.equal(suite, "sort empty", collections.sort_values([]), []);
+    check.equal(suite, "sort one", collections.sort_values([1]), [1]);
+    check.equal(suite, "sort descending", collections.sort_by(["a", "c", "b"], descending), ["c", "b", "a"]);
+    let source = [2, 1];
+    collections.sort_values(source);
+    check.equal(suite, "sort copies", source, [2, 1]);
+    let generator = random.seeded(11);
+    for (var count = 0; count < 70; count = count + 1) { stable(suite, generator, count, 5); }
+    stable(suite, generator, 5000, 40);
+    stable(suite, generator, 3000, 1000000);
+}
+
+// Few distinct keys and an increasing serial number expose any reordering.
+
+fn stable(suite, generator, count, keys) {
+    let values = [];
+    for (var serial = 0; serial < count; serial = serial + 1) { list_append(values, [random.next_integer(generator, 1, keys), serial]); }
+    let sorted = collections.sort_by(values, by_first);
+    var valid = length(sorted) == count;
+    let seen = {};
+    for (var index = 0; index < length(sorted); index = index + 1) {
+        map_set(seen, to_text(sorted[index][1]), true);
+        if (index > 0) {
+            let before = sorted[index - 1];
+            let current = sorted[index];
+            if (before[0] > current[0] || (before[0] == current[0] && before[1] >= current[1])) { valid = false; }
+        }
+    }
+    check.is_true(suite, "stable sort of " + to_text(count), valid && length(seen) == count);
+}
+
+fn queues(suite) {
+    let queue = collections.queue_new();
+    var next = 0;
+    var expected = 0;
+    var valid = true;
+    for (var turn = 0; turn < 2000; turn = turn + 1) {
+        collections.queue_push(queue, next);
+        next = next + 1;
+        if (turn % 3 != 0) {
+            valid = valid && collections.queue_peek(queue) == expected && collections.queue_pop(queue) == expected;
+            expected = expected + 1;
+        }
+    }
+    check.is_true(suite, "queue order", valid);
+    check.equal(suite, "queue size", collections.queue_size(queue), next - expected);
+}
+
+fn sets(suite) {
+    let first = collections.set_of(["a", "b", "a"]);
+    let second = collections.set_of(["b", "c"]);
+    check.equal(suite, "set size", collections.set_size(first), 2);
+    check.equal(suite, "union", collections.set_values(collections.set_union(first, second)), ["a", "b", "c"]);
+    check.equal(suite, "intersection", collections.set_values(collections.set_intersection(first, second)), ["b"]);
+    check.equal(suite, "difference", collections.set_values(collections.set_difference(first, second)), ["a"]);
+    let set = collections.set_new();
+    collections.set_add(set, "x");
+    check.is_true(suite, "set has", collections.set_has(set, "x"));
+    check.is_true(suite, "set remove", collections.set_remove(set, "x"));
+    check.is_false(suite, "set remove missing", collections.set_remove(set, "x"));
+    check.equal(suite, "set empty", collections.set_size(set), 0);
+}
+
+fn main() {
+    let suite = check.suite("collections");
+    copies(suite);
+    searches(suite);
+    sorting(suite);
+    queues(suite);
+    sets(suite);
+    check.finish(suite);
+}

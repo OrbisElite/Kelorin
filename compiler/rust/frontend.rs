@@ -12,6 +12,7 @@
 //! ==========================================================================
 
 use crate::program::*;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 const END: u16 = 256;
 const NAME: u16 = 257;
@@ -29,19 +30,36 @@ const FALSE: u16 = 268;
 const IMPORT: u16 = 269;
 const AS: u16 = 270;
 const EXPORT: u16 = 271;
-const EQ: u16 = 272;
-const NE: u16 = 273;
-const LE: u16 = 274;
-const GE: u16 = 275;
-const AND: u16 = 276;
-const OR: u16 = 277;
+const BREAK: u16 = 272;
+const CONTINUE: u16 = 273;
+const FOR: u16 = 274;
+const EQ: u16 = 275;
+const NE: u16 = 276;
+const LE: u16 = 277;
+const GE: u16 = 278;
+const AND: u16 = 279;
+const OR: u16 = 280;
+const FLOAT: u16 = 281;
 #[derive(Clone, Default)]
 struct Token {
     kind: u16,
     text: String,
     line: u32,
     column: u32,
+    // Tokens never span lines, so one column is enough.
+    end: u32,
 }
+/// One statement of a block, in source order. Statements without instructions
+/// are not recorded, because nothing can happen there.
+pub(crate) struct Statement {
+    pub(crate) pc: usize,
+    // The statement before this one in the same block.
+    pub(crate) previous: Option<usize>,
+    pub(crate) start: (u32, u32),
+    pub(crate) end: (u32, u32),
+}
+/// Unsaved text that replaces files on disk, keyed by canonical path.
+pub(crate) type Documents = HashMap<PathBuf, String>;
 struct Scanner {
     source: Vec<u8>,
     cursor: usize,
@@ -67,7 +85,17 @@ impl Scanner {
     fn error(&self, t: &Token, m: &str) -> Diagnostic {
         Diagnostic::new(&self.path, t.line, t.column, m)
     }
+    fn digits(&mut self) {
+        while self.at(0).is_ascii_digit() {
+            self.step();
+        }
+    }
     fn scan(&mut self) -> Outcome<Token> {
+        let mut token = self.token()?;
+        token.end = self.column;
+        Ok(token)
+    }
+    fn token(&mut self) -> Outcome<Token> {
         loop {
             while matches!(self.at(0), b' ' | b'\n' | b'\r' | b'\t') {
                 self.step();
@@ -84,6 +112,7 @@ impl Scanner {
             text: String::new(),
             line: self.line,
             column: self.column,
+            end: self.column,
         };
         let start = self.cursor;
         let c = self.at(0);
@@ -98,7 +127,7 @@ impl Scanner {
             t.text = self.copy(start, &t)?;
             for (i, w) in [
                 "fn", "let", "var", "if", "else", "while", "return", "true", "false", "import",
-                "as", "export",
+                "as", "export", "break", "continue", "for",
             ]
             .iter()
             .enumerate()
@@ -110,10 +139,23 @@ impl Scanner {
             return Ok(t);
         }
         if c.is_ascii_digit() {
-            while self.at(0).is_ascii_digit() {
-                self.step();
-            }
+            self.digits();
             t.kind = INT;
+            if self.at(0) == b'.' && self.at(1).is_ascii_digit() {
+                self.step();
+                self.digits();
+                t.kind = FLOAT;
+            }
+            if matches!(self.at(0), b'e' | b'E') {
+                let sign = usize::from(matches!(self.at(1), b'+' | b'-'));
+                if self.at(1 + sign).is_ascii_digit() {
+                    for _ in 0..=sign {
+                        self.step();
+                    }
+                    self.digits();
+                    t.kind = FLOAT;
+                }
+            }
             t.text = self.copy(start, &t)?;
             return Ok(t);
         }
@@ -139,7 +181,7 @@ impl Scanner {
                         _ => return Err(self.error(&t, "unknown string escape")),
                     };
                 }
-                if self.cursor - begin > TEXT_LIMIT {
+                if self.cursor - begin > LITERAL_LIMIT {
                     return Err(self.error(&t, "string length limit exceeded"));
                 }
                 data.push(b);
@@ -172,13 +214,13 @@ impl Scanner {
             self.step();
             t.kind = OR
         }
-        if t.kind < 256 && !b"(){}[];,.+-*/%!<>=".contains(&c) {
+        if t.kind < 256 && !b"(){}[];:,.+-*/%!<>=".contains(&c) {
             return Err(self.error(&t, "unexpected character"));
         }
         Ok(t)
     }
     fn copy(&self, start: usize, t: &Token) -> Outcome<String> {
-        if self.cursor - start > TEXT_LIMIT {
+        if self.cursor - start > LITERAL_LIMIT {
             return Err(self.error(t, "token length limit exceeded"));
         }
         Ok(String::from_utf8_lossy(&self.source[start..self.cursor]).into_owned())
@@ -189,15 +231,47 @@ struct Context {
     state: Vec<u8>,
     budget: Budget,
     bundle: Option<&'static [(&'static str, &'static str)]>,
+    documents: Documents,
+    outline: Vec<Statement>,
+}
+impl Context {
+    fn new(
+        name: String,
+        bundle: Option<&'static [(&'static str, &'static str)]>,
+        documents: Documents,
+    ) -> Self {
+        Self {
+            program: Program {
+                constants: vec![name],
+                modules: vec![Module { path: 0, entry: 0 }],
+                ..Program::default()
+            },
+            state: vec![0],
+            budget: Budget::default(),
+            bundle,
+            documents,
+            outline: Vec::new(),
+        }
+    }
+}
+// Jumps out of a loop first leave every scope opened inside it.
+struct Loop {
+    scopes: usize,
+    breaks: Vec<usize>,
+    continues: Vec<usize>,
 }
 struct Parser<'a> {
     ctx: &'a mut Context,
     scanner: Scanner,
     current: Token,
     next: Token,
+    // Where the most recently consumed token ends.
+    finished: (u32, u32),
     module: usize,
     depth: usize,
     functions: usize,
+    scopes: usize,
+    loops: Vec<Loop>,
 }
 impl<'a> Parser<'a> {
     fn error(&self, t: &Token, m: impl Into<String>) -> Diagnostic {
@@ -209,6 +283,7 @@ impl<'a> Parser<'a> {
             &mut self.current,
             std::mem::replace(&mut self.next, scanned),
         );
+        self.finished = (old.line, old.end);
         Ok(old)
     }
     fn matches(&mut self, k: u16) -> Outcome<bool> {
@@ -277,6 +352,10 @@ impl<'a> Parser<'a> {
                     .map_err(|_| self.error(&t, "integer literal out of range"))?;
                 self.named(Op::Int, &t.text, &t)?;
             }
+            FLOAT => {
+                parse_float(&t.text).map_err(|_| self.error(&t, "float literal out of range"))?;
+                self.named(Op::Float, &t.text, &t)?;
+            }
             TEXT => {
                 self.named(Op::Text, &t.text, &t)?;
             }
@@ -305,6 +384,25 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(93, "expected ']' after list elements")?;
                 self.emit(Op::List, count, &t)?;
+            }
+            123 => {
+                let mut count = 0;
+                if self.current.kind != 125 {
+                    loop {
+                        if count == 256 {
+                            return Err(self.error(&t, "map literal limit exceeded"));
+                        }
+                        count += 2;
+                        self.expression()?;
+                        self.expect(58, "expected ':' after map key")?;
+                        self.expression()?;
+                        if !self.matches(44)? {
+                            break;
+                        }
+                    }
+                }
+                self.expect(125, "expected '}' after map entries")?;
+                self.emit(Op::Map, count, &t)?;
             }
             40 => {
                 self.expression()?;
@@ -413,16 +511,126 @@ impl<'a> Parser<'a> {
     fn block(&mut self, scoped: bool) -> Outcome<()> {
         let t = self.expect(123, "expected '{'")?;
         if scoped {
-            self.emit(Op::Enter, 0, &t)?;
+            self.enter_scope(&t)?;
         }
+        let mut previous = None;
         while self.current.kind != 125 && self.current.kind != END {
-            self.declaration()?
+            previous = self.sequenced(previous)?;
         }
         let t = self.expect(125, "expected '}' after block")?;
         if scoped {
-            self.emit(Op::Leave, 0, &t)?;
+            self.leave_scope(&t)?;
         }
         Ok(())
+    }
+    // Record where a statement of a block starts and ends for later checking.
+    fn sequenced(&mut self, previous: Option<usize>) -> Outcome<Option<usize>> {
+        let pc = self.ctx.program.code.len();
+        let start = (self.current.line, self.current.column);
+        let index = self.ctx.outline.len();
+        self.ctx.outline.push(Statement {
+            pc,
+            previous,
+            start,
+            end: start,
+        });
+        self.declaration()?;
+        if self.ctx.program.code.len() == pc {
+            self.ctx.outline.pop();
+            return Ok(previous);
+        }
+        self.ctx.outline[index].end = self.finished;
+        Ok(Some(index))
+    }
+    fn enter_scope(&mut self, t: &Token) -> Outcome<()> {
+        self.emit(Op::Enter, 0, t)?;
+        self.scopes += 1;
+        Ok(())
+    }
+    fn leave_scope(&mut self, t: &Token) -> Outcome<()> {
+        self.emit(Op::Leave, 0, t)?;
+        self.scopes -= 1;
+        Ok(())
+    }
+    fn begin_loop(&mut self) {
+        self.loops.push(Loop {
+            scopes: self.scopes,
+            breaks: Vec::new(),
+            continues: Vec::new(),
+        });
+    }
+    // Resolve pending jumps once both destinations are known. The current end
+    // of the instruction stream is the first instruction after the loop.
+    fn end_loop(&mut self, next: usize) {
+        let finished = self.loops.pop().expect("balanced loops");
+        for at in finished.breaks {
+            self.patch(at);
+        }
+        for at in finished.continues {
+            self.ctx.program.code[at].operand = next;
+        }
+    }
+    fn loop_exit(&mut self, t: &Token) -> Outcome<()> {
+        let word = if t.kind == BREAK { "break" } else { "continue" };
+        let Some(scopes) = self.loops.last().map(|open| open.scopes) else {
+            return Err(self.error(t, format!("{word} used outside a loop")));
+        };
+        self.expect(59, &format!("expected ';' after {word}"))?;
+        for _ in scopes..self.scopes {
+            self.emit(Op::Leave, 0, t)?;
+        }
+        let at = self.emit(Op::Jump, 0, t)?;
+        let open = self.loops.last_mut().expect("open loop");
+        if t.kind == BREAK {
+            open.breaks.push(at);
+        } else {
+            open.continues.push(at);
+        }
+        Ok(())
+    }
+    fn for_loop(&mut self, t: &Token) -> Outcome<()> {
+        self.expect(40, "expected '(' after for")?;
+        self.enter_scope(t)?;
+        if matches!(self.current.kind, LET | VAR) {
+            self.declaration()?;
+        } else if !self.matches(59)? {
+            self.expression()?;
+            self.expect(59, "expected ';' after for initializer")?;
+            self.emit(Op::Pop, 0, t)?;
+        }
+        let start = self.ctx.program.code.len();
+        let mut end = None;
+        if self.current.kind != 59 {
+            self.expression()?;
+            end = Some(self.emit(Op::JumpFalse, 0, t)?);
+        }
+        self.expect(59, "expected ';' after for condition")?;
+
+        // The step is written before the body but runs after it. Its branches
+        // are internal, so moving the instructions only shifts their targets.
+        let step_start = self.ctx.program.code.len();
+        if self.current.kind != 41 {
+            self.expression()?;
+            self.emit(Op::Pop, 0, t)?;
+        }
+        self.expect(41, "expected ')' after for clauses")?;
+        let step = self.ctx.program.code.split_off(step_start);
+        self.begin_loop();
+        self.declaration()?;
+        let next = self.ctx.program.code.len();
+        for mut instruction in step {
+            if matches!(instruction.op, Op::And | Op::Or) {
+                instruction.operand += next - step_start;
+            }
+            let at = self.emit(instruction.op, instruction.operand, t)?;
+            self.ctx.program.code[at] = instruction;
+        }
+        self.emit(Op::Jump, start, t)?;
+        if let Some(at) = end {
+            self.patch(at);
+        }
+        self.end_loop(next);
+        self.leave_scope(t)
     }
     fn statement(&mut self) -> Outcome<()> {
         let t = self.current.clone();
@@ -452,10 +660,18 @@ impl<'a> Parser<'a> {
             self.expression()?;
             self.expect(41, "expected ')' after condition")?;
             let end = self.emit(Op::JumpFalse, 0, &t)?;
+            self.begin_loop();
             self.declaration()?;
             self.emit(Op::Jump, start, &t)?;
             self.patch(end);
+            self.end_loop(start);
             return Ok(());
+        }
+        if self.matches(FOR)? {
+            return self.for_loop(&t);
+        }
+        if self.matches(BREAK)? || self.matches(CONTINUE)? {
+            return self.loop_exit(&t);
         }
         if self.matches(RETURN)? {
             if self.functions == 0 {
@@ -533,7 +749,10 @@ impl<'a> Parser<'a> {
             let skip = self.emit(Op::Jump, 0, &t)?;
             self.ctx.program.functions[index].entry = self.ctx.program.code.len();
             self.functions += 1;
+            // Loops outside a function are not targets for its statements.
+            let loops = std::mem::take(&mut self.loops);
             self.block(false)?;
+            self.loops = loops;
             self.functions -= 1;
             self.emit(Op::Unit, 0, &t)?;
             self.emit(Op::Return, 0, &t)?;
@@ -627,7 +846,7 @@ impl<'a> Parser<'a> {
                 .map(|(_, source)| (*source).to_owned())
                 .ok_or_else(|| self.error(t, "embedded compiler module is not available"))?
         } else {
-            read_source(&resolved)?
+            read_module(&self.ctx.documents, &resolved)?
         };
         compile_module(self.ctx, index, name, source)?;
         self.patch(skip);
@@ -647,7 +866,7 @@ fn precedence(k: u16) -> u16 {
 }
 fn path_text(path: &Path) -> Result<String, &'static str> {
     let s = path.to_str().ok_or("module path must be UTF-8")?;
-    if s.len() > TEXT_LIMIT {
+    if s.len() > LITERAL_LIMIT {
         return Err("token length limit exceeded");
     }
     Ok(s.into())
@@ -671,40 +890,82 @@ fn compile_module(ctx: &mut Context, module: usize, path: String, source: String
         scanner,
         current,
         next,
+        finished: (1, 1),
         module,
         depth: 0,
         functions: 0,
+        scopes: 0,
+        loops: Vec::new(),
     };
+    let mut previous = None;
     while p.current.kind != END {
-        p.declaration()?
+        previous = p.sequenced(previous)?;
     }
     let end = p.current.clone();
     p.emit(Op::Halt, 0, &end)?;
     p.ctx.state[module] = 2;
     Ok(())
 }
+fn read_module(documents: &Documents, path: &Path) -> Outcome<String> {
+    let Some(text) = documents.get(path) else {
+        return read_source(path);
+    };
+    let error = |m: &str| Diagnostic::new(&path.to_string_lossy(), 1, 1, m);
+    if text.len() > SOURCE_LIMIT {
+        return Err(error("source unreadable or larger than 4 MiB"));
+    }
+    if text.contains('\0') {
+        return Err(error("source must be UTF-8 without NUL bytes"));
+    }
+    Ok(text.clone())
+}
 pub fn compile(path: &Path) -> Outcome<Program> {
-    let source = read_source(path)?;
-    let resolved: PathBuf = std::fs::canonicalize(path).map_err(|e| {
-        Diagnostic::new(
-            &path.to_string_lossy(),
-            1,
-            1,
-            format!("cannot resolve module: {e}"),
-        )
-    })?;
+    Ok(compile_outlined(path)?.0)
+}
+/// Compile and also describe the statements of every module.
+pub(crate) fn compile_outlined(path: &Path) -> Outcome<(Program, Vec<Statement>)> {
+    let (mut ctx, name, source) = prepare(path, Documents::new())?;
+    compile_module(&mut ctx, 0, name, source)?;
+    Ok((ctx.program, ctx.outline))
+}
+/// Compile an open document with unsaved text in place of files on disk. A
+/// failure inside an imported module is reported at the import that leads to
+/// it, because the caller shows every diagnostic in this one document.
+pub(crate) fn compile_document(
+    path: &Path,
+    documents: Documents,
+) -> Outcome<(Program, Vec<Statement>)> {
+    let (mut ctx, name, source) = prepare(path, documents)?;
+    match compile_module(&mut ctx, 0, name.clone(), source) {
+        Ok(()) => Ok((ctx.program, ctx.outline)),
+        Err(problem) if problem.path == name => Err(problem),
+        Err(problem) => {
+            // The last instruction of the document belongs to that import.
+            let import = ctx.program.code.iter().rev().find(|i| i.module == 0);
+            let (line, column) = import.map_or((1, 1), |i| (i.line, i.column));
+            let message = format!("imported module: {problem}");
+            Err(Diagnostic::new(&name, line, column, message).with_code("import_module"))
+        }
+    }
+}
+fn prepare(path: &Path, documents: Documents) -> Outcome<(Context, String, String)> {
+    let source = read_module(&documents, path)?;
+    // An unsaved document does not need a file behind it.
+    let resolved = if documents.contains_key(path) {
+        path.to_owned()
+    } else {
+        std::fs::canonicalize(path).map_err(|e| {
+            Diagnostic::new(
+                &path.to_string_lossy(),
+                1,
+                1,
+                format!("cannot resolve module: {e}"),
+            )
+        })?
+    };
     let name =
         path_text(&resolved).map_err(|m| Diagnostic::new(&path.to_string_lossy(), 1, 1, m))?;
-    let mut ctx = Context {
-        program: Program::default(),
-        state: vec![0],
-        budget: Budget::default(),
-        bundle: None,
-    };
-    ctx.program.constants.push(name.clone());
-    ctx.program.modules.push(Module { path: 0, entry: 0 });
-    compile_module(&mut ctx, 0, name, source)?;
-    Ok(ctx.program)
+    Ok((Context::new(name.clone(), None, documents), name, source))
 }
 
 // Trusted compiler imports resolve only within the fixed embedded source bundle.
@@ -719,14 +980,7 @@ pub fn compile_bundle(
         .find(|(path, _)| *path == entry)
         .ok_or_else(|| Diagnostic::new(entry, 1, 1, "embedded entry is not available"))?
         .1;
-    let mut ctx = Context {
-        program: Program::default(),
-        state: vec![0],
-        budget: Budget::default(),
-        bundle: Some(bundle),
-    };
-    ctx.program.constants.push(entry.to_owned());
-    ctx.program.modules.push(Module { path: 0, entry: 0 });
+    let mut ctx = Context::new(entry.to_owned(), Some(bundle), Documents::new());
     compile_module(&mut ctx, 0, entry.to_owned(), source.to_owned())?;
     Ok(ctx.program)
 }
@@ -781,12 +1035,13 @@ mod lexical_acceptance {
         let cases = [
             "",
             "// comment\r\n _value123 = 42;",
-            "fn let var if else while return true false import as export",
+            "fn let var if else while return true false import as export break continue for",
             "== != <= >= && || (){}[];,.+-*/%!<>=",
             "\"世界😀\\n\\t\\r\\\\\\\"\"",
             "fn main(){let x=[1,2]; print(x[0]);}",
             "import \"a.kn\" as a; export let b = a.value;",
             "-9223372036854775808",
+            "1.5 0.25e3 1e9 2E-7 3e+4 1.x 1.5.x 1e 1e+ 7e-x 12ab",
             "\tname\r\nnext",
             "\"first\"+\"second\" // final",
         ];
@@ -813,8 +1068,9 @@ mod lexical_acceptance {
                     END => "end".to_owned(),
                     NAME => "name".to_owned(),
                     INT => "integer".to_owned(),
+                    FLOAT => "float".to_owned(),
                     TEXT => "text".to_owned(),
-                    FN..=EXPORT => t.text.clone(),
+                    FN..=FOR => t.text.clone(),
                     EQ => "==".into(),
                     NE => "!=".into(),
                     LE => "<=".into(),
@@ -823,7 +1079,7 @@ mod lexical_acceptance {
                     OR => "||".into(),
                     n => (n as u8 as char).to_string(),
                 };
-                let text = if t.kind < 256 || t.kind >= EQ {
+                let text = if t.kind < 256 || (t.kind >= EQ && t.kind != FLOAT) {
                     kind.clone()
                 } else {
                     t.text.clone()

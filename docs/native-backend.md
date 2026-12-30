@@ -60,8 +60,8 @@ validation follows argument evaluation. Locals may shadow function names as data
 calling non-function data remains unsupported. Import aliases and builtins cannot
 be shadowed. Top-level **non-capturing** function values are supported (schedule
 index boxes, indirect call table). Nested functions and capturing closures remain
-fail-closed. See [concurrency-model.md](concurrency-model.md) for the planned
-worker model that depends on non-capturing entries.
+fail-closed. A task starts from such a function value; see
+[tasks and timeouts](concurrency.md).
 
 ## Values and operations
 
@@ -83,7 +83,7 @@ Parameters are immutable. `let` prevents rebinding but does not freeze collectio
 Cycles are allowed. Collections/results compare identity; text/bytes compare
 contents. Different types fail equality, matching the VM.
 
-`print` accepts integer, boolean and text. `length` accepts text, bytes, list and
+`print` accepts integer, float, boolean and text. `length` accepts text, bytes, list and
 map; `type_of` accepts all implemented kinds. Result accessors validate state.
 `bytes_to_text` returns a structured UTF-8/NUL error. Arithmetic checks overflow,
 zero divisors and the minimum integer divided/reduced modulo -1.
@@ -92,55 +92,68 @@ Supported builtins are `print`, `assert`, `length`, `type_of`, `text_slice`,
 `text_contains`, `text_join`, `bytes`, `bytes_from_text`, `bytes_to_list`,
 `bytes_slice`, `bytes_to_text`, `list_append`, `list_set`, `list_pop`, `map`,
 `map_set`, `map_get`, `map_has`, `map_remove`, `map_keys`, `result_ok`,
-`result_error`, `result_is_ok`, `result_value`, `result_code`, and `result_message`.
+`result_error`, `result_is_ok`, `result_value`, `result_code`, `result_message`,
+`to_text`, `to_integer`, `float`, `to_float`, `float_truncate`, `float_sqrt`, and
+`float_bits`.
 
 Bounded native file I/O, argument snapshots, canonical paths and staged fragment
-publication are delivered; see [file services](native-files.md). Text splitting,
-networking and concurrency remain unfinished. The bytecode runtime retains its
-broader existing behavior. The explicit compiler profile raises only arena,
-assembly and visit limits; see [native self-hosting](native-selfhosting.md).
+publication are delivered; see [file services](native-files.md). TCP
+services and cooperative tasks are too; see [tasks and timeouts](concurrency.md).
+Parallel execution on several cores is not available. The bytecode runtime retains its
+broader existing behavior. The explicit compiler profile raises the assembly
+ceiling and fixes the memory and visit limits; see [native self-hosting](native-selfhosting.md).
 Production frontend and bytecode-backend examples demonstrate individual native
 components. The standalone file compiler lives in `compiler/native/main.kn` and
 reproduces native compiler generations. See [memory](native-memory.md) and
 [self-hosting](native-selfhosting.md).
+
+## Unused functions
+
+Only functions that `main` or a module initializer can reach are written to the
+assembly, directly or as values. The others are still checked in full.
 
 ## Resource limits
 
 | Resource | Ceiling |
 | --- | ---: |
 | Modules, including entry | 32 |
-| Source bytes per module / aggregate | 32,768 / 262,144 |
+| Source bytes per module / aggregate | 32,768 / 524,288 |
 | Imports per module at discovery | 256 |
 | Parser tokens / nodes per module | 8,192 / 4,096 |
 | Parser grammar depth | 64 |
-| Functions across the graph | 256 |
+| Functions across the graph | 1,024 |
 | Parameters per helper | 16 |
 | Local slots per function, including parameter copies | 128 |
 | Expression and statement traversal levels | 32 |
 | Generated assembly bytes | 1,048,576 |
 | Global bindings across the graph | 128 |
-| Simultaneously active language calls | 128 |
-| Runtime visit budget | 1,000,000 |
-| Runtime arena | 67,108,864 bytes (64 MiB) |
-| Text or bytes payload | 65,536 bytes |
-| Elements per list / entries per map | 65,536 |
+| Simultaneously active language calls | 2,048 |
+| Runtime visit budget | Unlimited unless `KELORIN_STEP_LIMIT` is set |
+| Heap blocks in use | 1 GiB unless `KELORIN_MEMORY_LIMIT_MIB` is set |
+| Text or bytes payload | 67,108,864 bytes (64 MiB) |
+| Elements per list / entries per map | 16,777,216 |
+| Bytes per stdin or TCP read | 1,048,576 |
 
 Source list literals retain the parser limit of 256 items; a list can grow at
 runtime. Slots are assigned monotonically within a function. Leaving a block
-does not reclaim a slot; each language function reserves a 1,024-byte local
-frame. Arguments and external calls preserve 16-byte stack alignment.
+does not reuse its slots. A frame holds only the slots a function uses, and they
+start at zero so that the collector never reads leftovers. Arguments and external calls preserve
+16-byte stack alignment.
 
-The visit budget charges function entry, non-block statements, loop checks,
-text-containment comparisons, and map-entry searches. It is not a machine
-instruction counter, deadline guarantee, or the VM's instruction budget.
-Compiler VM and transfer budgets can fail before a component ceiling. Ordinary
-bytecode application budgets are unchanged. Large maps can exhaust search work
-long before their entry ceiling because lookup is linear.
+The visit budget charges function entry, loop checks, and text-containment
+comparisons. `KELORIN_STEP_LIMIT` and `KELORIN_MEMORY_LIMIT_MIB` are read when the
+program starts; an invalid value stops it. Compiler executables ignore both and
+keep fixed ceilings. A visit is not a machine instruction, a deadline guarantee, or
+the VM's instruction budget.
+Compiler VM and transfer budgets can fail before a component ceiling. Maps with
+more than eight entries use a hash index seeded per process; iteration order
+remains insertion order. Removal leaves a gap that later growth closes, so its
+average cost does not depend on the map's size.
 
 Arithmetic, assertions, bounds, missing keys, empty-list pops, invalid byte values,
 allocation limits, and execution limits terminate with a diagnostic and status 1.
-A write failure returned to the output routine exits with status 2; host signal
-policies still apply. Runtime failures report statement sites (`module/line/column`); compilation
+A failed `print` exits with status 2. Programs ignore the signal for closed pipes
+and connections, so stdio and TCP writes return `io_error` instead. Runtime failures report statement sites (`module/line/column`); compilation
 diagnostics retain available module paths and source positions.
 
 ## Publication and reproducibility
@@ -166,9 +179,13 @@ separate existing publication contract.
 | `native_modules.kn` | Namespaces, exports, graph checks, module contexts |
 | `native_expressions.kn` | Value checks, operations, calls, evaluation order |
 | `native_support.kn` | Slots, labels, text constants, diagnostics, output bounds |
-| `native_runtime.kn` | Scalar arithmetic support, output, failure routines |
-| `native_data.kn` | Arena allocation, text, bytes, tagged lists |
+| `native_runtime.kn` | Host limits, scalar arithmetic support, output, failure routines |
+| `native_heap.kn` | Address space, cell and block allocation, value boxes |
+| `native_collector.kn` | Marking reachable storage and releasing the rest |
+| `native_data.kn` | Text, bytes, tagged lists |
+| `native_search.kn` | Text containment |
 | `native_values.kn` | Tagged values and checked dynamic operations |
+| `native_floats.kn` | Checked binary64 arithmetic, conversion, and text |
 | `native_results.kn` | Result states and UTF-8 decoding |
 | `native_collections.kn` | Ordered key snapshots and bounded text joining |
 | `native_maps.kn` | Text-keyed heterogeneous maps |

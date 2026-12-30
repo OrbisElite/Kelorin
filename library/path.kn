@@ -1,0 +1,133 @@
+// ==========================================================================
+// KELORIN / Path
+//
+// File     : library/path.kn
+// Purpose  : Combine and take apart file paths as text.
+// Contract : Paths use "/" as their separator. No function reads the file
+//            system, so symbolic links are not followed.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+let slash = 47;
+let dot = 46;
+
+fn part(data, start, end) { return result_value(bytes_to_text(bytes_slice(data, start, end))); }
+
+export fn is_absolute(path) {
+    let data = bytes_from_text(path);
+    return length(data) > 0 && data[0] == slash;
+}
+
+// Join two paths with one separator. An absolute second path replaces the first,
+// and an empty path adds nothing. Use join_inside for untrusted input.
+
+export fn join(first, second) {
+    if (length(second) == 0) { return first; }
+    if (length(first) == 0 || is_absolute(second)) { return second; }
+    let data = bytes_from_text(first);
+    if (data[length(data) - 1] == slash) { return first + second; }
+    return first + "/" + second;
+}
+
+export fn join_all(parts) {
+    var path = "";
+    for (var index = 0; index < length(parts); index = index + 1) { path = join(path, parts[index]); }
+    return path;
+}
+
+// List the nonempty components, without any root separator.
+
+export fn components(path) {
+    let data = bytes_from_text(path);
+    let parts = [];
+    var start = 0;
+    for (var at = 0; at <= length(data); at = at + 1) {
+        if (at == length(data) || data[at] == slash) {
+            if (at > start) { list_append(parts, part(data, start, at)); }
+            start = at + 1;
+        }
+    }
+    return parts;
+}
+
+// Return the last component. The root is "/", and empty text stays empty.
+
+export fn base_name(path) {
+    let parts = components(path);
+    if (length(parts) > 0) { return parts[length(parts) - 1]; }
+    if (is_absolute(path)) { return "/"; }
+    return "";
+}
+
+// Return everything before the last component: "/" at the root, or "." when the
+// path has no directory.
+
+export fn directory(path) {
+    let data = bytes_from_text(path);
+    var end = length(data);
+    while (end > 0 && data[end - 1] == slash) { end = end - 1; }
+    while (end > 0 && data[end - 1] != slash) { end = end - 1; }
+    while (end > 0 && data[end - 1] == slash) { end = end - 1; }
+    if (end > 0) { return part(data, 0, end); }
+    if (is_absolute(path)) { return "/"; }
+    return ".";
+}
+
+// Find the last dot of a name. Leading dots mark hidden files, not extensions.
+
+fn extension_dot(data) {
+    var first = 0;
+    while (first < length(data) && data[first] == dot) { first = first + 1; }
+    for (var at = length(data) - 1; at > first; at = at - 1) { if (data[at] == dot) { return at; } }
+    return length(data);
+}
+
+// Return the text after the last dot of the base name, or empty text.
+
+export fn extension(path) {
+    let data = bytes_from_text(base_name(path));
+    let at = extension_dot(data);
+    if (at == length(data)) { return ""; }
+    return part(data, at + 1, length(data));
+}
+
+// Return the base name without its extension.
+
+export fn stem(path) {
+    let data = bytes_from_text(base_name(path));
+    return part(data, 0, extension_dot(data));
+}
+
+// Remove empty and "." components and resolve ".." where possible. An absolute
+// path stops at the root; a relative path keeps leading ".." components. Empty
+// text becomes ".". The result can name another file if a removed component was
+// a symbolic link.
+
+export fn normalise(path) {
+    let absolute = is_absolute(path);
+    let parts = components(path);
+    let kept = [];
+    for (var index = 0; index < length(parts); index = index + 1) {
+        let name = parts[index];
+        let parent = name == "..";
+        if (parent && length(kept) > 0 && kept[length(kept) - 1] != "..") { list_pop(kept); }
+        else if (name != "." && !(parent && absolute)) { list_append(kept, name); }
+    }
+    let joined = text_join(kept, "/");
+    if (absolute) { return "/" + joined; }
+    if (length(kept) == 0) { return "."; }
+    return joined;
+}
+
+// Join an untrusted relative path below a directory and normalise it. A path
+// that is absolute or leaves the directory returns the error code outside_base.
+
+export fn join_inside(base, relative) {
+    let inner = normalise(relative);
+    let parts = components(inner);
+    if (is_absolute(relative) || (length(parts) > 0 && parts[0] == "..")) {
+        return result_error("outside_base", "The path leaves its base directory.");
+    }
+    return result_ok(normalise(join(base, inner)));
+}

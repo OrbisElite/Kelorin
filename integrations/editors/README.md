@@ -2,14 +2,15 @@
 
 © Orbis Elite, Inc.
 
-Editor support for Kelorin: syntax highlighting, icons, snippets, and optional
-`kelorin lsp` diagnostics. No telemetry.
+Highlighting, snippets, icons, and language features for `.kn` files:
+diagnostics, completion, hover text, call help, symbols, navigation, and
+formatting. No telemetry.
 
 ## Installation
 
 1. Build or download the CLI (`make engine` → `build/kelorin`).
 2. Command Palette → **Extensions: Install from VSIX**
-3. Select `Packages/Kelorin-Language.vsix` (version **0.6.5**+)
+3. Select `Packages/Kelorin-Language.vsix` (version **0.7.0**)
 4. Open any `.kn` file and confirm the language mode is **Kelorin**
 
 For icons, either:
@@ -19,7 +20,7 @@ For icons, either:
 
 ## Syntax colors
 
-The TextMate grammar maps:
+The grammar maps:
 
 | Construct | Scope family (theme-dependent color) |
 | --- | --- |
@@ -27,7 +28,7 @@ The TextMate grammar maps:
 | `if` / `while` / `return` | keyword.control |
 | Strings | string.quoted |
 | Numbers / `true` / `false` | constant |
-| Builtins (47) | support.function.builtin |
+| Builtins (63) | support.function.builtin |
 | Calls / definitions | entity.name.function |
 | Comments | comment.line |
 
@@ -38,9 +39,13 @@ If text is still plain white, the file is almost certainly **Plain Text** — ru
 
 Settings:
 
-- `kelorin.executable` — path to the `kelorin` binary (default `kelorin`)
+- `kelorin.executable` — path to the `kelorin` program (default `kelorin`).
+  Workspace values apply only in trusted workspaces
 - `kelorin.lsp.enabled` — start `kelorin lsp` (default `true`)
 - `kelorin.iconTheme` — `kelorin` or `kelorin-explorer`
+
+If the program is missing, highlighting still works and one message explains the
+setting. **Kelorin: Restart Language Server** starts it again.
 
 ## Scope
 

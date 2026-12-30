@@ -1,0 +1,106 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: Text, paths, and files
+//
+// File     : tests/data/standard-library/text.kn
+// Purpose  : Check Unicode text operations, path rules, and line files.
+// Contract : Every execution path prints the same summary.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/files.kn" as files;
+import "../../../library/path.kn" as path;
+import "../../../library/test.kn" as check;
+import "../../../library/text.kn" as text;
+
+fn searching(suite) {
+    check.equal(suite, "split", text.split(",a,,b,", ","), ["", "a", "", "b", ""]);
+    check.equal(suite, "split empty", text.split("", ","), [""]);
+    check.equal(suite, "split overlap", text.split("aaa", "aa"), ["", "a"]);
+    check.equal(suite, "split unicode", text.split("世界·世界", "·世"), ["世界", "界"]);
+    check.equal(suite, "split_nonempty", text.split_nonempty("::a::::b::", "::"), ["a", "b"]);
+    check.is_true(suite, "starts_with", text.starts_with("世界", "世") && text.starts_with("", "") && !text.starts_with("a", "ab"));
+    check.is_true(suite, "ends_with", text.ends_with("世😀", "😀") && text.ends_with("a", "") && !text.ends_with("a", "ab"));
+    check.equal(suite, "index_of", text.index_of("héllo wörld", "wö"), 6);
+    check.equal(suite, "index_of missing", text.index_of("abc", "abcd"), -1);
+    check.equal(suite, "index_of empty", text.index_of("abc", ""), 0);
+    check.equal(suite, "index_of near miss", text.index_of("aaab", "aab"), 1);
+    check.equal(suite, "replace", text.replace("a--b--", "--", "é"), "aébé");
+    check.equal(suite, "replace none", text.replace("abc", "x", "y"), "abc");
+}
+
+fn changing(suite) {
+    let blank = " \t\r\n";
+    check.equal(suite, "trim", text.trim(blank + "é x" + blank), "é x");
+    check.equal(suite, "trim_start", text.trim_start("  a "), "a ");
+    check.equal(suite, "trim_end", text.trim_end(" a  "), " a");
+    check.equal(suite, "trim all", text.trim(blank), "");
+    check.equal(suite, "trim keeps other spaces", text.trim(result_value(text.from_code_point(160)) + "a"), result_value(text.from_code_point(160)) + "a");
+    check.equal(suite, "upper", text.upper("az{é1"), "AZ{é1");
+    check.equal(suite, "lower", text.lower("AZ[É1"), "az[É1");
+    check.equal(suite, "repeat", text.repeat("é-", 3), "é-é-é-");
+    check.equal(suite, "repeat zero", text.repeat("a", 0), "");
+    check.equal(suite, "pad_start", text.pad_start("é", 3, "·"), "··é");
+    check.equal(suite, "pad_end", text.pad_end("ab", 4, "."), "ab..");
+    check.equal(suite, "pad long", text.pad_start("abc", 2, "0"), "abc");
+}
+
+fn dividing(suite) {
+    check.equal(suite, "lines", text.lines("a\r\nb\n\nc"), ["a", "b", "", "c"]);
+    check.equal(suite, "lines ending", text.lines("a\n"), ["a"]);
+    check.equal(suite, "lines empty", text.lines(""), []);
+    check.equal(suite, "lines blank", text.lines("\n\n"), ["", ""]);
+    check.equal(suite, "lines keep a lone CR", length(text.lines("a\rb\r")[0]), 4);
+    check.equal(suite, "characters", text.characters("aé世😀"), ["a", "é", "世", "😀"]);
+    let points = [1, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111];
+    for (var index = 0; index < length(points); index = index + 1) {
+        let character = text.from_code_point(points[index]);
+        check.is_ok(suite, "code point", character);
+        check.equal(suite, "code point", text.code_point(result_value(character)), points[index]);
+    }
+    let invalid = [0, -1, 55296, 57343, 1114112];
+    for (var index = 0; index < length(invalid); index = index + 1) {
+        check.is_error(suite, "invalid code point", text.from_code_point(invalid[index]), "invalid_code_point");
+    }
+    check.is_true(suite, "is_digit", text.is_digit("0129") && !text.is_digit("") && !text.is_digit("1a") && !text.is_digit("٣"));
+    check.is_true(suite, "is_letter", text.is_letter("azAZ") && !text.is_letter("a1") && !text.is_letter("é"));
+    check.is_true(suite, "is_alphanumeric", text.is_alphanumeric("a1Z") && !text.is_alphanumeric("a_"));
+    check.is_true(suite, "is_space", text.is_space(" \t\n") && !text.is_space(" a"));
+    let long = text.repeat("ab,", 21000);
+    check.equal(suite, "long split", length(text.split(long, ",")), 21001);
+    check.equal(suite, "long replace", length(text.replace(long, "ab", "")), 21000);
+}
+
+fn paths(suite) {
+    let joins = [["a", "b", "a/b"], ["a/", "b", "a/b"], ["", "b", "b"], ["a", "", "a"], ["a", "/b", "/b"], ["/", "b", "/b"]];
+    for (var index = 0; index < length(joins); index = index + 1) { check.equal(suite, "join", path.join(joins[index][0], joins[index][1]), joins[index][2]); }
+    check.equal(suite, "join_all", path.join_all(["a", "b/", "c.kn"]), "a/b/c.kn");
+    check.equal(suite, "components", path.components("//a//b/"), ["a", "b"]);
+    // Each row holds a path, its base name, directory, extension, stem, and normal form.
+    let rows = [["/a/b.txt", "b.txt", "/a", "txt", "b", "/a/b.txt"], ["b.tar.gz", "b.tar.gz", ".", "gz", "b.tar", "b.tar.gz"],
+    ["", "", ".", "", "", "."], ["/", "/", "/", "", "/", "/"], ["a/b/", "b", "a", "", "b", "a/b"], ["/a", "a", "/", "", "a", "/a"],
+    [".hidden", ".hidden", ".", "", ".hidden", ".hidden"], ["..", "..", ".", "", "..", ".."], ["a.", "a.", ".", "", "a", "a."],
+    ["a//b/./../c", "c", "a//b/./..", "", "c", "a/c"], ["../../a/..", "..", "../../a", "", "..", "../.."], ["/../a", "a", "/..", "", "a", "/a"],
+    ["a/..", "..", "a", "", "..", "."], ["世/é.x", "é.x", "世", "x", "é", "世/é.x"]];
+    for (var index = 0; index < length(rows); index = index + 1) {
+        let name = rows[index][0];
+        let actual = [name, path.base_name(name), path.directory(name), path.extension(name), path.stem(name), path.normalise(name)];
+        check.equal(suite, "path " + name, actual, rows[index]);
+    }
+    check.is_true(suite, "is_absolute", path.is_absolute("/a") && !path.is_absolute("a") && !path.is_absolute(""));
+    check.equal(suite, "join_inside", path.join_inside("site", "a/../b.html"), result_ok("site/b.html"));
+    let outside = ["../a", "/etc", "a/../../b", ".."];
+    for (var index = 0; index < length(outside); index = index + 1) { check.is_error(suite, "outside", path.join_inside("site", outside[index]), "outside_base"); }
+}
+
+fn main() {
+    let suite = check.suite("text, paths, and files");
+    searching(suite);
+    changing(suite);
+    dividing(suite);
+    paths(suite);
+    let folder = process_arguments()[0];
+    check.is_true(suite, "read_lines", length(result_value(files.read_lines(folder + "dates.json"))) > 200);
+    check.is_error(suite, "read_lines missing", files.read_lines(folder + "missing.txt"), "not_found");
+    check.finish(suite);
+}

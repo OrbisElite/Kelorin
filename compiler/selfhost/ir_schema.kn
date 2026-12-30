@@ -17,7 +17,7 @@ export fn has(value, key, kind) {
 }
 
 // Each row records operation, operand category, required stack height, and change.
-// Calls and list construction compute their stack effects from the operand.
+// Calls, lists, and maps compute their stack effects from the operand.
 
 export fn rules() {
     let rows = [
@@ -36,7 +36,8 @@ export fn rules() {
         ["function", "function", 0, 0], ["call", "arguments", 0, 0],
         ["return", "none", 1, 0], ["halt", "none", 0, 0],
         ["import", "import", 0, 1], ["member", "name", 1, 0],
-        ["export", "name", 0, 0], ["list", "elements", 0, 0], ["index", "none", 2, -1]
+        ["export", "name", 0, 0], ["list", "elements", 0, 0], ["index", "none", 2, -1],
+        ["map", "elements", 0, 0], ["float", "float", 0, 1]
     ];
     let table = map();
     var index = 0;
@@ -92,6 +93,10 @@ export fn instruction(module, body, value, rules) {
     let kind = rules[value["op"]][1];
     let arg = value["arg"];
     if (kind == "integer") { if (!integer(arg)) { return "ir_operand"; } return ""; }
+    if (kind == "float") {
+        if (type_of(arg) != "text" || !result_is_ok(to_float(arg))) { return "ir_operand"; }
+        return "";
+    }
     if (kind == "text") { if (type_of(arg) != "text") { return "ir_operand"; } return ""; }
     if (kind == "name") {
         if (!identifier(arg)) { return "ir_operand"; }
@@ -105,6 +110,7 @@ export fn instruction(module, body, value, rules) {
     if (kind == "import" && (body != 0 || arg >= length(module["imports"]))) { return "ir_import"; }
     if (kind == "arguments" && arg > 64) { return "ir_operand"; }
     if (kind == "elements" && arg > 256) { return "ir_operand"; }
+    if (value["op"] == "map" && arg % 2 != 0) { return "ir_operand"; }
     if (value["op"] == "return" && body == 0) { return "ir_termination"; }
     if (value["op"] == "halt" && body != 0) { return "ir_termination"; }
     return "";

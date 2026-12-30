@@ -22,6 +22,15 @@ case "$(uname -s):$(uname -m)" in
     *) printf 'SKIP: native data execution requires an x86-64 target host.\n'; exit 0 ;;
 esac
 
+# Run one built program directly, or its source through the virtual machine.
+
+execute() {
+    case "$1" in
+        native) "$work/$2" ;;
+        *) "$compiler" run "$work/$2.kn" ;;
+    esac
+}
+
 compare() {
     name=$1
     cat > "$work/$name.kn"
@@ -132,6 +141,11 @@ fn main() {
     assert(length(list) == 4096); print(list[4095]);
     let converted = bytes_to_list(bytes_from_text(text));
     assert(length(converted) == 65536); print(converted[65535]);
+    while (i < 100000) { list_append(list, i); i = i + 1; }
+    print(length(list)); print(list[99999]);
+    i = 16; while (i < 26) { text = text + text; i = i + 1; }
+    assert(length(text) == 67108864); assert(length(text_slice(text, 0, 67108864)) == 67108864);
+    print(text[67108863]); print(text_slice(text, 40000000, 40000003));
 }
 SOURCE
 
@@ -161,31 +175,39 @@ failure 'fn main() { text_slice("é", 0, 2); }' 'slice bounds out of range'
 failure 'fn main() { bytes_slice(bytes([1]), -1, 0); }' 'slice bounds out of range'
 failure 'fn main() { bytes_slice(bytes([1]), 1, 0); }' 'slice bounds out of range'
 failure 'fn main() { print(map_get(map(), "absent")); }' 'map key does not exist'
-failure 'fn main() { var s = "x"; var i = 0; while (i < 17) { s = s + s; i = i + 1; } }' 'string length limit exceeded'
-failure 'fn main() { let a = []; var i = 0; while (i < 65537) { list_append(a, i); i = i + 1; } }' 'collection size limit exceeded'
+failure 'fn main() { var s = "x"; var i = 0; while (i < 27) { s = s + s; i = i + 1; } }' 'string length limit exceeded'
 
-# The exact list ceiling is tested natively; the VM instruction budget can
-# terminate this source loop before it reaches the collection ceiling.
+# The list stops exactly at its ceiling; passing one value avoids filling memory.
 
-printf 'fn main() { let a = []; var i = 0; while (i < 65536) { list_append(a, i); i = i + 1; } assert(length(a) == 65536); assert(a[65535] == 65535); }\n' > "$work/list-capacity.kn"
+cat > "$work/list-capacity.kn" <<'SOURCE'
+fn fill(a, value) { var i = 0; while (i < 16777216) { list_append(a, value); i = i + 1; } print(length(a)); list_append(a, value); }
+fn main() { fill([], 7); }
+SOURCE
 "$compiler" native build "$work/list-capacity.kn" -o "$work/list-capacity" > /dev/null
-"$work/list-capacity"
-passed exact_native_list_capacity
+for mode in native bytecode; do
+    if execute "$mode" list-capacity > "$work/out" 2> "$work/err"; then exit 1; fi
+    test "$(cat "$work/out")" = 16777216
+    grep -F 'collection size limit exceeded' "$work/err" > /dev/null
+done
+passed exact_list_capacity
 
-# Arena exhaustion has an explicit native budget, independent of VM accounting.
+# Retained storage beyond the memory limit ends with a diagnostic in both paths.
 
-cat > "$work/arena.kn" <<'SOURCE'
+cat > "$work/retained.kn" <<'SOURCE'
 fn main() {
-    var s = "x"; var i = 0;
+    var s = "x"; var i = 0; let kept = [];
     while (i < 15) { s = s + s; i = i + 1; }
     i = 0;
-    while (i < 3000) { s = text_slice(s, 0, length(s)); i = i + 1; }
+    while (i < 3000) { list_append(kept, text_slice(s, 0, length(s))); i = i + 1; }
 }
 SOURCE
-"$compiler" native build "$work/arena.kn" -o "$work/arena" > /dev/null
-if "$work/arena" > "$work/out" 2> "$work/err"; then exit 1; fi
-grep -F 'native arena capacity exceeded' "$work/err" > /dev/null
-passed bounded_arena_exhaustion
+"$compiler" native build "$work/retained.kn" -o "$work/retained" > /dev/null
+for mode in native bytecode; do
+    if (KELORIN_MEMORY_LIMIT_MIB=64; export KELORIN_MEMORY_LIMIT_MIB; execute "$mode" retained) \
+        > "$work/out" 2> "$work/err"; then exit 1; fi
+    grep -F 'memory limit exceeded' "$work/err" > /dev/null
+done
+passed retained_storage_exhaustion
 
 reject() {
     printf '%s\n' "$1" > "$work/reject-$count.kn"

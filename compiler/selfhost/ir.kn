@@ -69,9 +69,10 @@ export fn emit(state, body, op, arg, node) {
     return index;
 }
 
-export fn patch(state, body, at) {
-    if (!state["failed"]) {
-        let code = state["module"]["bodies"][body]["code"];
-        map_set(code[at], "arg", length(code));
-    }
+export fn position(state, body) { return length(state["module"]["bodies"][body]["code"]); }
+
+export fn retarget(state, body, at, target) {
+    if (!state["failed"]) { map_set(state["module"]["bodies"][body]["code"][at], "arg", target); }
 }
+
+export fn patch(state, body, at) { retarget(state, body, at, position(state, body)); }

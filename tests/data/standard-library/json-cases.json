@@ -1,0 +1,11 @@
+[
+["null", ""], ["true", ""], ["[]", ""], ["{}", ""], [" [ 1 , 2 ] ", ""], ["0", ""], ["-0", ""], ["1E+2", ""], ["0.5e-3", ""],
+["9223372036854775807", ""], ["-9223372036854775808", ""], ["\"\\/\\b\\f\\u00e9\"", ""], ["\"\\uD83D\\uDE00\"", ""], ["\"\u007f\"", ""], ["{\"\":{\"\":[]}}", ""], ["1e-999", ""],
+["", "unexpected_end"], [" ", "unexpected_end"], ["[", "unexpected_end"], ["[1", "unexpected_end"], ["[1,", "unexpected_end"], ["{", "unexpected_end"], ["{\"a\"", "unexpected_end"], ["{\"a\":", "unexpected_end"], ["\"abc", "unexpected_end"], ["\"abc\\", "unexpected_end"],
+["[1,]", "unexpected_token"], ["[,1]", "unexpected_token"], ["[1 2]", "unexpected_token"], ["{\"a\":1,}", "unexpected_token"], ["{a:1}", "unexpected_token"], ["{'a':1}", "unexpected_token"], ["{\"a\" 1}", "unexpected_token"], ["{1:1}", "unexpected_token"], ["nul", "unexpected_token"], ["True", "unexpected_token"], ["NaN", "unexpected_token"], ["Infinity", "unexpected_token"], ["+1", "unexpected_token"], [".5", "unexpected_token"], ["]", "unexpected_token"], ["[1}", "unexpected_token"], ["// x\n1", "unexpected_token"], ["\ufeff1", "unexpected_token"], ["\u00a01", "unexpected_token"],
+["1 1", "trailing_data"], ["[]]", "trailing_data"], ["nullx", "trailing_data"], ["0x10", "trailing_data"], ["1.5.2", "trailing_data"],
+["01", "invalid_number"], ["-01", "invalid_number"], ["-", "invalid_number"], ["-a", "invalid_number"], ["1.", "invalid_number"], ["1.e3", "invalid_number"], ["1e", "invalid_number"], ["1e+", "invalid_number"],
+["9223372036854775808", "integer_range"], ["-9223372036854775809", "integer_range"], ["1e999", "float_range"],
+["\"a\nb\"", "invalid_string"], ["\"\t\"", "invalid_string"], ["\"\\x\"", "invalid_escape"], ["\"\\u12\"", "invalid_escape"], ["\"\\u12g4\"", "invalid_escape"], ["\"\\U0041\"", "invalid_escape"],
+["\"\\ud800\"", "invalid_surrogate"], ["\"\\udc00\"", "invalid_surrogate"], ["\"\\ud800\\u0041\"", "invalid_surrogate"], ["\"\\ud800\\ud800\"", "invalid_surrogate"], ["\"\\u0000\"", "nul_character"]
+]

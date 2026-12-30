@@ -77,7 +77,7 @@ The retained syntax report still describes the successful parse independently.
 | `findings` | At most 32 advisory diagnostics |
 | `findings_truncated` | True if additional findings were omitted |
 | `scopes` | Ordered environment records; module scope has index 0 |
-| `symbols` | Ordered declarations, beginning with the 32 runtime builtins |
+| `symbols` | Ordered declarations, beginning with the runtime builtins |
 | `references` | Name reads and writes in structural evaluation order |
 | `captures` | Per-reference external candidate dependencies |
 | `imports` | Explicit source import declarations with pending resolution |
@@ -99,7 +99,7 @@ to its declaration indices in source traversal order. `kind` is `module`,
 
 A function's parameters and outer body occupy one environment. A nested explicit
 block creates another. An `if` or `while` does not independently create a scope;
-its braced body does. Branch declarations without braces therefore belong to the
+its braced body does. A `for` creates one environment around its clauses and body. Branch declarations without braces therefore belong to the
 surrounding environment. Builtins are installed in the module environment itself.
 
 ### Symbols

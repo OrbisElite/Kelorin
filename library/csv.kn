@@ -1,0 +1,196 @@
+// ==========================================================================
+// KELORIN / CSV
+//
+// File     : library/csv.kn
+// Purpose  : Read and write comma-separated values with quoted fields.
+// Contract : A table is a list of rows, and a row is a list of texts. Fields
+//            keep their spaces; no value is converted to a number.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+// Parse comma-separated rows in a result. Rows end with LF or CRLF, and blank
+// lines are skipped. Quoted fields may contain separators, line breaks, and
+// doubled quotes. Messages end with the line, counted from 1. Codes:
+// unexpected_quote and unclosed_quote.
+
+export fn parse(text) { return parse_with(text, ","); }
+
+// Parse with another one-character ASCII delimiter, such as ";" or a tab.
+
+export fn parse_with(text, delimiter) {
+    let separator = delimiter_byte(delimiter);
+    let data = bytes_from_text(text);
+    let rows = [];
+    let state = {"at": content_start(data), "error": ""};
+    while (state["at"] < length(data)) {
+        if (line_end(data, state["at"]) > 0) { map_set(state, "at", state["at"] + line_end(data, state["at"])); }
+        else {
+            list_append(rows, read_row(state, data, separator));
+            if (state["error"] != "") { return located(state, data); }
+        }
+    }
+    return result_ok(rows);
+}
+
+fn delimiter_byte(delimiter) {
+    let data = bytes_from_text(delimiter);
+    assert(length(data) == 1 && data[0] != 34 && data[0] != 10 && data[0] != 13);
+    return data[0];
+}
+
+// Skip a UTF-8 byte order mark, which spreadsheet programs often write.
+
+fn content_start(data) {
+    if (length(data) >= 3 && data[0] == 239 && data[1] == 187 && data[2] == 191) { return 3; }
+    return 0;
+}
+
+fn located(state, data) {
+    var line = 1;
+    for (var index = 0; index < state["at"]; index = index + 1) { if (data[index] == 10) { line = line + 1; } }
+    let place = " on line " + to_text(line) + ".";
+    if (state["error"] == "unclosed_quote") { return result_error("unclosed_quote", "A quoted field is not closed" + place); }
+    return result_error("unexpected_quote", "A quote is only allowed around a whole field" + place);
+}
+
+// Return the size of a line break at this position, or 0.
+
+fn line_end(data, at) {
+    if (at < length(data) && data[at] == 10) { return 1; }
+    if (at + 1 < length(data) && data[at] == 13 && data[at + 1] == 10) { return 2; }
+    return 0;
+}
+
+fn read_row(state, data, separator) {
+    let row = [];
+    while (true) {
+        list_append(row, read_field(state, data, separator));
+        let at = state["at"];
+        if (state["error"] != "" || at == length(data)) { return row; }
+        if (data[at] != separator) {
+            map_set(state, "at", at + line_end(data, at));
+            return row;
+        }
+        map_set(state, "at", at + 1);
+    }
+}
+
+fn field_end(data, at, separator) {
+    return at == length(data) || data[at] == separator || line_end(data, at) > 0;
+}
+
+fn decoded(data, start, end) { return result_value(bytes_to_text(bytes_slice(data, start, end))); }
+
+// Leave the position on the separator, the line break, or the end of input.
+
+fn read_field(state, data, separator) {
+    let start = state["at"];
+    if (start < length(data) && data[start] == 34) { return read_quoted(state, data, separator); }
+    var at = 0 + start;
+    while (!field_end(data, at, separator)) {
+        if (data[at] == 34) { return failed(state, at, "unexpected_quote"); }
+        at = at + 1;
+    }
+    map_set(state, "at", at);
+    return decoded(data, start, at);
+}
+
+fn failed(state, at, code) {
+    map_set(state, "at", at);
+    map_set(state, "error", code);
+    return "";
+}
+
+fn read_quoted(state, data, separator) {
+    let start = state["at"];
+    let pieces = [];
+    var from = start + 1;
+    var at = 0 + from;
+    while (at < length(data)) {
+        if (data[at] != 34) { at = at + 1; }
+        else {
+            list_append(pieces, decoded(data, from, at));
+            if (at + 1 == length(data) || data[at + 1] != 34) {
+                if (!field_end(data, at + 1, separator)) { return failed(state, at, "unexpected_quote"); }
+                map_set(state, "at", at + 1);
+                return text_join(pieces, "\"");
+            }
+            // A doubled quote stands for one, which the join above restores.
+            from = at + 2;
+            at = 0 + from;
+        }
+    }
+    return failed(state, start, "unclosed_quote");
+}
+
+// Use the first row as column names and return a list of maps in a result.
+// Codes: missing_header, duplicate_column, and row_width.
+
+export fn records(rows) {
+    if (length(rows) == 0) { return result_error("missing_header", "The table has no header row."); }
+    let names = rows[0];
+    let known = {};
+    for (var index = 0; index < length(names); index = index + 1) {
+        if (map_has(known, names[index])) { return result_error("duplicate_column", "The header repeats the column " + names[index] + "."); }
+        map_set(known, names[index], true);
+    }
+    let items = [];
+    for (var index = 1; index < length(rows); index = index + 1) {
+        if (length(rows[index]) != length(names)) {
+            return result_error("row_width", "Row " + to_text(index + 1) + " does not have the same number of fields as the header.");
+        }
+        list_append(items, record(names, rows[index]));
+    }
+    return result_ok(items);
+}
+
+fn record(names, row) {
+    let values = {};
+    for (var index = 0; index < length(names); index = index + 1) { map_set(values, names[index], row[index]); }
+    return values;
+}
+
+// Write rows as text. Cells may be texts, numbers, or booleans. Fields are quoted
+// only when needed, and every row ends with CRLF. An empty row is a fatal error.
+// Cell text is not changed to protect programs that evaluate formulas.
+
+export fn write(rows) { return write_with(rows, ","); }
+
+export fn write_with(rows, delimiter) {
+    let separator = delimiter_byte(delimiter);
+    let lines = [];
+    for (var index = 0; index < length(rows); index = index + 1) {
+        let row = rows[index];
+        assert(length(row) > 0);
+        let fields = [];
+        for (var column = 0; column < length(row); column = column + 1) {
+            list_append(fields, field_text(to_text(row[column]), separator, length(row) == 1));
+        }
+        list_append(lines, text_join(fields, delimiter));
+    }
+    if (length(lines) > 0) { list_append(lines, ""); }
+    return text_join(lines, "\r\n");
+}
+
+// An empty field alone on its row needs quotes to differ from a blank line. A
+// leading byte order mark needs them so that reading does not remove it.
+
+fn field_text(value, separator, alone) {
+    let data = bytes_from_text(value);
+    var quoted = alone && length(data) == 0 || length(data) > 0 && data[0] == 239;
+    let pieces = ["\""];
+    var from = 0;
+    for (var at = 0; at < length(data); at = at + 1) {
+        let byte = data[at];
+        if (byte == separator || byte == 10 || byte == 13 || byte == 34) { quoted = true; }
+        if (byte == 34) {
+            list_append(pieces, decoded(data, from, at + 1));
+            from = at;
+        }
+    }
+    if (!quoted) { return value; }
+    list_append(pieces, decoded(data, from, length(data)));
+    list_append(pieces, "\"");
+    return text_join(pieces, "");
+}

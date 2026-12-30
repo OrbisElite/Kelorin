@@ -14,3 +14,9 @@
 # Generated and host-local build trees stay outside language statistics.
 build/** linguist-vendored
 dist/** linguist-vendored
+
+# Written by tools from other files in this repository.
+integrations/tree/src/** linguist-generated
+integrations/bundle/Syntaxes/** linguist-generated
+integrations/bundle/Snippets/** linguist-generated
+integrations/editors/kelorin.tmLanguage.json linguist-generated

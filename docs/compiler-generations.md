@@ -4,7 +4,7 @@
 
 ## Current distribution update
 
-Version 0.13.0 has 26 active bytecode-compiler modules and native value profile 3.
+Version 0.13.0 has 31 active bytecode-compiler modules and native value profile 3.
 The native `.kn` file driver and native compiler reproduction now execute on the
 development host. System assembler/linker dependencies remain. Older
 numbered distribution records below are historical. Current limits and evidence
@@ -14,7 +14,7 @@ are maintained in [native compilation](native-backend.md),
 
 ## Delivered capability
 
-Kelorin 0.13.0 can compile the 26 modules of its active Kelorin-authored compiler
+Kelorin 0.13.0 can compile the 31 modules of its active Kelorin-authored compiler
 into executable format-4 bytecode. That compiler builds a second generation,
 which builds a third generation. Each adjacent pair must match byte for byte.
 The resulting compiler can be saved, selected for source/project commands, and
@@ -112,15 +112,16 @@ not replace the language's current dynamic binding behavior.
 
 ## Capacity profiles
 
-Ordinary component inspection and application execution retain their previous
-limits. Generation operations select fixed expanded capacities in a fresh VM.
+Component inspection retains its previous limits. Building a program with
+`--compiler=kelorin`, building with a saved compiler, and generation operations
+select fixed expanded capacities in a fresh VM.
 No user-supplied numeric budget is accepted, and selection does not persist into
 the next invocation.
 
-| Resource | Ordinary compiler | Compiler generation |
+| Resource | Inspection | Building and generation |
 | --- | ---: | ---: |
 | Source bytes per module | 16 KiB | 32 KiB |
-| Aggregate source bytes | 64 KiB | 256 KiB |
+| Aggregate source bytes | 64 KiB | 512 KiB |
 | Modules | 16 | 32 |
 | Tokens per module | 2,048 | 8,192 |
 | Retained nodes per module | 512 | 4,096 |
@@ -139,14 +140,12 @@ the next invocation.
 | Charged transfer bytes | 4 MiB | 64 MiB |
 
 Path size remains 4,096 bytes. Text, parameter, import-per-module, operand-stack,
-and IR-scope limits retain their existing contracts. The ordinary saved-compiler
-selector uses ordinary source capacities; expanded capacity is selected by the
-selfhost workflow. Resource ceilings interact, so a request can exhaust a VM or
+and IR-scope limits retain their existing contracts. Resource ceilings interact, so a request can exhaust a VM or
 transfer budget before reaching another ceiling. Charged allocation is not a
 measurement or cap of total process resident memory.
 
 `capacity.kn` defines the fixed component profile. `lower_compiler` and
-`emit_compiler` select it for a generation request. Both still execute the same
+`emit_compiler` select it for a build or generation request. Both still execute the same
 lexer, parser, lowering, structural checks, control-flow verification, graph
 validation, relocation, and bytecode emitter. No acceptance check is disabled to
 allow the compiler source through.

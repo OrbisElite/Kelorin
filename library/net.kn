@@ -2,11 +2,14 @@
 // KELORIN / Net
 //
 // File     : library/net.kn
-// Purpose  : Compose blocking TCP byte services with explicit results.
-// Contract : Handles are opaque integers; callers must tcp_close them.
+// Purpose  : Compose TCP byte services with explicit results and time limits.
+// Contract : Handles are opaque integers; callers must tcp_close them. The
+//            _within functions take milliseconds and add the code timed_out.
 //
 // © Orbis Elite, Inc.
 // ==========================================================================
+
+import "task.kn" as tasks;
 
 export fn connect(host, port) {
     return tcp_connect(host, port);
@@ -30,4 +33,34 @@ export fn write(handle, data) {
 
 export fn close(handle) {
     return tcp_close(handle);
+}
+
+export fn connect_within(host, port, ms) {
+    let previous = tasks.limit_time(ms);
+    let outcome = tcp_connect(host, port);
+    task_deadline(previous);
+    return outcome;
+}
+
+export fn accept_within(listener, ms) {
+    let previous = tasks.limit_time(ms);
+    let outcome = tcp_accept(listener);
+    task_deadline(previous);
+    return outcome;
+}
+
+export fn read_within(handle, max, ms) {
+    let previous = tasks.limit_time(ms);
+    let outcome = tcp_read(handle, max);
+    task_deadline(previous);
+    return outcome;
+}
+
+// Part of the data may have been sent when the time is over, so close the handle.
+
+export fn write_within(handle, data, ms) {
+    let previous = tasks.limit_time(ms);
+    let outcome = tcp_write(handle, data);
+    task_deadline(previous);
+    return outcome;
 }

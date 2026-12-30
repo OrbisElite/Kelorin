@@ -60,12 +60,214 @@ fn finish(state, action, body, node) {
         ir.emit(state, body, op, 0, node);
     } else if (action == "assign") { ir.emit(state, body, "set", node["name"], node); }
     else if (action == "call") { ir.emit(state, body, "call", length(node["arguments"]), node); }
-    else if (action == "list") { ir.emit(state, body, "list", length(node["elements"]), node); }
+    else if (action == "list" || action == "map") { ir.emit(state, body, action, length(node["elements"]), node); }
     else if (action == "member") { ir.emit(state, body, "member", node["name"], node); }
     else if (action == "function_end") {
         ir.emit(state, body, "unit", 0, node);
         ir.emit(state, body, "return", 0, node);
     } else { ir.emit(state, body, action, 0, node); }
+}
+
+fn enter(state, body, node) {
+    ir.emit(state, body, "enter", 0, node);
+    map_set(state, "scopes", state["scopes"] + 1);
+}
+
+fn leave(state, body, node) {
+    ir.emit(state, body, "leave", 0, node);
+    map_set(state, "scopes", state["scopes"] - 1);
+}
+
+// Jobs run in source order, so the innermost open loop is always the last entry.
+
+fn begin_loop(state) {
+    let value = map();
+    map_set(value, "scopes", state["scopes"]);
+    map_set(value, "break", []);
+    map_set(value, "continue", []);
+    list_append(state["loops"], value);
+}
+
+fn resolve(state, body, jumps, target) {
+    var index = 0;
+    while (index < length(jumps)) { ir.retarget(state, body, jumps[index], target); index = index + 1; }
+}
+
+// Leave scopes opened inside the loop before jumping; later code keeps them open.
+
+fn loop_exit(state, body, node) {
+    let open = state["loops"][length(state["loops"]) - 1];
+    var scopes = state["scopes"];
+    while (scopes > open["scopes"]) { ir.emit(state, body, "leave", 0, node); scopes = scopes - 1; }
+    list_append(open[node["kind"]], ir.emit(state, body, "jump", 0, node));
+}
+
+// Continue a parent whose children have already been lowered.
+
+fn resume(state, jobs, work, node) {
+    let action = work["action"];
+    let id = work["node"];
+    let body = work["body"];
+    if (action == "patch") { ir.patch(state, body, work["patch"]); }
+    else if (action == "if_condition") {
+        let branch = ir.emit(state, body, "jump_false", 0, node);
+        job(jobs, "if_then", id, body, 0, branch);
+        visit(jobs, node["then"], body);
+    } else if (action == "if_then") {
+        let end = ir.emit(state, body, "jump", 0, node);
+        ir.patch(state, body, work["patch"]);
+        job(jobs, "patch", id, body, 0, end);
+        visit(jobs, node["otherwise"], body);
+    } else if (action == "while_condition") {
+        let end = ir.emit(state, body, "jump_false", 0, node);
+        job(jobs, "while_body", id, body, work["target"], end);
+        begin_loop(state);
+        visit(jobs, node["body"], body);
+    } else if (action == "while_body") {
+        ir.emit(state, body, "jump", work["target"], node);
+        ir.patch(state, body, work["patch"]);
+        let finished = list_pop(state["loops"]);
+        resolve(state, body, finished["continue"], work["target"]);
+        resolve(state, body, finished["break"], ir.position(state, body));
+    } else if (action == "for_start") {
+        let start = ir.position(state, body);
+        if (node["condition"] < 0) {
+            job(jobs, "for_step", id, body, start, -1);
+            begin_loop(state);
+            visit(jobs, node["body"], body);
+        } else {
+            job(jobs, "for_condition", id, body, start, 0);
+            visit(jobs, node["condition"], body);
+        }
+    } else if (action == "for_condition") {
+        let end = ir.emit(state, body, "jump_false", 0, node);
+        job(jobs, "for_step", id, body, work["target"], end);
+        begin_loop(state);
+        visit(jobs, node["body"], body);
+    } else if (action == "for_step") {
+        let open = state["loops"][length(state["loops"]) - 1];
+        resolve(state, body, open["continue"], ir.position(state, body));
+        job(jobs, "for_end", id, body, work["target"], work["patch"]);
+        if (node["step"] >= 0) {
+            job(jobs, "pop", id, body, 0, 0);
+            visit(jobs, node["step"], body);
+        }
+    } else if (action == "for_end") {
+        ir.emit(state, body, "jump", work["target"], node);
+        if (work["patch"] >= 0) { ir.patch(state, body, work["patch"]); }
+        let finished = list_pop(state["loops"]);
+        resolve(state, body, finished["break"], ir.position(state, body));
+        leave(state, body, node);
+    } else if (action == "leave") { leave(state, body, node); }
+    else if (action == "logical") {
+        var op = "and";
+        if (node["operator"] == "||") { op = "or"; }
+        let end = ir.emit(state, body, op, 0, node);
+        job(jobs, "patch", id, body, 0, end);
+        job(jobs, "boolean", id, body, 0, 0);
+        visit(jobs, node["right"], body);
+    } else { finish(state, action, body, node); }
+}
+
+fn expression(state, jobs, node, id, body) {
+    let kind = node["kind"];
+    if (kind == "group") { visit(jobs, node["value"], body); }
+    else if (kind == "integer") { ir.emit(state, body, "int", node["text"], node); }
+    else if (kind == "float") { ir.emit(state, body, "float", node["text"], node); }
+    else if (kind == "text") { ir.emit(state, body, "text", node["value"], node); }
+    else if (kind == "boolean") {
+        var op = "false";
+        if (node["value"]) { op = "true"; }
+        ir.emit(state, body, op, 0, node);
+    } else if (kind == "name") { ir.emit(state, body, "load", node["name"], node); }
+    else if (kind == "binary") {
+        if (node["operator"] == "&&" || node["operator"] == "||") { job(jobs, "logical", id, body, 0, 0); }
+        else { job(jobs, "binary", id, body, 0, 0); visit(jobs, node["right"], body); }
+        visit(jobs, node["left"], body);
+    } else if (kind == "unary") {
+        job(jobs, "unary", id, body, 0, 0);
+        visit(jobs, node["operand"], body);
+    } else if (kind == "assign") {
+        job(jobs, "assign", id, body, 0, 0);
+        visit(jobs, node["value"], body);
+    } else if (kind == "call") {
+        job(jobs, "call", id, body, 0, 0);
+        sequence(jobs, node["arguments"], body);
+        visit(jobs, node["object"], body);
+    } else if (kind == "list" || kind == "map") {
+        job(jobs, kind, id, body, 0, 0);
+        sequence(jobs, node["elements"], body);
+    } else if (kind == "member") {
+        job(jobs, "member", id, body, 0, 0);
+        visit(jobs, node["object"], body);
+    } else if (kind == "index") {
+        job(jobs, "index", id, body, 0, 0);
+        visit(jobs, node["index"], body);
+        visit(jobs, node["object"], body);
+    }
+}
+
+fn statement(state, jobs, nodes, id, body) {
+    let node = nodes[id];
+    let kind = node["kind"];
+    if (kind == "break" || kind == "continue") { loop_exit(state, body, node); }
+    else if (kind == "for") {
+        enter(state, body, node);
+        job(jobs, "for_start", id, body, 0, 0);
+        visit(jobs, node["initializer"], body);
+    } else if (kind == "module") {
+        job(jobs, "halt", id, body, 0, 0);
+        sequence(jobs, node["items"], body);
+    } else if (kind == "block") {
+        enter(state, body, node);
+        job(jobs, "leave", id, body, 0, 0);
+        sequence(jobs, node["items"], body);
+    } else if (kind == "function") {
+        let bodies = state["module"]["bodies"];
+        if (length(bodies) >= capacity.bodies()) { ir.fail(state, "ir_body_limit", "Lowering exceeds the selected body limit.", node); }
+        else {
+            let parameters = [];
+            var index = 0;
+            while (index < length(node["parameters"])) {
+                list_append(parameters, nodes[node["parameters"][index]]["name"]);
+                index = index + 1;
+            }
+            let child = length(bodies);
+            list_append(bodies, ir.body("function", node["name"], parameters, body));
+            ir.emit(state, body, "function", child, node);
+            exported(state, body, node);
+            job(jobs, "function_end", id, child, 0, 0);
+            sequence(jobs, nodes[node["body"]]["items"], child);
+        }
+    } else if (kind == "binding") {
+        job(jobs, "binding", id, body, 0, 0);
+        if (node["initializer"] < 0) { ir.emit(state, body, "unit", 0, node); }
+        else { visit(jobs, node["initializer"], body); }
+    } else if (kind == "import") {
+        let paths = state["import_paths"];
+        let imports = state["module"]["imports"];
+        if (!map_has(paths, node["path"])) {
+            if (length(imports) >= 32) { ir.fail(state, "ir_import_limit", "Lowering exceeds 32 imports.", node); }
+            else { map_set(paths, node["path"], length(imports)); list_append(imports, node["path"]); }
+        }
+        if (!state["failed"]) {
+            ir.emit(state, body, "import", paths[node["path"]], node);
+            ir.emit(state, body, "let", node["alias"], node);
+        }
+    } else if (kind == "if") {
+        job(jobs, "if_condition", id, body, 0, 0);
+        visit(jobs, node["condition"], body);
+    } else if (kind == "while") {
+        job(jobs, "while_condition", id, body, length(state["module"]["bodies"][body]["code"]), 0);
+        visit(jobs, node["condition"], body);
+    } else if (kind == "return") {
+        job(jobs, "return", id, body, 0, 0);
+        if (node["value"] < 0) { ir.emit(state, body, "unit", 0, node); }
+        else { visit(jobs, node["value"], body); }
+    } else if (kind == "expression") {
+        job(jobs, "pop", id, body, 0, 0);
+        visit(jobs, node["value"], body);
+    } else { expression(state, jobs, node, id, body); }
 }
 
 // Resume jobs after their children. Bodies remain separate, while function creation
@@ -78,121 +280,9 @@ fn lower(state, syntax) {
     visit(jobs, syntax["root"], 0);
     while (length(jobs) > 0 && !state["failed"]) {
         let work = list_pop(jobs);
-        let body = work["body"];
         let id = work["node"];
-        let node = nodes[id];
-        let action = work["action"];
-        let kind = node["kind"];
-        if (action == "patch") { ir.patch(state, body, work["patch"]); }
-        else if (action == "if_condition") {
-            let branch = ir.emit(state, body, "jump_false", 0, node);
-            job(jobs, "if_then", id, body, 0, branch);
-            visit(jobs, node["then"], body);
-        } else if (action == "if_then") {
-            let end = ir.emit(state, body, "jump", 0, node);
-            ir.patch(state, body, work["patch"]);
-            job(jobs, "patch", id, body, 0, end);
-            visit(jobs, node["otherwise"], body);
-        } else if (action == "while_condition") {
-            let end = ir.emit(state, body, "jump_false", 0, node);
-            job(jobs, "while_body", id, body, work["target"], end);
-            visit(jobs, node["body"], body);
-        } else if (action == "while_body") {
-            ir.emit(state, body, "jump", work["target"], node);
-            ir.patch(state, body, work["patch"]);
-        } else if (action == "logical") {
-            var op = "and";
-            if (node["operator"] == "||") { op = "or"; }
-            let end = ir.emit(state, body, op, 0, node);
-            job(jobs, "patch", id, body, 0, end);
-            job(jobs, "boolean", id, body, 0, 0);
-            visit(jobs, node["right"], body);
-        } else if (action != "visit") { finish(state, action, body, node); }
-        else if (kind == "module") {
-            job(jobs, "halt", id, body, 0, 0);
-            sequence(jobs, node["items"], body);
-        } else if (kind == "block") {
-            ir.emit(state, body, "enter", 0, node);
-            job(jobs, "leave", id, body, 0, 0);
-            sequence(jobs, node["items"], body);
-        } else if (kind == "function") {
-            let bodies = state["module"]["bodies"];
-            if (length(bodies) >= capacity.bodies()) { ir.fail(state, "ir_body_limit", "Lowering exceeds the selected body limit.", node); }
-            else {
-                let parameters = [];
-                var index = 0;
-                while (index < length(node["parameters"])) {
-                    list_append(parameters, nodes[node["parameters"][index]]["name"]);
-                    index = index + 1;
-                }
-                let child = length(bodies);
-                list_append(bodies, ir.body("function", node["name"], parameters, body));
-                ir.emit(state, body, "function", child, node);
-                exported(state, body, node);
-                job(jobs, "function_end", id, child, 0, 0);
-                sequence(jobs, nodes[node["body"]]["items"], child);
-            }
-        } else if (kind == "binding") {
-            job(jobs, "binding", id, body, 0, 0);
-            if (node["initializer"] < 0) { ir.emit(state, body, "unit", 0, node); }
-            else { visit(jobs, node["initializer"], body); }
-        } else if (kind == "import") {
-            let paths = state["import_paths"];
-            let imports = state["module"]["imports"];
-            if (!map_has(paths, node["path"])) {
-                if (length(imports) >= 32) { ir.fail(state, "ir_import_limit", "Lowering exceeds 32 imports.", node); }
-                else { map_set(paths, node["path"], length(imports)); list_append(imports, node["path"]); }
-            }
-            if (!state["failed"]) {
-                ir.emit(state, body, "import", paths[node["path"]], node);
-                ir.emit(state, body, "let", node["alias"], node);
-            }
-        } else if (kind == "if") {
-            job(jobs, "if_condition", id, body, 0, 0);
-            visit(jobs, node["condition"], body);
-        } else if (kind == "while") {
-            job(jobs, "while_condition", id, body, length(state["module"]["bodies"][body]["code"]), 0);
-            visit(jobs, node["condition"], body);
-        } else if (kind == "return") {
-            job(jobs, "return", id, body, 0, 0);
-            if (node["value"] < 0) { ir.emit(state, body, "unit", 0, node); }
-            else { visit(jobs, node["value"], body); }
-        } else if (kind == "expression") {
-            job(jobs, "pop", id, body, 0, 0);
-            visit(jobs, node["value"], body);
-        } else if (kind == "group") { visit(jobs, node["value"], body); }
-        else if (kind == "integer") { ir.emit(state, body, "int", node["text"], node); }
-        else if (kind == "text") { ir.emit(state, body, "text", node["value"], node); }
-        else if (kind == "boolean") {
-            var op = "false";
-            if (node["value"]) { op = "true"; }
-            ir.emit(state, body, op, 0, node);
-        } else if (kind == "name") { ir.emit(state, body, "load", node["name"], node); }
-        else if (kind == "binary") {
-            if (node["operator"] == "&&" || node["operator"] == "||") { job(jobs, "logical", id, body, 0, 0); }
-            else { job(jobs, "binary", id, body, 0, 0); visit(jobs, node["right"], body); }
-            visit(jobs, node["left"], body);
-        } else if (kind == "unary") {
-            job(jobs, "unary", id, body, 0, 0);
-            visit(jobs, node["operand"], body);
-        } else if (kind == "assign") {
-            job(jobs, "assign", id, body, 0, 0);
-            visit(jobs, node["value"], body);
-        } else if (kind == "call") {
-            job(jobs, "call", id, body, 0, 0);
-            sequence(jobs, node["arguments"], body);
-            visit(jobs, node["object"], body);
-        } else if (kind == "list") {
-            job(jobs, "list", id, body, 0, 0);
-            sequence(jobs, node["elements"], body);
-        } else if (kind == "member") {
-            job(jobs, "member", id, body, 0, 0);
-            visit(jobs, node["object"], body);
-        } else if (kind == "index") {
-            job(jobs, "index", id, body, 0, 0);
-            visit(jobs, node["index"], body);
-            visit(jobs, node["object"], body);
-        }
+        if (work["action"] == "visit") { statement(state, jobs, nodes, id, work["body"]); }
+        else { resume(state, jobs, work, nodes[id]); }
     }
 }
 
@@ -214,6 +304,8 @@ export fn build(source, path) {
     map_set(state, "failed", false);
     map_set(state, "diagnostics", []);
     map_set(state, "instructions", 0);
+    map_set(state, "scopes", 0);
+    map_set(state, "loops", []);
     map_set(state, "import_paths", map());
     lower(state, syntax);
     map_set(report, "diagnostics", state["diagnostics"]);

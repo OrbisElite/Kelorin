@@ -129,6 +129,8 @@ remain decimal text until a backend processes them.
 | `export` | Binding name | Mark an existing module-level binding exported |
 | `list` | Element count | Consume elements in their evaluation order and push a list |
 | `index` | Zero | Consume collection and index, then push the indexed value |
+| `map` | Operand count: two per entry, at most 256 | Consume alternating keys and values and push a map |
+| `float` | Literal text | Push a finite binary64 value |
 
 There are 39 operations. Dynamic type checks, undefined-name errors, mutability
 checks, arithmetic overflow, argument counts, collection bounds, and module

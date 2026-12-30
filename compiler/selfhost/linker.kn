@@ -64,7 +64,7 @@ export fn build(modules, edges) {
     }
     let operations = ["int", "text", "true", "false", "unit", "load", "let", "var", "set", "pop",
         "enter", "leave", "add", "sub", "mul", "div", "mod", "neg", "not", "eq", "ne", "lt", "le", "gt", "ge",
-        "boolean", "jump", "jump_false", "and", "or", "function", "call", "return", "halt", "import", "member", "export", "list", "index"];
+        "boolean", "jump", "jump_false", "and", "or", "function", "call", "return", "halt", "import", "member", "export", "list", "index", "map", "float"];
     let opcodes = map();
     var index = 0;
     while (index < length(operations)) { map_set(opcodes, operations[index], index); index = index + 1; }

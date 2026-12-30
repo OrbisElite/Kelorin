@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- © Orbis Elite, Inc. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>name</key>
+	<string>Editing</string>
+	<key>scope</key>
+	<string>source.kelorin</string>
+	<key>settings</key>
+	<dict>
+		<key>decreaseIndentPattern</key>
+		<string>^\s*\}</string>
+		<key>increaseIndentPattern</key>
+		<string>^(?:[^"/]|"(?:[^"\\]|\\.)*"|/(?!/))*\{\s*(?://.*)?$</string>
+		<key>foldingStartMarker</key>
+		<string>\{\s*(?://.*)?$</string>
+		<key>foldingStopMarker</key>
+		<string>^\s*\}</string>
+		<key>smartTypingPairs</key>
+		<array>
+			<array>
+				<string>{</string>
+				<string>}</string>
+			</array>
+			<array>
+				<string>(</string>
+				<string>)</string>
+			</array>
+			<array>
+				<string>[</string>
+				<string>]</string>
+			</array>
+			<array>
+				<string>"</string>
+				<string>"</string>
+			</array>
+		</array>
+	</dict>
+	<key>uuid</key>
+	<string>6B3E9C2A-4F11-4D8E-9A7B-0B15E11E0003</string>
+</dict>
+</plist>

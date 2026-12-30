@@ -1,0 +1,193 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: Task
+//
+// File     : tests/data/standard-library/task.kn
+// Purpose  : Check channels, groups, and time limits.
+// Contract : Every execution path prints the same summary.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/net.kn" as net;
+import "../../../library/task.kn" as tasks;
+import "../../../library/test.kn" as check;
+
+fn produce(work) {
+    for (var index = 0; index < work["count"]; index = index + 1) {
+        let sent = tasks.send(work["channel"], index);
+        if (!result_is_ok(sent)) { return sent; }
+        list_append(work["log"], tasks.channel_size(work["channel"]));
+    }
+    tasks.close(work["channel"]);
+    return result_ok(work["count"]);
+}
+
+fn consume(channel) {
+    var sum = 0;
+    while (true) {
+        let received = tasks.receive(channel);
+        if (!result_is_ok(received)) { return [sum, result_code(received)]; }
+        sum = sum + result_value(received);
+    }
+}
+
+fn receive(channel) { return tasks.receive(channel); }
+
+fn send(work) { return tasks.send(work[0], work[1]); }
+
+fn rest(ms) { return sleep_ms(ms); }
+
+fn nested(ms) { return tasks.within(ms, rest, 5000); }
+
+fn square(number) {
+    task_yield();
+    return number * number;
+}
+
+fn joined(task) { return result_value(task_join(task)); }
+
+fn channels(suite) {
+    let channel = tasks.channel(2);
+    check.is_error(suite, "empty", tasks.try_receive(channel), "channel_empty");
+    check.is_ok(suite, "first", tasks.try_send(channel, "a"));
+    check.is_ok(suite, "second", tasks.try_send(channel, "b"));
+    check.is_error(suite, "full", tasks.try_send(channel, "c"), "channel_full");
+    check.equal(suite, "order", tasks.receive(channel), result_ok("a"));
+    tasks.close(channel);
+    check.is_error(suite, "send after close", tasks.send(channel, "d"), "channel_closed");
+    check.equal(suite, "rest after close", tasks.receive(channel), result_ok("b"));
+    check.is_error(suite, "receive after close", tasks.receive(channel), "channel_closed");
+
+    let work = {"channel": tasks.channel(3), "count": 1000, "log": []};
+    let producer = task_spawn(produce, work);
+    let first = task_spawn(consume, work["channel"]);
+    let second = task_spawn(consume, work["channel"]);
+    let left = joined(first);
+    let right = joined(second);
+    check.equal(suite, "every value once", left[0] + right[0], 499500);
+    check.equal(suite, "both end", [left[1], right[1]], ["channel_closed", "channel_closed"]);
+    check.equal(suite, "producer", joined(producer), result_ok(1000));
+    var most = 0;
+    for (var index = 0; index < length(work["log"]); index = index + 1) { if (work["log"][index] > most) { most = work["log"][index]; } }
+    check.is_true(suite, "capacity holds", most <= 3);
+}
+
+// A task that gives up must not swallow the turn it was given.
+
+fn turns(suite) {
+    let channel = tasks.channel(1);
+    let first = task_spawn(receive, channel);
+    let second = task_spawn(receive, channel);
+    task_yield();
+    task_cancel(first);
+    tasks.send(channel, 7);
+    check.is_error(suite, "cancelled receiver", joined(first), "cancelled");
+    check.equal(suite, "next receiver", joined(second), result_ok(7));
+
+    let chosen = task_spawn(receive, channel);
+    let next = task_spawn(receive, channel);
+    task_yield();
+    tasks.send(channel, 8);
+    task_cancel(chosen);
+    let outcomes = [joined(chosen)];
+    tasks.close(channel);
+    list_append(outcomes, joined(next));
+    var values = 0;
+    for (var index = 0; index < 2; index = index + 1) { if (result_is_ok(outcomes[index])) { values = values + result_value(outcomes[index]); } }
+    check.equal(suite, "value survives a cancellation", values, 8);
+
+    let full = tasks.channel(1);
+    tasks.send(full, 1);
+    let blocked = task_spawn(send, [full, 2]);
+    let late = task_spawn(send, [full, 3]);
+    task_yield();
+    task_cancel(blocked);
+    check.is_error(suite, "cancelled sender", joined(blocked), "cancelled");
+    check.equal(suite, "head", tasks.receive(full), result_ok(1));
+    check.equal(suite, "later sender", tasks.receive(full), result_ok(3));
+    check.is_ok(suite, "sent", joined(late));
+    check.is_error(suite, "receive limit", tasks.within(10, receive, full), "timed_out");
+    let waiting = task_spawn(receive, full);
+    task_yield();
+    tasks.close(full);
+    check.is_error(suite, "close wakes", joined(waiting), "channel_closed");
+}
+
+fn groups(suite) {
+    let group = tasks.group();
+    for (var index = 0; index < 5; index = index + 1) { tasks.start(group, square, index); }
+    check.equal(suite, "group values", tasks.wait_all(group), result_ok([0, 1, 4, 9, 16]));
+    check.equal(suite, "empty group", tasks.wait_all(group), result_ok([]));
+    let slow = tasks.start(group, rest, 60000);
+    tasks.start(group, rest, 60000);
+    check.is_error(suite, "group limit", tasks.within(10, tasks.wait_all, group), "timed_out");
+    tasks.cancel_all(group);
+    check.is_error(suite, "group cancelled", joined(slow), "cancelled");
+}
+
+// A cancellation that arrives while cancel_all waits is kept for the caller.
+
+fn cleanup(state) {
+    let group = tasks.group();
+    tasks.start(group, stubborn, state);
+    task_yield();
+    tasks.cancel_all(group);
+    return [state["done"], result_is_ok(sleep_ms(1)), result_is_ok(sleep_ms(1))];
+}
+
+fn stubborn(state) {
+    sleep_ms(60000);
+    sleep_ms(20);
+    map_set(state, "done", true);
+}
+
+fn limits(suite) {
+    let start = clock_monotonic_ms();
+    check.is_error(suite, "within", tasks.within(20, rest, 5000), "timed_out");
+    check.is_true(suite, "not early", clock_monotonic_ms() - start >= 20);
+    check.is_ok(suite, "in time", tasks.within(5000, rest, 1));
+    check.is_error(suite, "outer limit wins", tasks.within(20, nested, 5000), "timed_out");
+    check.is_error(suite, "inner limit wins", tasks.within(5000, nested, 20), "timed_out");
+    check.is_true(suite, "limits are short", clock_monotonic_ms() - start < 4000);
+    check.equal(suite, "restored", task_deadline(0), 0);
+    let slow = task_spawn(rest, 40);
+    check.is_error(suite, "join limit", tasks.join_within(5, slow), "timed_out");
+    check.is_ok(suite, "task continues", joined(slow));
+    let cleaner = task_spawn(cleanup, {"done": false});
+    task_yield();
+    task_yield();
+    task_cancel(cleaner);
+    check.equal(suite, "cancel during cleanup", joined(cleaner), [true, false, true]);
+}
+
+fn sockets(suite) {
+    var port = 24000 + clock_now_ms() % 16000;
+    var opened = net.listen(port);
+    while (!result_is_ok(opened)) { port = port + 1; opened = net.listen(port); }
+    let listener = result_value(opened);
+    check.is_error(suite, "accept limit", net.accept_within(listener, 10), "timed_out");
+    let client = result_value(net.connect_within("127.0.0.1", port, 5000));
+    let peer = result_value(net.accept_within(listener, 5000));
+    check.is_error(suite, "read limit", net.read_within(peer, 10, 10), "timed_out");
+    check.is_ok(suite, "write", net.write_within(client, bytes_from_text("data"), 5000));
+    check.equal(suite, "read", net.read_within(peer, 10, 5000), result_ok(bytes_from_text("data")));
+    var part = "0123456789abcdef";
+    while (length(part) < 1048576) { part = part + part; }
+    var sent = result_ok(true);
+    while (result_is_ok(sent)) { sent = net.write_within(client, bytes_from_text(part), 50); }
+    check.is_error(suite, "write limit", sent, "timed_out");
+    check.equal(suite, "deadline restored", task_deadline(0), 0);
+    net.close(client);
+    net.close(peer);
+    net.close(listener);
+}
+
+fn main() {
+    let suite = check.suite("task");
+    channels(suite);
+    turns(suite);
+    groups(suite);
+    limits(suite);
+    sockets(suite);
+    check.finish(suite);
+}

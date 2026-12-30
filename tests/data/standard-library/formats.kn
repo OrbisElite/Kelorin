@@ -1,0 +1,69 @@
+// ==========================================================================
+// KELORIN / Standard library formats
+//
+// File     : tests/data/standard-library/formats.kn
+// Purpose  : Check date, path, encoding, and CSV behavior and error codes.
+// Contract : Separate from contracts.kn, because one native program has a
+//            1 MiB assembly limit.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/csv.kn" as csv;
+import "../../../library/encoding.kn" as encoding;
+import "../../../library/path.kn" as path;
+import "../../../library/test.kn" as test;
+import "../../../library/time.kn" as time;
+
+fn time_contracts(suite) {
+    let invalid = ["2023-02-29T00:00:00Z", "1900-02-29T00:00:00Z", "2023-13-01T00:00:00Z", "2023-01-01T24:00:00Z", "2023-01-01T00:00:60Z", "2023-01-01T00:00:00+24:00"];
+    for (var i = 0; i < length(invalid); i = i + 1) { test.is_error(suite, invalid[i], time.parse_iso(invalid[i]), "invalid_date"); }
+    let broken = ["", "2023-01-01", "2023-01-01 00:00:00Z", "2023-01-01T00:00:00", "2023-01-01T00:00:00.Z", "2023-01-01T00:00:00z", "2023-01-01T00:00:00Z ", "2023-1-01T00:00:00.0Z", "2023-01-01T00:00:00+0700"];
+    for (var i = 0; i < length(broken); i = i + 1) { test.is_error(suite, broken[i], time.parse_iso(broken[i]), "invalid_format"); }
+    test.is_error(suite, "year 10000", time.format_iso(253402300800000, 0), "out_of_range");
+    test.equal(suite, "year 0", result_value(time.format_iso(-62167219200000, 0)), "0000-01-01T00:00:00.000Z");
+    let spans = [0, 1, 999, 61000, 3600000, 86400000, 90061001, -5400000];
+    for (var i = 0; i < length(spans); i = i + 1) {
+        test.equal(suite, "duration", result_value(time.parse_duration(time.format_duration(spans[i]))), spans[i]);
+    }
+    let bad = ["", "P", "PT", "P1", "P1H", "PT1D", "P1DT", "PT1M1H", "PT1M1M", "P1D1D", "P1W", "PT1.S", "PT1.5M", "-", "T1S", "PT1S "];
+    for (var i = 0; i < length(bad); i = i + 1) { test.is_error(suite, "duration " + bad[i], time.parse_duration(bad[i]), "invalid_duration"); }
+}
+
+fn path_contracts(suite) {
+    let cases = [["a/b.txt", "b.txt", "a", "txt", "b", "a/b.txt"], ["/", "/", "/", "", "/", "/"], ["", "", ".", "", "", "."],
+    ["/a/../../b/", "b", "/a/../..", "", "b", "/b"], ["../x/./y//z.tar.gz", "z.tar.gz", "../x/./y", "gz", "z.tar", "../x/y/z.tar.gz"],
+    [".hidden", ".hidden", ".", "", ".hidden", ".hidden"], ["a/..", "..", "a", "", "..", "."]];
+    for (var i = 0; i < length(cases); i = i + 1) {
+        let p = cases[i][0];
+        test.equal(suite, "path " + p, [p, path.base_name(p), path.directory(p), path.extension(p), path.stem(p), path.normalise(p)], cases[i]);
+    }
+    test.equal(suite, "join", [path.join("a", "b"), path.join("a/", "b"), path.join("a", "/b"), path.join("", "b"), path.join_all(["a", "b", "c"])], ["a/b", "a/b", "/b", "b", "a/b/c"]);
+    test.equal(suite, "inside", result_value(path.join_inside("/srv", "a/../b")), "/srv/b");
+    test.is_error(suite, "outside", path.join_inside("/srv", "a/../../b"), "outside_base");
+    test.is_error(suite, "absolute", path.join_inside("/srv", "/etc"), "outside_base");
+}
+
+fn format_contracts(suite) {
+    let bad = ["A", "AA=A", "AAA", "AB==", "AA==AA==", "A A=", "AA-_"];
+    for (var i = 0; i < length(bad); i = i + 1) { test.is_error(suite, "base64 " + bad[i], encoding.base64_decode(bad[i]), "invalid_base64"); }
+    test.is_error(suite, "hex", encoding.hex_decode("abc"), "invalid_hex");
+    test.is_error(suite, "escape", encoding.percent_decode("%4"), "invalid_escape");
+    test.is_error(suite, "escape across pairs", encoding.query_pairs("a=%4&1"), "invalid_escape");
+    test.is_error(suite, "utf8", encoding.percent_decode("%FF"), "invalid_utf8");
+    test.equal(suite, "pairs", result_value(encoding.query_pairs("a=1&&a=2&b&c=x=y")), [["a", "1"], ["a", "2"], ["b", ""], ["c", "x=y"]]);
+    test.is_error(suite, "csv open", csv.parse("a\n\"b"), "unclosed_quote");
+    test.is_error(suite, "csv stray", csv.parse("a\"b"), "unexpected_quote");
+    test.is_error(suite, "csv after", csv.parse("\"a\"b"), "unexpected_quote");
+    test.equal(suite, "csv tab", result_value(csv.parse_with("a\tb\n", "\t")), [["a", "b"]]);
+    test.equal(suite, "csv records", result_value(csv.records([["n", "v"], ["x", "1"]])), [{"n": "x", "v": "1"}]);
+    test.is_error(suite, "csv width", csv.records([["n"], ["x", "1"]]), "row_width");
+}
+
+fn main() {
+    let suite = test.suite("formats");
+    time_contracts(suite);
+    path_contracts(suite);
+    format_contracts(suite);
+    test.finish(suite);
+}

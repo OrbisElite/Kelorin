@@ -1,0 +1,16 @@
+{
+  "currency": "USD",
+  "latest": "2026-03-04T08:00:00.000Z",
+  "customers": [
+    {
+      "customer": "Ayu",
+      "orders": 2,
+      "cents": 5700
+    },
+    {
+      "customer": "Bima",
+      "orders": 1,
+      "cents": 3899
+    }
+  ]
+}

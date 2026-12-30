@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- KELORIN / Highlighting for desktop text editors.  © Orbis Elite, Inc. -->
+<!-- The builtin list is written by integrations/grammars/sync.cjs. -->
+<language id="kelorin" name="Kelorin" version="2.0" _section="Source">
+  <metadata>
+    <property name="mimetypes">text/x-kelorin</property>
+    <property name="globs">*.kn</property>
+    <property name="line-comment-start">//</property>
+  </metadata>
+  <styles>
+    <style id="comment" name="Comment" map-to="def:comment"/>
+    <style id="string" name="String" map-to="def:string"/>
+    <style id="escape" name="Escape" map-to="def:special-char"/>
+    <style id="invalid-escape" name="Invalid escape" map-to="def:error"/>
+    <style id="keyword" name="Keyword" map-to="def:keyword"/>
+    <style id="boolean" name="Boolean" map-to="def:boolean"/>
+    <style id="builtin" name="Builtin" map-to="def:builtin"/>
+    <style id="function" name="Function" map-to="def:function"/>
+    <style id="integer" name="Integer" map-to="def:decimal"/>
+    <style id="float" name="Float" map-to="def:floating-point"/>
+  </styles>
+  <definitions>
+    <context id="kelorin" class="no-spell-check">
+      <include>
+        <context id="comment" style-ref="comment" end-at-line-end="true" class="comment" class-disabled="no-spell-check">
+          <start>//</start>
+          <include>
+            <context ref="def:in-comment"/>
+          </include>
+        </context>
+        <context id="string" style-ref="string" end-at-line-end="true" class="string" class-disabled="no-spell-check">
+          <start>"</start>
+          <end>"</end>
+          <include>
+            <context id="escape" style-ref="escape">
+              <match>\\[\\"nrt]</match>
+            </context>
+            <context id="invalid-escape" style-ref="invalid-escape">
+              <match>\\.</match>
+            </context>
+          </include>
+        </context>
+        <context id="member">
+          <match>\.\s*[A-Za-z_][A-Za-z0-9_]*</match>
+        </context>
+        <context id="definition">
+          <match>\b(fn)\s+([A-Za-z_][A-Za-z0-9_]*)</match>
+          <include>
+            <context sub-pattern="1" style-ref="keyword"/>
+            <context sub-pattern="2" style-ref="function"/>
+          </include>
+        </context>
+        <context id="float" style-ref="float">
+          <match>\b[0-9]+(?:\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)</match>
+        </context>
+        <context id="integer" style-ref="integer">
+          <match>\b[0-9]+</match>
+        </context>
+        <context id="boolean" style-ref="boolean">
+          <keyword>true</keyword>
+          <keyword>false</keyword>
+        </context>
+        <context id="keyword" style-ref="keyword">
+          <keyword>fn</keyword>
+          <keyword>let</keyword>
+          <keyword>var</keyword>
+          <keyword>if</keyword>
+          <keyword>else</keyword>
+          <keyword>while</keyword>
+          <keyword>for</keyword>
+          <keyword>break</keyword>
+          <keyword>continue</keyword>
+          <keyword>return</keyword>
+          <keyword>import</keyword>
+          <keyword>as</keyword>
+          <keyword>export</keyword>
+        </context>
+        <context id="builtin" style-ref="builtin">
+          <suffix>\b(?=\s*\()</suffix>
+          <!-- kelorin:builtins -->
+          <keyword>print</keyword>
+          <keyword>length</keyword>
+          <keyword>type_of</keyword>
+          <keyword>assert</keyword>
+          <keyword>list_append</keyword>
+          <keyword>list_pop</keyword>
+          <keyword>list_set</keyword>
+          <keyword>map</keyword>
+          <keyword>map_set</keyword>
+          <keyword>map_get</keyword>
+          <keyword>map_has</keyword>
+          <keyword>map_remove</keyword>
+          <keyword>map_keys</keyword>
+          <keyword>text_slice</keyword>
+          <keyword>text_contains</keyword>
+          <keyword>text_split</keyword>
+          <keyword>text_join</keyword>
+          <keyword>result_ok</keyword>
+          <keyword>result_error</keyword>
+          <keyword>result_is_ok</keyword>
+          <keyword>result_value</keyword>
+          <keyword>result_code</keyword>
+          <keyword>result_message</keyword>
+          <keyword>bytes</keyword>
+          <keyword>bytes_from_text</keyword>
+          <keyword>bytes_to_text</keyword>
+          <keyword>bytes_to_list</keyword>
+          <keyword>bytes_slice</keyword>
+          <keyword>file_read_bytes</keyword>
+          <keyword>file_read_text</keyword>
+          <keyword>file_write_bytes</keyword>
+          <keyword>file_write_text</keyword>
+          <keyword>process_arguments</keyword>
+          <keyword>file_write_parts</keyword>
+          <keyword>path_canonical</keyword>
+          <keyword>env_get</keyword>
+          <keyword>stdin_read_bytes</keyword>
+          <keyword>stdout_write_bytes</keyword>
+          <keyword>stderr_write_bytes</keyword>
+          <keyword>clock_now_ms</keyword>
+          <keyword>sleep_ms</keyword>
+          <keyword>tcp_connect</keyword>
+          <keyword>tcp_listen</keyword>
+          <keyword>tcp_accept</keyword>
+          <keyword>tcp_read</keyword>
+          <keyword>tcp_write</keyword>
+          <keyword>tcp_close</keyword>
+          <keyword>to_text</keyword>
+          <keyword>to_integer</keyword>
+          <keyword>float</keyword>
+          <keyword>to_float</keyword>
+          <keyword>float_truncate</keyword>
+          <keyword>float_sqrt</keyword>
+          <keyword>float_bits</keyword>
+          <keyword>task_spawn</keyword>
+          <keyword>task_join</keyword>
+          <keyword>task_yield</keyword>
+          <keyword>task_cancel</keyword>
+          <keyword>task_current</keyword>
+          <keyword>task_wait</keyword>
+          <keyword>task_wake</keyword>
+          <keyword>task_deadline</keyword>
+          <keyword>clock_monotonic_ms</keyword>
+          <!-- kelorin:end -->
+        </context>
+      </include>
+    </context>
+  </definitions>
+</language>

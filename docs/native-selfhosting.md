@@ -79,23 +79,23 @@ bytecode runner or incremental daemon.
 | Resource | Ordinary native application | Explicit native compiler |
 | --- | --- | --- |
 | Assembly output | 1 MiB | 8 MiB |
-| Process-owned arena | 64 MiB | 512 MiB |
-| Runtime visits | 1,000,000 | 50,000,000 |
-| Modules / functions / globals | 32 / 256 / 128 | Same |
-| Source per module / total | 32 KiB / 256 KiB | Same |
-| Active calls / local slots | 128 / 128 | Same |
-| Text or bytes / collection entries | 65,536 / 65,536 | Same |
+| Heap blocks in use | 1 GiB, or `KELORIN_MEMORY_LIMIT_MIB` | 1 GiB |
+| Runtime visits | Unlimited, or `KELORIN_STEP_LIMIT` | 50,000,000 |
+| Modules / functions / globals | 32 / 1,024 / 128 | Same |
+| Source per module / total | 32 KiB / 512 KiB | Same |
+| Active calls / local slots | 2,048 / 128 | Same |
+| Text or bytes / collection entries | 64 MiB / 16,777,216 | Same |
 
-The arena is reserved storage, not a resident-memory ceiling. There is no tracing
-collector; only proven non-escaping `while` bodies restore an arena watermark.
-The visit counter is not elapsed time or
-an instruction counter. General long-running services need a different lifetime
-policy. The bootstrap allocation ledger releases uncaptured binding storage but
+`--service` selects the ordinary column with a 2 MiB assembly ceiling. Every
+executable contains the collector described in [native memory](native-memory.md).
+A compiler collects only after 128 MiB of new storage, so small compilations
+finish without collecting. The visit counter is not elapsed time or an
+instruction counter. The bootstrap allocation ledger releases uncaptured binding storage but
 still includes cumulative work; it is neither live heap size nor process RSS.
 
 ## Compiler workload observation
 
-One current Linux self-rebuild used **291,791,744 arena bytes** and **33,319,559
+Before the collector was added, one Linux self-rebuild used **291,791,744 arena bytes** and **33,319,559
 runtime visits**, producing **1,119,737 assembly bytes**. These values explain why
 the explicit compiler profile differs from application defaults. They are not a
 promise for larger projects. The observation was made using scratch-only assembly
@@ -124,7 +124,7 @@ The current execution evidence is Linux x86-64. Current Intel Mac execution and
 pinned-toolchain acceptance must be collected separately; prior 0.12.0 evidence
 does not certify changed 0.13.0 services. Other architectures and platforms are
 unsupported by this native emitter. Native closures, first-class functions,
-concurrency and broader library facilities remain future work.
+parallel execution and broader library facilities remain future work.
 
 Source files are read individually, not as a transactional multi-file snapshot.
 Canonicalization does not create a filesystem sandbox. Diagnostics print the first

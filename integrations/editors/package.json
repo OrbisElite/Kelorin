@@ -1,8 +1,8 @@
 {
   "name": "kelorin-language",
   "displayName": "Kelorin Language",
-  "description": "Kelorin source recognition, syntax highlighting, editing rules, snippets, and file icons.",
-  "version": "0.6.7",
+  "description": "Highlighting, language server features, snippets, and file icons for Kelorin source files.",
+  "version": "0.7.0",
   "publisher": "orbis-elite",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -10,6 +10,8 @@
   },
   "categories": [
     "Programming Languages",
+    "Snippets",
+    "Formatters",
     "Themes"
   ],
   "keywords": [
@@ -18,15 +20,20 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "onStartupFinished",
-    "onLanguage:kelorin"
+    "onLanguage:kelorin",
+    "workspaceContains:**/*.kn"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "Highlighting, snippets, and icons work everywhere. The language server starts only in a trusted workspace.",
+      "restrictedConfigurations": [
+        "kelorin.executable"
+      ]
     },
     "virtualWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "The language server needs files on disk. Highlighting, snippets, and icons work everywhere."
     }
   },
   "contributes": {
@@ -38,6 +45,10 @@
       {
         "command": "kelorin.recognizeKnFiles",
         "title": "Kelorin: Recognize .kn Files"
+      },
+      {
+        "command": "kelorin.restartServer",
+        "title": "Kelorin: Restart Language Server"
       }
     ],
     "configuration": {
@@ -46,12 +57,13 @@
         "kelorin.executable": {
           "type": "string",
           "default": "kelorin",
-          "description": "Path to the Kelorin CLI used for language services and diagnostics."
+          "description": "Name or path of the kelorin program that provides language features. A relative path starts at the first workspace folder.",
+          "scope": "machine-overridable"
         },
         "kelorin.lsp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Start the Kelorin language server (kelorin lsp) for .kn diagnostics."
+          "description": "Run the Kelorin language server for diagnostics, completion, hover, navigation, and formatting."
         },
         "kelorin.iconTheme": {
           "type": "string",
@@ -60,7 +72,11 @@
             "kelorin-explorer"
           ],
           "default": "kelorin",
-          "description": "Kelorin file icon theme id to apply (kelorin = compact, kelorin-explorer = full explorer set)."
+          "description": "Theme used by the command Kelorin: Apply File Icons.",
+          "enumDescriptions": [
+            "Compact: Kelorin files and neutral icons.",
+            "Full set of file icons, including Kelorin files."
+          ]
         }
       }
     },
@@ -105,6 +121,14 @@
         "label": "Kelorin Explorer",
         "path": "./kelorin-explorer-icon-theme.json"
       }
-    ]
-  }
+    ],
+    "configurationDefaults": {
+      "[kelorin]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false
+      }
+    }
+  },
+  "icon": "Icons/kelorin-document-128.png"
 }

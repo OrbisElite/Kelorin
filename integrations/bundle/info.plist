@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- © Orbis Elite, Inc. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>contactName</key>
+	<string>Orbis Elite</string>
+	<key>description</key>
+	<string>Support for the Kelorin programming language.</string>
+	<key>name</key>
+	<string>Kelorin</string>
+	<key>uuid</key>
+	<string>6B3E9C2A-4F11-4D8E-9A7B-0B15E11E0000</string>
+</dict>
+</plist>

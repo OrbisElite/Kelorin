@@ -100,6 +100,12 @@ export fn collect(model) {
         } else if (kind == "while") {
             schedule(jobs, "visit", node["body"], scope, true, true);
             schedule(jobs, "visit", node["condition"], scope, conditional, true);
+        } else if (kind == "for") {
+            let child = symbols.scope(model, scope, model["scopes"][scope]["owner"], id, "block");
+            schedule(jobs, "visit", node["step"], child, true, true);
+            schedule(jobs, "visit", node["body"], child, true, true);
+            schedule(jobs, "visit", node["condition"], child, conditional, true);
+            schedule(jobs, "visit", node["initializer"], child, conditional, repeated);
         } else if (kind == "name") {
             symbols.reference(model, scope, id, node["name"], "read", conditional, repeated);
         } else if (kind == "assign") {
@@ -113,7 +119,7 @@ export fn collect(model) {
             let short = node["operator"] == "&&" || node["operator"] == "||";
             schedule(jobs, "visit", node["right"], scope, conditional || short, repeated);
             schedule(jobs, "visit", node["left"], scope, conditional, repeated);
-        } else if (kind == "list") {
+        } else if (kind == "list" || kind == "map") {
             sequence(jobs, node["elements"], scope, conditional, repeated);
         } else if (kind == "call") {
             sequence(jobs, node["arguments"], scope, conditional, repeated);

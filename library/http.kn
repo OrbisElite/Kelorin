@@ -1,0 +1,351 @@
+// ==========================================================================
+// KELORIN / HTTP
+//
+// File     : library/http.kn
+// Purpose  : Send plain HTTP/1.1 requests and serve many connections at once.
+// Contract : There is NO encryption. https URLs return tls_unsupported, and
+//            traffic can be read or changed by the network. Each connection is
+//            a task on one shared thread, and every phase has a time limit.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "http_message.kn" as wire;
+import "net.kn" as net;
+import "task.kn" as tasks;
+import "text.kn" as text;
+
+// Return the limits as a new map. Lower or raise them for the _with functions;
+// body_bytes may be at most 67108864. Times are milliseconds, and 0 removes a
+// time limit. A missing key keeps its default.
+
+export fn default_limits() {
+    return {"head_bytes": 16384, "header_count": 100, "body_bytes": 1048576,
+        "connections": 128, "requests": 1, "idle_ms": 5000, "head_ms": 10000,
+        "body_ms": 30000, "write_ms": 30000, "request_ms": 60000};
+}
+
+fn check_limits(limits) {
+    let checked = default_limits();
+    let names = map_keys(limits);
+    for (var index = 0; index < length(names); index = index + 1) { map_set(checked, names[index], limits[names[index]]); }
+    assert(checked["head_bytes"] > 0 && checked["head_bytes"] <= 65536);
+    assert(checked["header_count"] >= 0 && checked["header_count"] <= 1000);
+    assert(checked["body_bytes"] >= 0 && checked["body_bytes"] <= 67108864);
+    assert(checked["connections"] > 0 && checked["connections"] <= 9000 && checked["requests"] > 0);
+    let times = ["idle_ms", "head_ms", "body_ms", "write_ms", "request_ms"];
+    for (var next = 0; next < length(times); next = next + 1) { assert(checked[times[next]] >= 0 && checked[times[next]] <= 86400000); }
+    return checked;
+}
+
+fn invalid_url(message) { return result_error("invalid_url", message); }
+
+// Split an http URL into a map with host, port, authority, and target. Codes:
+// tls_unsupported for https, unsupported_scheme, and invalid_url. A URL must be
+// visible ASCII; percent-encode everything else first.
+
+export fn parse_url(url) {
+    let scheme = text.lower(text_slice(url, 0, smaller(length(url), 8)));
+    if (scheme == "https://") { return result_error("tls_unsupported", "https needs TLS, which this library does not provide."); }
+    if (!text.starts_with(scheme, "http://")) { return result_error("unsupported_scheme", "Only http URLs are supported."); }
+    if (!wire.is_visible(url)) { return invalid_url("The URL contains a space, control, or non-ASCII character."); }
+    let whole = text.split(url, "#")[0];
+    let rest = text_slice(whole, 7, length(whole));
+    let end = authority_end(rest);
+    var target = text_slice(rest, end, length(rest));
+    if (!text.starts_with(target, "/")) { target = "/" + target; }
+    let parts = text.split(text_slice(rest, 0, end), ":");
+    if (length(parts) > 2 || !is_host(parts[0])) { return invalid_url("The URL needs a host name or IPv4 address, without a user name."); }
+    var port = 80;
+    if (length(parts) == 2) {
+        let number = to_integer(parts[1]);
+        if (!text.is_digit(parts[1]) || length(parts[1]) > 5 || result_value(number) < 1 || result_value(number) > 65535) {
+            return invalid_url("The URL port must be from 1 through 65535.");
+        }
+        port = result_value(number);
+    }
+    return result_ok({"host": text.lower(parts[0]), "port": port, "authority": text_join(parts, ":"), "target": target});
+}
+
+fn smaller(left, right) { if (right < left) { return right; } return left; }
+
+fn authority_end(rest) {
+    let data = bytes_from_text(rest);
+    var at = 0;
+    while (at < length(data) && data[at] != 47 && data[at] != 63) { at = at + 1; }
+    return at;
+}
+
+fn is_host(host) {
+    let compact = text.replace(text.replace(text.replace(host, ".", "a"), "-", "a"), "_", "a");
+    return length(host) <= 253 && text.is_alphanumeric(compact);
+}
+
+// Send GET or POST and return the response in a result; see request.
+
+export fn get(url) { return request("GET", url, {}, ""); }
+
+export fn post(url, content_type, body) { return request("POST", url, {"Content-Type": content_type}, body); }
+
+// Send one request and wait for the response. headers maps names to texts, and
+// body is text or bytes. The response is a map with status, reason, version,
+// headers, fields, and body as bytes; any status is a success. Redirects are
+// not followed. The limit request_ms covers the whole exchange. Codes: those of
+// parse_url and tcp_connect, invalid_method, invalid_header, malformed_message,
+// incomplete_message, head_too_large, body_too_large, unsupported_encoding,
+// timed_out, cancelled, and io_error.
+
+export fn request(method, url, headers, body) { return request_with(method, url, headers, body, default_limits()); }
+
+export fn request_with(method, url, headers, body, limits) {
+    let checked = check_limits(limits);
+    if (!wire.is_token(method) || method == "CONNECT") { return result_error("invalid_method", "The request method is not supported."); }
+    let parsed = parse_url(url);
+    if (!result_is_ok(parsed)) { return parsed; }
+    let address = result_value(parsed);
+    let extra = wire.format_headers(headers);
+    if (!result_is_ok(extra)) { return extra; }
+    var head = method + " " + address["target"] + " HTTP/1.1\r\nHost: " + address["authority"] + "\r\nConnection: close\r\n";
+    let size = wire.body_length(body);
+    if (size > 0 || method == "POST" || method == "PUT" || method == "PATCH") { head = head + "Content-Length: " + to_text(size) + "\r\n"; }
+    // Native programs connect to addresses only, so name the loopback address.
+    var host = address["host"];
+    if (host == "localhost") { host = "127.0.0.1"; }
+    let previous = task_deadline(0);
+    task_deadline(previous);
+    if (checked["request_ms"] > 0) { tasks.limit_time(checked["request_ms"]); }
+    let outcome = exchange(host, address["port"], method, head + result_value(extra) + "\r\n", body, checked);
+    task_deadline(previous);
+    return outcome;
+}
+
+fn exchange(host, port, method, head, body, limits) {
+    let connected = net.connect(host, port);
+    if (!result_is_ok(connected)) { return connected; }
+    let handle = result_value(connected);
+    var outcome = wire.write_message(handle, head, body);
+    if (result_is_ok(outcome)) { outcome = wire.read_response(wire.reader(handle, bytes([]), limits), method); }
+    net.close(handle);
+    return outcome;
+}
+
+// Return a header by its case-insensitive name, or the fallback text.
+
+export fn header(message, name, fallback) { return wire.header(message, name, fallback); }
+
+// Decode a body as text in a result. Error code: invalid_utf8.
+
+export fn body_text(message) { return bytes_to_text(message["body"]); }
+
+// Check one complete request held in bytes, without a connection.
+
+export fn parse_request(data) { return wire.read_request(wire.reader(-1, data, default_limits())); }
+
+// Check one complete response to a request with this method.
+
+export fn parse_response(data, method) { return wire.read_response(wire.reader(-1, data, default_limits()), method); }
+
+// Listen on every network interface of the host, not only on loopback.
+
+export fn listen(port) { return net.listen(port); }
+
+// Build a response for a handler to return. The body is text or bytes. Add more
+// headers to its "headers" map.
+
+export fn response(status, content_type, body) {
+    return {"status": status, "headers": {"Content-Type": content_type}, "body": body};
+}
+
+export fn text_response(status, body) { return response(status, "text/plain; charset=utf-8", body); }
+
+export fn json_response(status, body) { return response(status, "application/json", body); }
+
+// Accept count connections and answer them side by side; 0 means without end.
+// handler receives (request, context) and returns a response. A request is a map
+// with method, target, path, query, version, headers, fields, and body as bytes;
+// path and query keep their percent escapes. Invalid requests receive an error
+// status and never reach the handler. A handler runs without interruption until
+// it waits. Return the number of connections in a result once all have ended.
+//
+// Closing the listener from another task ends the server after its open
+// connections; cancelling the task that serves cancels them as well. Both return
+// the error of the interrupted wait.
+
+export fn serve(listener, handler, context, count) { return serve_with(listener, handler, context, count, default_limits()); }
+
+export fn serve_with(listener, handler, context, count, limits) {
+    assert(type_of(handler) == "function" && count >= 0);
+    let server = {"task": task_current(), "handler": handler, "context": context, "limits": check_limits(limits), "open": {}};
+    var served = 0;
+    var failures = 0;
+    while (count == 0 || served < count) {
+        let room = wait_until(server, server["limits"]["connections"] - 1);
+        if (!result_is_ok(room)) { return stop(server, room); }
+        let accepted = net.accept(listener);
+        if (result_is_ok(accepted)) {
+            let key = to_text(served);
+            map_set(server["open"], key, task_spawn(connection, [server, key, result_value(accepted)]));
+            served = served + 1;
+            failures = 0;
+        } else {
+            if (map_has({"invalid_handle": 1, "cancelled": 1, "timed_out": 1}, result_code(accepted))) { return stop(server, accepted); }
+            // A client that leaves early can fail one accept, and open connections
+            // can use up the descriptors of the process. Other errors are real.
+            failures = failures + 1;
+            if (failures >= 16 && length(server["open"]) == 0) { return accepted; }
+            let rest = sleep_ms(smaller(failures, 10) * 10);
+            if (!result_is_ok(rest)) { return stop(server, rest); }
+        }
+    }
+    let ended = wait_until(server, 0);
+    if (!result_is_ok(ended)) { return stop(server, ended); }
+    return result_ok(served);
+}
+
+// Wait until at most this many connections are open.
+
+fn wait_until(server, most) {
+    while (length(server["open"]) > most) {
+        let turn = task_wait();
+        if (!result_is_ok(turn)) { return turn; }
+    }
+    return result_ok(true);
+}
+
+// End the open connections before the server returns this outcome.
+
+fn stop(server, outcome) {
+    let previous = task_deadline(0);
+    if (result_code(outcome) != "invalid_handle") { cancel_open(server); }
+    while (!result_is_ok(wait_until(server, 0))) { cancel_open(server); }
+    task_deadline(previous);
+    return outcome;
+}
+
+fn cancel_open(server) {
+    let keys = map_keys(server["open"]);
+    for (var index = 0; index < length(keys); index = index + 1) { task_cancel(server["open"][keys[index]]); }
+}
+
+fn connection(work) {
+    let server = work[0];
+    answer(work[2], server["handler"], server["context"], server["limits"]);
+    map_remove(server["open"], work[1]);
+    task_wake(server["task"]);
+}
+
+// Problems with one connection end that connection only.
+
+fn answer(handle, handler, context, limits) {
+    let source = wire.reader(handle, bytes([]), limits);
+    var left = limits["requests"];
+    while (left > 0) {
+        left = left - 1;
+        let received = wire.read_request(source);
+        if (result_is_ok(received)) {
+            let request = result_value(received);
+            if (!wire.keeps_open(request)) { left = 0; }
+            let value = handler(request, context);
+            limit_write(limits);
+            let sent = send_response(handle, value, request["method"] != "HEAD", left > 0);
+            if (!result_is_ok(sent)) {
+                left = 0;
+                if (result_code(sent) == "invalid_header") { write_response(handle, text_response(500, "The response could not be sent.\n"), true); }
+            }
+        } else {
+            left = 0;
+            let status = error_status(result_code(received));
+            limit_write(limits);
+            if (status > 0) { write_response(handle, text_response(status, result_message(received) + "\n"), true); }
+        }
+    }
+    net.close(handle);
+}
+
+fn limit_write(limits) {
+    task_deadline(0);
+    if (limits["write_ms"] > 0) { tasks.limit_time(limits["write_ms"]); }
+}
+
+// Return 0 when no client is left to read a response.
+
+fn error_status(code) {
+    let statuses = {"malformed_message": 400, "incomplete_message": 400, "body_too_large": 413,
+        "timed_out": 408, "head_too_large": 431, "unsupported_encoding": 501, "unsupported_version": 505};
+    if (map_has(statuses, code)) { return statuses[code]; }
+    return 0;
+}
+
+// Write one response and announce that the connection closes. Pass false to omit
+// the body, as HEAD requires. Codes: invalid_header, timed_out, cancelled, and
+// io_error.
+
+export fn write_response(handle, value, include_body) { return send_response(handle, value, include_body, false); }
+
+fn send_response(handle, value, include_body, keep) {
+    let status = value["status"];
+    assert(status >= 200 && status <= 599);
+    let extra = wire.format_headers(value["headers"]);
+    if (!result_is_ok(extra)) { return extra; }
+    var connection = "close";
+    if (keep) { connection = "keep-alive"; }
+    var head = "HTTP/1.1 " + to_text(status) + " " + reason(status) + "\r\nConnection: " + connection + "\r\n";
+    var body = value["body"];
+    if (status != 204 && status != 304) { head = head + "Content-Length: " + to_text(wire.body_length(body)) + "\r\n"; }
+    else { body = ""; }
+    if (!include_body) { body = ""; }
+    return wire.write_message(handle, head + result_value(extra) + "\r\n", body);
+}
+
+// Return the standard phrase for common status codes, or empty text.
+
+export fn reason(status) {
+    let phrases = {"200": "OK", "201": "Created", "202": "Accepted", "204": "No Content", "301": "Moved Permanently",
+        "302": "Found", "303": "See Other", "304": "Not Modified", "307": "Temporary Redirect", "308": "Permanent Redirect",
+        "400": "Bad Request", "401": "Unauthorized", "403": "Forbidden", "404": "Not Found", "405": "Method Not Allowed",
+        "408": "Request Timeout", "409": "Conflict", "413": "Content Too Large", "415": "Unsupported Media Type", "422": "Unprocessable Content",
+        "429": "Too Many Requests", "431": "Request Header Fields Too Large", "500": "Internal Server Error",
+        "501": "Not Implemented", "503": "Service Unavailable", "505": "HTTP Version Not Supported"};
+    let key = to_text(status);
+    if (map_has(phrases, key)) { return phrases[key]; }
+    return "";
+}
+
+// Create a route table. Pass http.dispatch as the handler of serve and the
+// table as its context.
+
+export fn router() { return []; }
+
+// Add a route. path matches exactly, or by prefix when it ends with "/*". The
+// handler receives (request, context) with the context given here. A GET route
+// also answers HEAD.
+
+export fn route(routes, method, path, handler, context) {
+    assert(wire.is_token(method) && wire.is_target(path) && type_of(handler) == "function");
+    list_append(routes, [method, path, handler, context]);
+}
+
+// Call the first matching route. Answer 404 for an unknown path and 405 with an
+// Allow header for a known path with another method.
+
+export fn dispatch(request, routes) {
+    var method = request["method"];
+    if (method == "HEAD") { method = "GET"; }
+    let allowed = [];
+    for (var index = 0; index < length(routes); index = index + 1) {
+        let entry = routes[index];
+        if (path_matches(entry[1], request["path"])) {
+            if (entry[0] == method) { return entry[2](request, entry[3]); }
+            list_append(allowed, entry[0]);
+        }
+    }
+    if (length(allowed) == 0) { return text_response(404, "Not found\n"); }
+    let refused = text_response(405, "Method not allowed\n");
+    map_set(refused["headers"], "Allow", text_join(allowed, ", "));
+    return refused;
+}
+
+fn path_matches(pattern, path) {
+    if (!text.ends_with(pattern, "/*")) { return pattern == path; }
+    return text.starts_with(path, text_slice(pattern, 0, length(pattern) - 1));
+}

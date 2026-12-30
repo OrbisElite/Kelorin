@@ -8,7 +8,8 @@ Compiler 0.4.0 moves the active language engine from C to Rust. Source scanning,
 parsing, module resolution, bytecode storage, execution, data operations, file
 access, and local project commands are implemented in `compiler/rust/`. The
 engine uses the Rust standard library and has no external crate dependencies.
-`#![forbid(unsafe_code)]` rejects unsafe blocks and declarations in this crate.
+`#![deny(unsafe_code)]` rejects unsafe blocks and declarations in this crate, except
+in `compiler/rust/host_wait.rs`, which calls `poll`, `socket`, and `connect`.
 This restriction does not assert that the host standard library, compiler,
 linker, or operating system contains no unsafe implementation code.
 
@@ -72,19 +73,36 @@ not create reference-count cycles or recursively destroy nested object graphs.
 Immutable text and byte buffers use shared owned allocations. File handles use
 scoped ownership so ordinary returns and error propagation close them.
 
-The engine still has no tracing garbage collector. Arena objects remain until
-execution finishes. A cumulative 128 MiB accounting budget bounds tracked source,
-constant, and runtime allocation work in their respective contexts. It is not a
-hard process-RSS cap: vector capacity, allocator metadata, thread stack, program
+Application execution uses a tracing mark-and-sweep collector
+(`compiler/rust/collector.rs`). It runs between instructions, reclaims unreachable
+environments, closures, lists, maps and results, including cycles, and replaces
+the ledger with measured live storage. The default application ledger is 1 GiB of
+live accounted storage. Source loading and embedded compiler requests keep their
+separate cumulative budgets without collection. The ledger is not a hard
+process-RSS cap: vector capacity, allocator metadata, thread stack, program
 storage, and host I/O overhead also consume memory. Budget accounting differs
 from the C reference, so the exact point of resource exhaustion can differ.
 System allocation failure is not promised to be recoverable.
 
 Other retained limits include 4 MiB per source file, 64 modules, 65,536
 instructions, 16,384 constants, 1,024 functions, 64 parameters, 256 list-literal
-items, 65,536 collection elements, 64 KiB text, 1 MiB file-byte transfers,
-8,192 operand stack values, 128 active calls, and one million VM instructions.
-Native string and collection operations are not individually instruction-metered.
+items, 64 KiB per text literal or constant, 8,192 operand stack values, and 2,048
+active application calls. Application values may hold 64 MiB of text or bytes and
+16,777,216 list or map entries; files up to 64 MiB can be read and written.
+Applications have no instruction ceiling by default. Hosts can impose limits per
+process:
+
+| Environment variable | Effect |
+| --- | --- |
+| `KELORIN_STEP_LIMIT` | Stop after this many VM instructions or native visits |
+| `KELORIN_MEMORY_LIMIT_MIB` | Replace the 1,024 MiB limit on VM live storage or native heap blocks |
+
+Both apply to the VM and to native applications, and require a positive integer;
+any other value is an error, not a fallback. Native compiler executables ignore
+both. See [native memory](native-memory.md) for how the native limit is counted.
+Embedded compiler requests retain 128 calls, one million instructions, 64 KiB
+text and 65,536 collection elements, or their separate generation profile. Native string and collection operations are not
+individually instruction-metered.
 The command executes in a worker with a requested 16 MiB stack to accommodate the
 bounded recursive frontend and runtime on supported hosts.
 

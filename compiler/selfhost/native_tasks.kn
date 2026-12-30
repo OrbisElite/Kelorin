@@ -1,0 +1,868 @@
+// ==========================================================================
+// KELORIN / Native tasks
+//
+// File     : compiler/selfhost/native_tasks.kn
+// Purpose  : Emit the cooperative scheduler, task stacks, timers, and waiting.
+// Contract : Order and outcomes match the bytecode runtime; one OS thread.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+import "diagnostics.kn" as diagnostics;
+
+// A task record has 24 words at these offsets:
+//
+//     0 link in one queue      64 wake moment      128 0 ready, 1 waiting, 2 ended
+//    16 link in the timers     72 saved rsp        136 1 task_wait, 2 descriptor
+//    32 link in the live list  80 lowest address   144 awaited descriptor or -1
+//    48 tasks that join it     88 stack top        152 poll events, poll index
+//   112 argument, then result  96 call depth       160 deadline
+//   120 function               104 source site     168 cancel, 176 permit, 184 closed
+//
+// Lists are circular with a sentinel, so removing a node needs no search. The
+// main program is a static record outside the heap. Records of tasks that have
+// not ended are roots through the live list, together with their stacks.
+//
+// A task receives its stack when it first runs. A stack holds the deepest chain
+// of calls that the call limit allows, so that limit is always reached first.
+// The stack of an ended task is still in use while the next task is chosen;
+// the next task releases it.
+
+let guard = 16384;
+let runtime_bytes = 131072;
+let pool_bytes = 16777216;
+
+export fn stack_size(s) {
+    let needed = 2049 * s["frame_bytes"] + runtime_bytes;
+    return (needed + guard - 1) / guard * guard;
+}
+
+fn stop(s, name, code, message) {
+    let text = out.literal(s, diagnostics.format_native(code, message));
+    out.emit(s, "Lkn_" + name + ":\n    leaq " + text[0] + "(%rip), %rsi\n    movq $" + out.decimal(text[1])
+        + ", %rdx\n    jmp Lkn_failure");
+}
+
+// Leaf routines on lists: rdi is a node and rsi a sentinel. Both keep rdi.
+
+fn lists(s) {
+    out.emit(s, text_join([
+        ".text",
+        "Lkn_task_append:",
+        "    movq 8(%rsi), %rax",
+        "    movq %rsi, (%rdi)",
+        "    movq %rax, 8(%rdi)",
+        "    movq %rdi, (%rax)",
+        "    movq %rdi, 8(%rsi)",
+        "    ret",
+        "Lkn_task_unlink:",
+        "    movq (%rdi), %rax",
+        "    movq 8(%rdi), %rcx",
+        "    movq %rax, (%rcx)",
+        "    movq %rcx, 8(%rax)",
+        "    movq $0, (%rdi)",
+        "    movq $0, 8(%rdi)",
+        "    ret",
+        "",
+        "Lkn_task_ready:",
+        "    cmpq $1, 128(%rdi)",
+        "    jne Lkn_task_ready_done",
+        "    movq $0, 128(%rdi)",
+        "    cmpq $0, 16(%rdi)",
+        "    je Lkn_task_ready_queue",
+        "    addq $16, %rdi",
+        "    call Lkn_task_unlink",
+        "    subq $16, %rdi",
+        "Lkn_task_ready_queue:",
+        "    cmpq $0, (%rdi)",
+        "    je Lkn_task_ready_append",
+        "    call Lkn_task_unlink",
+        "    cmpq $2, 136(%rdi)",
+        "    jne Lkn_task_ready_append",
+        "    decq Lkn_task_watching(%rip)",
+        "Lkn_task_ready_append:",
+        "    leaq Lkn_task_queue(%rip), %rsi",
+        "    jmp Lkn_task_append",
+        "Lkn_task_ready_done:",
+        "    ret"
+    ], "\n"));
+}
+
+// Park the running task until something makes it ready, at the latest at the
+// moment in rdi unless that is zero. Equal moments keep their order.
+
+fn switching(s) {
+    out.emit(s, text_join([
+        "Lkn_task_park:",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq $1, 128(%rdx)",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_task_switch",
+        "    movq %rdi, 64(%rdx)",
+        "    leaq Lkn_task_timers(%rip), %rsi",
+        "    movq 8(%rsi), %rax",
+        "Lkn_task_park_order:",
+        "    cmpq %rsi, %rax",
+        "    je Lkn_task_park_insert",
+        "    cmpq %rdi, 48(%rax)",
+        "    jle Lkn_task_park_insert",
+        "    movq 8(%rax), %rax",
+        "    jmp Lkn_task_park_order",
+        "Lkn_task_park_insert:",
+        "    leaq 16(%rdx), %rcx",
+        "    movq (%rax), %r8",
+        "    movq %r8, (%rcx)",
+        "    movq %rax, 8(%rcx)",
+        "    movq %rcx, (%rax)",
+        "    movq %rcx, 8(%r8)",
+        "Lkn_task_switch:",
+        "    pushq %rbp",
+        "    pushq %rbx",
+        "    pushq %r12",
+        "    pushq %r13",
+        "    pushq %r14",
+        "    pushq %r15",
+        "    subq $8, %rsp",
+        "    movq Lkn_task_current(%rip), %rbx",
+        "    movq %rsp, 72(%rbx)",
+        "    movq Lkn_stack_base(%rip), %rax",
+        "    movq %rax, 88(%rbx)",
+        "    movq Lkn_call_depth(%rip), %rax",
+        "    movq %rax, 96(%rbx)",
+        "    movl Lkn_site(%rip), %eax",
+        "    movl %eax, 104(%rbx)",
+        "Lkn_task_choose:",
+        "    movq Lkn_task_watching(%rip), %rax",
+        "    addq $64, %rax",
+        "    cmpq %rax, Lkn_task_turns(%rip)",
+        "    jb Lkn_task_turn",
+        "    xorl %edi, %edi",
+        "    call Lkn_task_events",
+        "Lkn_task_turn:",
+        "    incq Lkn_task_turns(%rip)",
+        "    movq $0, Lkn_task_streak(%rip)",
+        "Lkn_task_next:",
+        "    leaq Lkn_task_queue(%rip), %rax",
+        "    movq (%rax), %rdi",
+        "    cmpq %rax, %rdi",
+        "    jne Lkn_task_enter",
+        "    movl $1, %edi",
+        "    call Lkn_task_events",
+        "    jmp Lkn_task_next",
+        "Lkn_task_enter:",
+        "    movq %rdi, %rbx",
+        "    call Lkn_task_unlink",
+        "    movq %rbx, Lkn_task_current(%rip)",
+        "    movq 96(%rbx), %rax",
+        "    movq %rax, Lkn_call_depth(%rip)",
+        "    movl 104(%rbx), %eax",
+        "    movl %eax, Lkn_site(%rip)",
+        "    cmpq $0, 72(%rbx)",
+        "    je Lkn_task_start",
+        "    movq 88(%rbx), %rax",
+        "    movq %rax, Lkn_stack_base(%rip)",
+        "    movq 72(%rbx), %rsp",
+        "    call Lkn_stack_release",
+        "    addq $8, %rsp",
+        "    popq %r15",
+        "    popq %r14",
+        "    popq %r13",
+        "    popq %r12",
+        "    popq %rbx",
+        "    popq %rbp",
+        "    ret"
+    ], "\n"));
+}
+
+// Start and end tasks. A free stack is known by its top, whose last word links
+// the pool. Only the kernel touches the guard area at the low end.
+
+fn stacks(s) {
+    let size = stack_size(s);
+    let whole = out.decimal(size + guard);
+    var kept = pool_bytes / size;
+    if (kept > 64) { kept = 64; }
+    if (kept < 1) { kept = 1; }
+    var flags = "16418";
+    // The host may otherwise back a sparse stack with one huge page.
+    var advice = "    leaq -" + whole + "(%r12), %rdi\n    movq $" + whole + ", %rsi\n    movl $15, %edx\n    call madvise";
+    if (s["prefix"] == "_") { flags = "4162"; advice = ""; }
+    out.emit(s, text_join([
+        "Lkn_task_start:",
+        "    movq Lkn_stack_pool(%rip), %r12",
+        "    testq %r12, %r12",
+        "    jz Lkn_task_reserve",
+        "    movq -8(%r12), %rax",
+        "    movq %rax, Lkn_stack_pool(%rip)",
+        "    decq Lkn_stack_pooled(%rip)",
+        "    jmp Lkn_task_run",
+        "Lkn_task_reserve:",
+        "    xorl %edi, %edi",
+        "    movq $" + whole + ", %rsi",
+        "    movl $3, %edx",
+        "    movl $" + flags + ", %ecx",
+        "    movq $-1, %r8",
+        "    xorl %r9d, %r9d",
+        "    call " + s["prefix"] + "mmap",
+        "    cmpq $-1, %rax",
+        "    je Lkn_task_stack",
+        "    leaq " + whole + "(%rax), %r12",
+        "    movq %rax, %rdi",
+        "    movq $" + out.decimal(guard) + ", %rsi",
+        "    xorl %edx, %edx",
+        "    call " + s["prefix"] + "mprotect",
+        "    testl %eax, %eax",
+        "    jnz Lkn_task_stack",
+        advice,
+        "Lkn_task_run:",
+        "    movq %r12, 88(%rbx)",
+        "    movq %r12, Lkn_stack_base(%rip)",
+        "    leaq -" + whole + "(%r12), %rax",
+        "    movq %rax, 80(%rbx)",
+        "    movq %r12, %rsp",
+        "    call Lkn_stack_release",
+        "    pushq $0",
+        "    pushq 112(%rbx)",
+        "    movq $0, 112(%rbx)",
+        "    movq 120(%rbx), %rax",
+        "    leaq Lkn_function_table(%rip), %rcx",
+        "    xorl %ebp, %ebp",
+        "    call *(%rcx,%rax,8)",
+        "    movq Lkn_task_current(%rip), %rbx",
+        "    movq %rax, 112(%rbx)",
+        "    movq $2, 128(%rbx)",
+        "    leaq 32(%rbx), %rdi",
+        "    call Lkn_task_unlink",
+        "    decq Lkn_task_count(%rip)",
+        "    movq 88(%rbx), %rax",
+        "    movq %rax, Lkn_stack_retired(%rip)",
+        "    leaq 48(%rbx), %r12",
+        "Lkn_task_ended:",
+        "    movq (%r12), %rdi",
+        "    cmpq %r12, %rdi",
+        "    je Lkn_task_choose",
+        "    call Lkn_task_ready",
+        "    jmp Lkn_task_ended",
+        "",
+        "Lkn_stack_release:",
+        "    movq Lkn_stack_retired(%rip), %rdi",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_stack_released",
+        "    movq $0, Lkn_stack_retired(%rip)",
+        "    cmpq $" + out.decimal(kept) + ", Lkn_stack_pooled(%rip)",
+        "    jae Lkn_stack_return",
+        "    movq Lkn_stack_pool(%rip), %rax",
+        "    movq %rax, -8(%rdi)",
+        "    movq %rdi, Lkn_stack_pool(%rip)",
+        "    incq Lkn_stack_pooled(%rip)",
+        "Lkn_stack_released:",
+        "    ret",
+        "Lkn_stack_return:",
+        "    subq $8, %rsp",
+        "    subq $" + whole + ", %rdi",
+        "    movq $" + whole + ", %rsi",
+        "    call " + s["prefix"] + "munmap",
+        "    addq $8, %rsp",
+        "    ret"
+    ], "\n"));
+}
+
+// Make tasks ready whose descriptor is ready, then those whose moment has come.
+// A nonzero rdi allows the host to sleep until the first of these events. Tasks
+// that use one descriptor share an entry, so the number of entries stays within
+// what the host allows. A slot is valid only when its entry names the descriptor.
+
+fn events(s, errno) {
+    out.emit(s, text_join([
+        "Lkn_task_events:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    pushq %rbx",
+        "    pushq %r12",
+        "    pushq %r13",
+        "    pushq %r14",
+        "    movl %edi, %r14d",
+        "    movq $0, Lkn_task_turns(%rip)",
+        "    xorl %r12d, %r12d",
+        "    leaq Lkn_polls(%rip), %rsi",
+        "    leaq Lkn_poll_slots(%rip), %rdi",
+        "    leaq Lkn_task_watch(%rip), %r8",
+        "    movq (%r8), %rbx",
+        "Lkn_events_watch:",
+        "    cmpq %r8, %rbx",
+        "    je Lkn_events_time",
+        "    movl 144(%rbx), %ecx",
+        "    movl 152(%rbx), %edx",
+        "    cmpl $65536, %ecx",
+        "    jae Lkn_events_add",
+        "    movl (%rdi,%rcx,4), %eax",
+        "    cmpq %r12, %rax",
+        "    jae Lkn_events_record",
+        "    cmpl %ecx, (%rsi,%rax,8)",
+        "    jne Lkn_events_record",
+        "    orl %edx, 4(%rsi,%rax,8)",
+        "    jmp Lkn_events_watched",
+        "Lkn_events_record:",
+        "    movl %r12d, (%rdi,%rcx,4)",
+        "Lkn_events_add:",
+        "    movq %r12, %rax",
+        "    movl %ecx, (%rsi,%rax,8)",
+        "    movl %edx, 4(%rsi,%rax,8)",
+        "    incq %r12",
+        "Lkn_events_watched:",
+        "    movl %eax, 156(%rbx)",
+        "    movq (%rbx), %rbx",
+        "    jmp Lkn_events_watch",
+        "Lkn_events_time:",
+        "    xorl %r13d, %r13d",
+        "    testl %r14d, %r14d",
+        "    jz Lkn_events_poll",
+        "    leaq Lkn_task_timers(%rip), %rax",
+        "    movq (%rax), %rbx",
+        "    cmpq %rax, %rbx",
+        "    jne Lkn_events_timer",
+        "    movl $-1, %r13d",
+        "    testq %r12, %r12",
+        "    jnz Lkn_events_poll",
+        "    movl Lkn_main_task+104(%rip), %eax",
+        "    movl %eax, Lkn_site(%rip)",
+        "    jmp Lkn_task_deadlock",
+        "Lkn_events_timer:",
+        "    call Lkn_clock_monotonic_ms",
+        "    movq 48(%rbx), %rdx",
+        "    subq %rax, %rdx",
+        "    jle Lkn_events_poll",
+        "    movl $2147483647, %r13d",
+        "    cmpq %r13, %rdx",
+        "    cmovbq %rdx, %r13",
+        "Lkn_events_poll:",
+        "    testq %r12, %r12",
+        "    jnz Lkn_events_wait",
+        "    testl %r13d, %r13d",
+        "    jz Lkn_events_timers",
+        "Lkn_events_wait:",
+        "    leaq Lkn_polls(%rip), %rdi",
+        "    movq %r12, %rsi",
+        "    movl %r13d, %edx",
+        "    call " + s["prefix"] + "poll",
+        "    testl %eax, %eax",
+        "    jz Lkn_events_timers",
+        "    js Lkn_events_failed",
+        "    movq Lkn_task_watch(%rip), %rbx",
+        "Lkn_events_result:",
+        "    leaq Lkn_task_watch(%rip), %rax",
+        "    cmpq %rax, %rbx",
+        "    je Lkn_events_timers",
+        "    movq %rbx, %rdi",
+        "    movq (%rbx), %rbx",
+        "    movl 156(%rdi), %eax",
+        "    movl 152(%rdi), %ecx",
+        "    xorl $-6, %ecx",
+        "    leaq Lkn_polls(%rip), %rsi",
+        "    movzwl 6(%rsi,%rax,8), %eax",
+        "    andl %ecx, %eax",
+        "    jz Lkn_events_result",
+        "    call Lkn_task_ready",
+        "    jmp Lkn_events_result",
+        "Lkn_events_failed:",
+        "    call " + s["prefix"] + errno,
+        "    cmpl $4, (%rax)",
+        "    jne Lkn_task_poll",
+        "Lkn_events_timers:",
+        "    leaq Lkn_task_timers(%rip), %rbx",
+        "    cmpq %rbx, (%rbx)",
+        "    je Lkn_events_done",
+        "    call Lkn_clock_monotonic_ms",
+        "    movq %rax, %r12",
+        "Lkn_events_expire:",
+        "    movq (%rbx), %rdi",
+        "    cmpq %rbx, %rdi",
+        "    je Lkn_events_done",
+        "    cmpq %r12, 48(%rdi)",
+        "    jg Lkn_events_done",
+        "    subq $16, %rdi",
+        "    call Lkn_task_ready",
+        "    jmp Lkn_events_expire",
+        "Lkn_events_done:",
+        "    popq %r14",
+        "    popq %r13",
+        "    popq %r12",
+        "    popq %rbx",
+        "    popq %rbp",
+        "    ret"
+    ], "\n"));
+}
+
+fn clock(s) {
+    var identity = "1";
+    if (s["prefix"] == "_") { identity = "6"; }
+    out.emit(s, text_join([
+        "Lkn_clock_monotonic_ms:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    movl $" + identity + ", %edi",
+        "    leaq -16(%rbp), %rsi",
+        "    call " + s["prefix"] + "clock_gettime",
+        "    movq -8(%rbp), %rax",
+        "    xorl %edx, %edx",
+        "    movl $1000000, %ecx",
+        "    divq %rcx",
+        "    imulq $1000, -16(%rbp), %rcx",
+        "    addq %rcx, %rax",
+        "    leave",
+        "    ret"
+    ], "\n"));
+}
+
+// Builtins that never wait. Functions arrive as boxed values, tasks as records.
+
+fn requests(s) {
+    out.emit(s, text_join([
+        "Lkn_task_spawn:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    cmpq $8, (%rdi)",
+        "    jne Lkn_task_function",
+        "    movq 8(%rdi), %rax",
+        "    movq %rax, -8(%rbp)",
+        "    movq %rsi, -16(%rbp)",
+        "    leaq Lkn_function_arity(%rip), %rcx",
+        "    cmpq $1, (%rcx,%rax,8)",
+        "    jne Lkn_arity",
+        "    cmpq $10000, Lkn_task_count(%rip)",
+        "    jae Lkn_task_limit",
+        "    leaq Lkn_class_task(%rip), %rdx",
+        "    call Lkn_allocate_cell",
+        "    movq %rax, %rdi",
+        "    movq %rax, %rdx",
+        "    xorl %eax, %eax",
+        "    movl $24, %ecx",
+        "    rep stosq",
+        "    leaq 48(%rdx), %rax",
+        "    movq %rax, 48(%rdx)",
+        "    movq %rax, 56(%rdx)",
+        "    movl Lkn_site(%rip), %eax",
+        "    movl %eax, 104(%rdx)",
+        "    movq -16(%rbp), %rax",
+        "    movq %rax, 112(%rdx)",
+        "    movq -8(%rbp), %rax",
+        "    movq %rax, 120(%rdx)",
+        "    movq $-1, 144(%rdx)",
+        "    movq $1, Lkn_tasks_active(%rip)",
+        "    incq Lkn_task_count(%rip)",
+        "    leaq 32(%rdx), %rdi",
+        "    leaq Lkn_task_live(%rip), %rsi",
+        "    call Lkn_task_append",
+        "    movq %rdx, %rdi",
+        "    leaq Lkn_task_queue(%rip), %rsi",
+        "    call Lkn_task_append",
+        "    movq %rdx, %rax",
+        "    leave",
+        "    ret",
+        "Lkn_task_current_value:",
+        "    movq $1, Lkn_tasks_active(%rip)",
+        "    movq Lkn_task_current(%rip), %rax",
+        "    ret",
+        "Lkn_task_cancel:",
+        "    xorl %eax, %eax",
+        "    cmpq $2, 128(%rdi)",
+        "    je Lkn_task_cancel_done",
+        "    movq $1, 168(%rdi)",
+        "    call Lkn_task_ready",
+        "    movl $1, %eax",
+        "Lkn_task_cancel_done:",
+        "    ret",
+        "Lkn_task_wake:",
+        "    cmpq $2, 128(%rdi)",
+        "    je Lkn_task_cancel_done",
+        "    movq $1, 176(%rdi)",
+        "    cmpq $1, 136(%rdi)",
+        "    je Lkn_task_ready",
+        "    ret",
+        "Lkn_task_deadline:",
+        "    movq %rdi, %rax",
+        "    testq %rdi, %rdi",
+        "    js Lkn_task_moment",
+        "    orq Lkn_tasks_active(%rip), %rax",
+        "    jz Lkn_task_cancel_done",
+        "    movq $1, Lkn_tasks_active(%rip)",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq 160(%rdx), %rax",
+        "    movq %rdi, 160(%rdx)",
+        "    ret"
+    ], "\n"));
+}
+
+// Every waiting operation first asks these two routines, in this order. A
+// request to cancel is consumed; an expired deadline stays.
+
+fn waiting(s) {
+    out.emit(s, text_join([
+        "Lkn_task_cancelled:",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq 168(%rdx), %rax",
+        "    movq $0, 168(%rdx)",
+        "    testq %rax, %rax",
+        "    ret",
+        "Lkn_task_expired:",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    cmpq $0, 160(%rdx)",
+        "    je Lkn_task_unexpired",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    call Lkn_clock_monotonic_ms",
+        "    leave",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    cmpq 160(%rdx), %rax",
+        "    movl $2, %eax",
+        "    jge Lkn_task_expiry",
+        "Lkn_task_unexpired:",
+        "    xorl %eax, %eax",
+        "Lkn_task_expiry:",
+        "    testq %rax, %rax",
+        "    ret",
+        "",
+        "Lkn_task_yield:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_operation_done",
+        "Lkn_task_yield_now:",
+        "    movq Lkn_task_current(%rip), %rdi",
+        "    leaq Lkn_task_queue(%rip), %rsi",
+        "    call Lkn_task_append",
+        "    call Lkn_task_switch",
+        "    call Lkn_task_cancelled",
+        "    jnz Lkn_operation_cancelled",
+        "Lkn_operation_done:",
+        "    leaq Lkn_unit_value(%rip), %rdi",
+        "Lkn_operation_result:",
+        "    call Lkn_result_ok",
+        "    leave",
+        "    ret",
+        "",
+        "Lkn_task_join:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    cmpq Lkn_task_current(%rip), %rdi",
+        "    je Lkn_task_self",
+        "Lkn_task_join_try:",
+        "    call Lkn_task_cancelled",
+        "    jnz Lkn_operation_cancelled",
+        "    movq -8(%rbp), %rax",
+        "    movq 112(%rax), %rdi",
+        "    cmpq $2, 128(%rax)",
+        "    je Lkn_operation_result",
+        "    call Lkn_task_expired",
+        "    jnz Lkn_operation_timed_out",
+        "    movq %rdx, %rdi",
+        "    movq $0, 136(%rdi)",
+        "    movq -8(%rbp), %rsi",
+        "    addq $48, %rsi",
+        "    call Lkn_task_append",
+        "    movq 160(%rdi), %rdi",
+        "    call Lkn_task_park",
+        "    jmp Lkn_task_join_try",
+        "",
+        "Lkn_task_wait:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    movq $1, Lkn_tasks_active(%rip)",
+        "Lkn_task_wait_try:",
+        "    call Lkn_task_cancelled",
+        "    jnz Lkn_operation_cancelled",
+        "    movq 176(%rdx), %rax",
+        "    movq $0, 176(%rdx)",
+        "    testq %rax, %rax",
+        "    jnz Lkn_operation_done",
+        "    call Lkn_task_expired",
+        "    jnz Lkn_operation_timed_out",
+        "    movq $1, 136(%rdx)",
+        "    movq 160(%rdx), %rdi",
+        "    call Lkn_task_park",
+        "    jmp Lkn_task_wait_try",
+        "",
+        "Lkn_task_sleep:",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_task_yield_now",
+        "    movq %rdi, -8(%rbp)",
+        "    call Lkn_clock_monotonic_ms",
+        "    addq -8(%rbp), %rax",
+        "    incq %rax",
+        "    movq %rax, -8(%rbp)",
+        "Lkn_task_sleep_try:",
+        "    call Lkn_task_cancelled",
+        "    jnz Lkn_operation_cancelled",
+        "    call Lkn_clock_monotonic_ms",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq 160(%rdx), %rcx",
+        "    movq -8(%rbp), %rdi",
+        "    testq %rcx, %rcx",
+        "    jz Lkn_task_sleep_full",
+        "    cmpq %rdi, %rcx",
+        "    jge Lkn_task_sleep_full",
+        "    movq %rcx, %rdi",
+        "    cmpq %rdi, %rax",
+        "    jge Lkn_operation_timed_out",
+        "Lkn_task_sleep_full:",
+        "    cmpq %rdi, %rax",
+        "    jge Lkn_operation_done",
+        "    movq $0, 136(%rdx)",
+        "    call Lkn_task_park",
+        "    jmp Lkn_task_sleep_try"
+    ], "\n"));
+}
+
+// Descriptors. The first call of a socket operation is Lkn_socket_begin, and each
+// further attempt starts with Lkn_socket_check. Both return zero to go on, or the
+// reason to stop: 1 cancelled, 2 timed out, 3 closed. A socket operation that
+// keeps succeeding gives way after 16 attempts. Sockets become nonblocking here,
+// once each; the flag table is cleared when a descriptor is closed.
+
+fn sockets(s, errno) {
+    var again = "11";
+    var nonblocking = "2048";
+    if (s["prefix"] == "_") { again = "35"; nonblocking = "4"; }
+    out.emit(s, text_join([
+        "Lkn_socket_begin:",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_socket_blocking",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq $0, 184(%rdx)",
+        "    cmpq $16, Lkn_task_streak(%rip)",
+        "    jae Lkn_socket_yield",
+        "    incq Lkn_task_streak(%rip)",
+        "    jmp Lkn_socket_check",
+        "Lkn_socket_yield:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    movq %rdi, 144(%rdx)",
+        "    movq %rdx, %rdi",
+        "    leaq Lkn_task_queue(%rip), %rsi",
+        "    call Lkn_task_append",
+        "    call Lkn_task_switch",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq $-1, 144(%rdx)",
+        "    movq -8(%rbp), %rdi",
+        "    leave",
+        "Lkn_socket_check:",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_socket_blocking",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    call Lkn_task_cancelled",
+        "    jnz Lkn_socket_checked",
+        "    call Lkn_task_expired",
+        "    jnz Lkn_socket_checked",
+        "    movl $3, %eax",
+        "    cmpq $0, 184(%rdx)",
+        "    jne Lkn_socket_checked",
+        "    movq -8(%rbp), %rdi",
+        "    leave",
+        "    testq %rdi, %rdi",
+        "    js Lkn_socket_blocking",
+        "Lkn_socket_prepare_new:",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_socket_blocking",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    cmpq $65536, %rdi",
+        "    jae Lkn_socket_prepare",
+        "    leaq Lkn_socket_flags(%rip), %rax",
+        "    cmpb $0, (%rax,%rdi)",
+        "    jne Lkn_socket_prepared",
+        "    movb $1, (%rax,%rdi)",
+        "Lkn_socket_prepare:",
+        "    movl $4, %esi",
+        "    movl $" + nonblocking + ", %edx",
+        "    xorl %eax, %eax",
+        "    call " + s["prefix"] + "fcntl",
+        "Lkn_socket_prepared:",
+        "    xorl %eax, %eax",
+        "Lkn_socket_checked:",
+        "    leave",
+        "    ret",
+        "Lkn_socket_blocking:",
+        "    xorl %eax, %eax",
+        "    ret",
+        "",
+        "Lkn_socket_wait:",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_socket_blocking",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    pushq %rdi",
+        "    pushq %rsi",
+        "    call " + s["prefix"] + errno,
+        "    movl (%rax), %ecx",
+        "    popq %rsi",
+        "    popq %rdi",
+        "    popq %rbp",
+        "    cmpl $" + again + ", %ecx",
+        "    jne Lkn_socket_blocking",
+        "Lkn_socket_park:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq %rdi, 144(%rdx)",
+        "    movl %esi, 152(%rdx)",
+        "    movq $2, 136(%rdx)",
+        "    incq Lkn_task_watching(%rip)",
+        "    movq %rdx, %rdi",
+        "    leaq Lkn_task_watch(%rip), %rsi",
+        "    call Lkn_task_append",
+        "    movq 160(%rdi), %rdi",
+        "    call Lkn_task_park",
+        "    movq Lkn_task_current(%rip), %rdx",
+        "    movq $-1, 144(%rdx)",
+        "    movl $1, %eax",
+        "    leave",
+        "    ret",
+        "",
+        "Lkn_input_wait:",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_socket_blocking",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "Lkn_input_try:",
+        "    call Lkn_task_cancelled",
+        "    jnz Lkn_socket_checked",
+        "    call Lkn_task_expired",
+        "    jnz Lkn_socket_checked",
+        "    leaq Lkn_polls(%rip), %rdi",
+        "    movq $1, %rcx",
+        "    shlq $32, %rcx",
+        "    movq %rcx, (%rdi)",
+        "    movl $1, %esi",
+        "    xorl %edx, %edx",
+        "    call " + s["prefix"] + "poll",
+        "    testl %eax, %eax",
+        "    jnz Lkn_socket_prepared",
+        "    xorl %edi, %edi",
+        "    movl $1, %esi",
+        "    call Lkn_socket_park",
+        "    jmp Lkn_input_try",
+        "",
+        "Lkn_socket_closing:",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_socket_blocking",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    pushq %rbx",
+        "    pushq %r12",
+        "    movq %rdi, %r12",
+        "    movq Lkn_task_watch(%rip), %rbx",
+        "Lkn_closing_watch:",
+        "    leaq Lkn_task_watch(%rip), %rax",
+        "    cmpq %rax, %rbx",
+        "    je Lkn_closing_live",
+        "    movq %rbx, %rdi",
+        "    movq (%rbx), %rbx",
+        "    cmpq %r12, 144(%rdi)",
+        "    jne Lkn_closing_watch",
+        "    movq $1, 184(%rdi)",
+        "    call Lkn_task_ready",
+        "    jmp Lkn_closing_watch",
+        "Lkn_closing_live:",
+        "    leaq Lkn_task_live(%rip), %rax",
+        "    movq (%rax), %rdi",
+        "Lkn_closing_task:",
+        "    cmpq %rax, %rdi",
+        "    je Lkn_closing_flag",
+        "    cmpq %r12, 112(%rdi)",
+        "    jne Lkn_closing_next",
+        "    movq $1, 152(%rdi)",
+        "Lkn_closing_next:",
+        "    movq (%rdi), %rdi",
+        "    jmp Lkn_closing_task",
+        "Lkn_closing_flag:",
+        "    cmpq $65536, %r12",
+        "    jae Lkn_closing_done",
+        "    leaq Lkn_socket_flags(%rip), %rax",
+        "    movb $0, (%rax,%r12)",
+        "Lkn_closing_done:",
+        "    popq %r12",
+        "    popq %rbx",
+        "    popq %rbp",
+        "    ret",
+        "",
+        "Lkn_socket_ended:",
+        "    cmpl $2, %eax",
+        "    jb Lkn_operation_cancelled",
+        "    je Lkn_tcp_timed_out",
+        "    jmp Lkn_tcp_closed",
+        "Lkn_input_ended:",
+        "    cmpl $2, %eax",
+        "    jb Lkn_operation_cancelled",
+        "    jmp Lkn_operation_timed_out"
+    ], "\n"));
+}
+
+// Static storage. Tables indexed by descriptor take memory only where used.
+
+fn storage(s) {
+    out.emit(s, text_join([
+        ".data",
+        ".p2align 3",
+        "Lkn_main_task:",
+        "    .quad 0, 0, 0, 0, Lkn_task_live, Lkn_task_live, Lkn_main_task+48, Lkn_main_task+48",
+        "    .quad 0, 0, 0, 0, 0, 0, 0, 0",
+        "    .quad 0, 0, -1, 0, 0, 0, 0, 0",
+        "Lkn_task_live: .quad Lkn_main_task+32, Lkn_main_task+32",
+        "Lkn_task_queue: .quad Lkn_task_queue, Lkn_task_queue",
+        "Lkn_task_watch: .quad Lkn_task_watch, Lkn_task_watch",
+        "Lkn_task_timers: .quad Lkn_task_timers, Lkn_task_timers",
+        "Lkn_task_current: .quad Lkn_main_task",
+        "Lkn_task_count: .quad 1",
+        "Lkn_tasks_active: .quad 0",
+        "Lkn_task_watching: .quad 0",
+        "Lkn_task_turns: .quad 0",
+        "Lkn_task_streak: .quad 0",
+        "Lkn_stack_retired: .quad 0",
+        "Lkn_stack_pool: .quad 0",
+        "Lkn_stack_pooled: .quad 0"
+    ], "\n"));
+    let names = ["Lkn_polls", "Lkn_poll_slots", "Lkn_socket_flags"];
+    let sizes = ["80008", "262144", "65536"];
+    if (s["prefix"] != "_") { out.emit(s, ".bss"); }
+    var i = 0;
+    while (i < length(names)) {
+        if (s["prefix"] == "_") { out.emit(s, ".zerofill __DATA,__bss," + names[i] + "," + sizes[i] + ",4"); }
+        else { out.emit(s, ".p2align 4\n" + names[i] + ": .zero " + sizes[i]); }
+        i = i + 1;
+    }
+    out.emit(s, ".text");
+}
+
+export fn emit(s) {
+    var errno = "__errno_location";
+    if (s["prefix"] == "_") { errno = "__error"; }
+    lists(s);
+    switching(s);
+    stacks(s);
+    events(s, errno);
+    clock(s);
+    requests(s);
+    waiting(s);
+    sockets(s, errno);
+    out.failure(s, "operation_cancelled", "cancelled", "The operation was cancelled.");
+    out.failure(s, "operation_timed_out", "timed_out", "The operation timed out.");
+    out.failure(s, "tcp_closed", "invalid_handle", "The TCP handle is closed.");
+    stop(s, "task_function", "type", "task_spawn requires a function");
+    stop(s, "task_limit", "task_limit", "task limit exceeded");
+    stop(s, "task_self", "deadlock", "a task cannot wait for itself");
+    stop(s, "task_deadlock", "deadlock", "every task is waiting for another task");
+    stop(s, "task_moment", "bounds", "task deadline must not be negative");
+    stop(s, "task_stack", "memory", "a task stack could not be reserved");
+    stop(s, "task_poll", "network", "the host could not wait for sockets");
+    storage(s);
+}

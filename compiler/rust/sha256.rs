@@ -14,10 +14,7 @@ pub fn digest(bytes: &[u8]) -> [u8; 32] {
 }
 
 pub fn digest_hex(bytes: &[u8]) -> String {
-    digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 struct State {
@@ -41,7 +38,9 @@ impl State {
     }
 
     fn update(&mut self, mut data: &[u8]) {
-        self.length = self.length.wrapping_add((data.len() as u64).wrapping_mul(8));
+        self.length = self
+            .length
+            .wrapping_add((data.len() as u64).wrapping_mul(8));
         if self.filled != 0 {
             let need = 64 - self.filled;
             let take = need.min(data.len());

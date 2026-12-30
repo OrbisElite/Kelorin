@@ -17,14 +17,18 @@ independently.
 
 - `initialize` / `initialized` / `shutdown` / `exit`
 - Full-document synchronization (`textDocumentSync = 1`)
-- `textDocument/didOpen`, `didChange`, `didClose`
-- `textDocument/publishDiagnostics` from the shared frontend compiler
+- `textDocument/didOpen`, `didChange`, `didSave`, `didClose`
+- `textDocument/publishDiagnostics` from the shared frontend compiler; imports
+  use the unsaved text of open documents
+- `textDocument/completion`, `hover`, `signatureHelp`, `documentSymbol`,
+  `definition`, `references` (current document), and `formatting`
+
+A request before `initialize` or after `shutdown` receives an error. Damaged
+messages are reported and do not end the session. Positions count UTF-16 units.
 
 ## Planned capabilities
 
-- Semantic tokens and completion
-- Go to definition and find references
-- Document symbols and formatting
+- Semantic tokens, rename, and references across modules
 - Incremental analysis for open documents
 
 ## Compatibility rules
@@ -40,5 +44,5 @@ independently.
 
 ## Implementation status
 
-Minimal diagnostics server is available via `kelorin lsp`. Marketplace packaging
-and richer navigation features remain future work. See `tests/lsp.sh`.
+The server is available via `kelorin lsp`. See `tests/lsp.sh`,
+`tests/navigate.sh`, and `tests/lsp-features.sh`.

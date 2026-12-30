@@ -49,7 +49,11 @@ fn function(state, first) {
     }
     syntax.expect(state, ")", "Expected ')' after parameters.");
     map_set(state, "functions", state["functions"] + 1);
+    // Loops outside a function are not targets for its statements.
+    let loops = state["loops"];
+    map_set(state, "loops", 0);
     let body = block(state);
+    map_set(state, "loops", loops);
     map_set(state, "functions", state["functions"] - 1);
     let fields = syntax.field("name", name["text"]);
     map_set(fields, "parameters", parameters);
@@ -91,6 +95,46 @@ fn import_item(state, first, top) {
     return syntax.node(state, "import", first, fields);
 }
 
+fn loop_body(state) {
+    map_set(state, "loops", state["loops"] + 1);
+    let body = declaration(state, false);
+    map_set(state, "loops", state["loops"] - 1);
+    return body;
+}
+
+fn loop_exit(state, kind, first) {
+    if (state["loops"] == 0) {
+        return syntax.fail(state, "loop_scope", "Break and continue are only allowed inside a loop.", state["tokens"][first]);
+    }
+    syntax.expect(state, ";", "Expected ';' after break or continue.");
+    return syntax.node(state, kind, first, map());
+}
+
+// Absent clauses are -1. The initializer shares one scope with the whole loop.
+
+fn for_loop(state, first) {
+    syntax.expect(state, "(", "Expected '(' after for.");
+    var initializer = -1;
+    if (syntax.at(state, "let") || syntax.at(state, "var")) { initializer = declaration(state, false); }
+    else if (!syntax.take(state, ";")) {
+        let start = state["position"];
+        let value = expressions.expression(state);
+        syntax.expect(state, ";", "Expected ';' after for initializer.");
+        initializer = syntax.node(state, "expression", start, syntax.field("value", value));
+    }
+    var condition = -1;
+    if (!syntax.at(state, ";")) { condition = expressions.expression(state); }
+    syntax.expect(state, ";", "Expected ';' after for condition.");
+    var step = -1;
+    if (!syntax.at(state, ")")) { step = expressions.expression(state); }
+    syntax.expect(state, ")", "Expected ')' after for clauses.");
+    let fields = syntax.field("initializer", initializer);
+    map_set(fields, "condition", condition);
+    map_set(fields, "step", step);
+    map_set(fields, "body", loop_body(state));
+    return syntax.node(state, "for", first, fields);
+}
+
 fn statement(state) {
     let first = state["position"];
     let token = syntax.current(state);
@@ -112,11 +156,14 @@ fn statement(state) {
         syntax.expect(state, "(", "Expected '(' after while.");
         let condition = expressions.expression(state);
         syntax.expect(state, ")", "Expected ')' after condition.");
-        let body = declaration(state, false);
+        let body = loop_body(state);
         let fields = syntax.field("condition", condition);
         map_set(fields, "body", body);
         return syntax.node(state, "while", first, fields);
     }
+    if (syntax.take(state, "for")) { return for_loop(state, first); }
+    if (syntax.take(state, "break")) { return loop_exit(state, "break", first); }
+    if (syntax.take(state, "continue")) { return loop_exit(state, "continue", first); }
     if (syntax.take(state, "return")) {
         if (state["functions"] == 0) {
             return syntax.fail(state, "return_scope", "Return is only allowed inside a function.", token);

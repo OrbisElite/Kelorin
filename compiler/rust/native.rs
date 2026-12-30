@@ -8,6 +8,7 @@
 //! © Orbis Elite, Inc.
 //! ==========================================================================
 
+use crate::check;
 use crate::program::{Diagnostic, Outcome};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -165,9 +166,15 @@ pub fn process_mode(
 }
 
 // Checking performs parsing, graph validation, and emission without publishing
-// an artifact or invoking the external assembler/linker.
+// an artifact or invoking the external assembler/linker. The native compiler
+// rejects bad names itself, and it accepts calls to functions declared later,
+// which fail in bytecode. Only warnings from the shared analysis apply here.
 
-pub fn check(source: &Path, selected: Option<&str>, artifact: Option<&Path>) -> Outcome<()> {
+pub fn check(
+    source: &Path,
+    selected: Option<&str>,
+    artifact: Option<&Path>,
+) -> Outcome<Vec<Diagnostic>> {
     let target = selected.or(host_target()).ok_or_else(|| {
         error(
             source,
@@ -182,5 +189,7 @@ pub fn check(source: &Path, selected: Option<&str>, artifact: Option<&Path>) -> 
         "Native check passed: {target}, value profile 3, {} assembly bytes",
         assembly.len()
     );
-    Ok(())
+    let mut findings = check::check_file(source).unwrap_or_default();
+    findings.retain(|item| !item.is_error());
+    Ok(findings)
 }

@@ -7,14 +7,13 @@ support only for rows you personally verified.
 
 | Host | Version | Highlight | Language label | File icon / badge | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Cursor | | | Kelorin | Kelorin theme / K badge | |
-| Compatible editor + VSIX | | | Kelorin | Kelorin theme | |
+| Editor with the extension package | | | Kelorin | Kelorin theme / K badge | |
 | macOS Finder | | n/a | org.kelorin.source | Document + exterior badge | |
 | macOS Quick Look | | n/a | | Thumbnail / preview | |
 | Linux file manager + MIME | | n/a | text/x-kelorin | MIME icon | |
 | Windows Explorer | | n/a | | Shell icon / thumbnail | |
-| GitHub (post-Linguist) | | | Kelorin | language bar color `#FF4D00` | Only after merge |
-| Sublime / TextMate | | | | | Grammar load |
+| Code host (after the registry entry) | | | Kelorin | language bar color `#FF4D00` | Only after merge |
+| Each target of `scripts/install-editor-support.sh` | | | Kelorin | | See [editor support](editor-support.md) |
 
 ## Quick probes
 
@@ -22,8 +21,8 @@ support only for rows you personally verified.
 # macOS type
 mdls -name kMDItemContentType examples/hello.kn
 
-# Linguist gate (do not PR early)
-sh integrations/grammars/linguist/check-usage.sh
+# Registry usage requirement
+sh integrations/registry/check-usage.sh
 
 # Editor package present
 ls -l Packages/Kelorin-Language.vsix

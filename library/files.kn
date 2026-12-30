@@ -12,7 +12,22 @@
 
 import "results.kn" as results;
 
-fn split_lines(value) { return text_split(value, "\n"); }
+// Split on LF only. This module stays small enough for the inspection profile of
+// the Kelorin compiler, so it does not import text.kn.
+
+fn split_lines(value) {
+    let data = bytes_from_text(value);
+    let lines = [];
+    var start = 0;
+    for (var at = 0; at < length(data); at = at + 1) {
+        if (data[at] == 10) {
+            list_append(lines, result_value(bytes_to_text(bytes_slice(data, start, at))));
+            start = at + 1;
+        }
+    }
+    list_append(lines, result_value(bytes_to_text(bytes_slice(data, start, length(data)))));
+    return lines;
+}
 
 export fn read_lines(path) {
     return results.map_result(file_read_text(path), split_lines);

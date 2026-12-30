@@ -1,190 +1,28 @@
 //! ==========================================================================
-//! KELORIN / Language server (minimal)
+//! KELORIN / Language server
 //!
 //! File     : compiler/rust/lsp.rs
-//! Purpose  : Speak a minimal LSP subset over stdio for local diagnostics.
-//! Contract : Offline only; reuses compiler frontend diagnostics.
+//! Purpose  : Run the session: document state, diagnostics, and formatting.
+//! Contract : Offline only; reports what the check command reports. Framing is
+//!            in lsp_wire, editor positions in lsp_text, and every other
+//!            language feature in lsp_features.
 //!
 //! © Orbis Elite, Inc.
 //! ==========================================================================
 
-use crate::{frontend, identity, program::Diagnostic};
-use std::{
-    collections::HashMap,
-    env, fs,
-    io::{self, BufRead, Write},
-    path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+use crate::{
+    check, identity,
+    json::{quote as json_string, Json},
+    lsp_features,
+    lsp_text::{use_editor_columns, LineIndex},
+    lsp_wire::{self, respond, respond_error, write_message, Incoming},
+    navigate::{self, Documents},
+    program::Diagnostic,
 };
-
-fn read_message(stdin: &mut impl BufRead) -> io::Result<Option<String>> {
-    let mut content_length = None;
-    loop {
-        let mut line = String::new();
-        let read = stdin.read_line(&mut line)?;
-        if read == 0 {
-            return Ok(None);
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            break;
-        }
-        let lower = trimmed.to_ascii_lowercase();
-        if let Some(value) = lower.strip_prefix("content-length:") {
-            content_length = Some(
-                value
-                    .trim()
-                    .parse::<usize>()
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
-            );
-        }
-    }
-    let length = content_length.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header")
-    })?;
-    let mut body = vec![0u8; length];
-    stdin.read_exact(&mut body)?;
-    String::from_utf8(body)
-        .map(Some)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
-}
-
-fn write_message(stdout: &mut impl Write, body: &str) -> io::Result<()> {
-    write!(stdout, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
-    stdout.flush()
-}
-
-fn json_string(value: &str) -> String {
-    let mut out = String::from("\"");
-    for ch in value.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn json_unescape(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('\\') => out.push('\\'),
-            Some('"') => out.push('"'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('t') => out.push('\t'),
-            Some('u') => {
-                let mut hex = String::new();
-                for _ in 0..4 {
-                    if let Some(h) = chars.next() {
-                        hex.push(h);
-                    }
-                }
-                if let Ok(value) = u32::from_str_radix(&hex, 16) {
-                    if let Some(c) = char::from_u32(value) {
-                        out.push(c);
-                    }
-                }
-            }
-            Some(other) => out.push(other),
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
-fn field_raw<'a>(body: &'a str, key: &str) -> Option<&'a str> {
-    let pattern = format!("\"{key}\"");
-    let start = body.find(&pattern)?;
-    let after = &body[start + pattern.len()..];
-    let after = after.trim_start_matches(|c: char| c.is_whitespace() || c == ':');
-    if let Some(rest) = after.strip_prefix('"') {
-        let mut escaped = false;
-        for (i, ch) in rest.char_indices() {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if ch == '"' {
-                return Some(&rest[..i]);
-            }
-        }
-        None
-    } else {
-        let end = after
-            .find(|c: char| c == ',' || c == '}' || c == ']' || c.is_whitespace())
-            .unwrap_or(after.len());
-        Some(&after[..end])
-    }
-}
-
-fn field(body: &str, key: &str) -> Option<String> {
-    field_raw(body, key).map(json_unescape)
-}
-
-fn field_u32(body: &str, key: &str) -> Option<u32> {
-    field_raw(body, key)?.parse().ok()
-}
-
-fn last_string_field(body: &str, key: &str) -> Option<String> {
-    let pattern = format!("\"{key}\"");
-    let mut last = None;
-    let mut search = body;
-    let mut offset = 0usize;
-    while let Some(rel) = search.find(&pattern) {
-        let abs = offset + rel;
-        let after = &body[abs + pattern.len()..];
-        let after = after.trim_start_matches(|c: char| c.is_whitespace() || c == ':');
-        if let Some(rest) = after.strip_prefix('"') {
-            let mut escaped = false;
-            let mut end = None;
-            for (i, ch) in rest.char_indices() {
-                if escaped {
-                    escaped = false;
-                    continue;
-                }
-                if ch == '\\' {
-                    escaped = true;
-                    continue;
-                }
-                if ch == '"' {
-                    end = Some(i);
-                    break;
-                }
-            }
-            if let Some(i) = end {
-                last = Some(json_unescape(&rest[..i]));
-            }
-        }
-        offset = abs + pattern.len();
-        search = &body[offset..];
-    }
-    last
-}
-
-fn uri_to_path(uri: &str) -> PathBuf {
-    if let Some(path) = uri.strip_prefix("file://") {
-        PathBuf::from(path)
-    } else {
-        PathBuf::from(uri)
-    }
-}
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+};
 
 fn publish_diagnostics(
     stdout: &mut impl Write,
@@ -200,13 +38,14 @@ fn publish_diagnostics(
         let character = diagnostic.column.saturating_sub(1);
         let end_line = diagnostic.end_line.saturating_sub(1);
         let end_character = diagnostic.end_column.saturating_sub(1);
+        let severity = if diagnostic.is_error() { 1 } else { 2 };
         let code = diagnostic
             .code
             .as_deref()
             .map(|c| format!(",\"code\":{}", json_string(c)))
             .unwrap_or_default();
         items.push_str(&format!(
-            "{{\"range\":{{\"start\":{{\"line\":{line},\"character\":{character}}},\"end\":{{\"line\":{end_line},\"character\":{end_character}}}}},\"severity\":1,\"source\":\"kelorin\"{code},\"message\":{}}}",
+            "{{\"range\":{{\"start\":{{\"line\":{line},\"character\":{character}}},\"end\":{{\"line\":{end_line},\"character\":{end_character}}}}},\"severity\":{severity},\"source\":\"kelorin\"{code},\"message\":{}}}",
             json_string(&diagnostic.message)
         ));
     }
@@ -218,193 +57,179 @@ fn publish_diagnostics(
     write_message(stdout, &body)
 }
 
-fn diagnose(display: &Path, text: &str) -> Vec<Diagnostic> {
-    let mut dir = env::temp_dir();
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    dir.push(format!("kelorin-lsp-{stamp}-{}", std::process::id()));
-    if fs::create_dir_all(&dir).is_err() {
-        return vec![Diagnostic::new(
-            &display.to_string_lossy(),
-            1,
-            1,
-            "cannot create temporary analysis directory",
-        )];
-    }
-    let file = dir.join("document.kn");
-    let write_result = fs::write(&file, text);
-    let diagnostics = if write_result.is_err() {
-        vec![Diagnostic::new(
-            &display.to_string_lossy(),
-            1,
-            1,
-            "cannot write temporary analysis document",
-        )]
-    } else {
-        match frontend::compile(&file) {
-            Ok(_) => Vec::new(),
-            Err(mut diagnostic) => {
-                diagnostic.path = display.to_string_lossy().into_owned();
-                vec![diagnostic]
-            }
-        }
+/// Check one document as it is in the editor, together with the unsaved text
+/// of every other open document.
+fn diagnose(uri: &str, documents: &Documents) -> Vec<Diagnostic> {
+    let locate = |uri: &str| navigate::canonical(uri).unwrap_or_else(|| PathBuf::from(uri));
+    let open = documents
+        .iter()
+        .map(|(uri, text)| (locate(uri), text.clone()))
+        .collect();
+    check::check_document(&locate(uri), open).unwrap_or_else(|error| vec![error])
+}
+
+/// Publish the diagnostics of an open document.
+fn refresh(stdout: &mut impl Write, uri: &str, documents: &Documents) -> io::Result<()> {
+    let Some(text) = documents.get(uri) else {
+        return Ok(());
     };
-    let _ = fs::remove_dir_all(&dir);
-    diagnostics
+    let mut diagnostics = diagnose(uri, documents);
+    use_editor_columns(text, &mut diagnostics);
+    publish_diagnostics(stdout, uri, &diagnostics)
+}
+
+fn format_edits(text: &str) -> Json {
+    let formatted = crate::format::format_text(text);
+    if formatted == text {
+        return Json::List(Vec::new());
+    }
+    Json::List(vec![Json::object([
+        ("range", LineIndex::new(text).range(0, text.len())),
+        ("newText", Json::Text(formatted)),
+    ])])
+}
+
+fn capabilities() -> String {
+    format!(
+        "{{\"capabilities\":{{\"textDocumentSync\":{{\"openClose\":true,\"change\":1,\"save\":true}},\"documentFormattingProvider\":true,{}}},\"serverInfo\":{{\"name\":\"kelorin-lsp\",\"version\":\"{}\"}}}}",
+        lsp_features::CAPABILITIES,
+        identity::COMPILER_VERSION
+    )
+}
+
+#[derive(PartialEq)]
+enum Phase {
+    Starting,
+    Running,
+    Stopping,
+}
+
+struct Session<W: Write> {
+    out: W,
+    documents: Documents,
+    phase: Phase,
+}
+
+impl<W: Write> Session<W> {
+    fn request(&mut self, id: &Json, method: &str, params: &Json) -> io::Result<()> {
+        let out = &mut self.out;
+        match (&self.phase, method) {
+            (Phase::Starting, "initialize") => {
+                self.phase = Phase::Running;
+                write_message(
+                    out,
+                    &format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{}}}",
+                        id.encode(),
+                        capabilities()
+                    ),
+                )
+            }
+            (Phase::Starting, _) => respond_error(
+                out,
+                id,
+                lsp_wire::NOT_INITIALIZED,
+                "server is not initialized",
+            ),
+            (Phase::Stopping, _) | (_, "initialize") => respond_error(
+                out,
+                id,
+                lsp_wire::INVALID_REQUEST,
+                "request is not valid in this state",
+            ),
+            (_, "shutdown") => {
+                self.phase = Phase::Stopping;
+                respond(out, id, Json::Null)
+            }
+            (_, "textDocument/formatting") => {
+                let uri = params.text_at(&["textDocument", "uri"]).unwrap_or("");
+                let edits = self.documents.get(uri).map(|text| format_edits(text));
+                respond(out, id, edits.unwrap_or(Json::Null))
+            }
+            _ => match lsp_features::handle(method, params, &self.documents) {
+                Some(result) => respond(out, id, result),
+                None => respond_error(out, id, lsp_wire::METHOD_NOT_FOUND, "method not found"),
+            },
+        }
+    }
+
+    fn notification(&mut self, method: &str, params: &Json) -> io::Result<()> {
+        let uri = params.text_at(&["textDocument", "uri"]);
+        let (Phase::Running, Some(uri)) = (&self.phase, uri) else {
+            return Ok(());
+        };
+        match method {
+            "textDocument/didOpen" => self.replace(uri, params.text_at(&["textDocument", "text"])),
+            "textDocument/didChange" => {
+                // Changes carry the whole document, so only the last one counts.
+                let last = match params.at(&["contentChanges"]) {
+                    Some(Json::List(changes)) => changes.last(),
+                    _ => None,
+                };
+                self.replace(uri, last.and_then(|change| change.text_at(&["text"])))
+            }
+            // A saved module can fix or break the files that import it.
+            "textDocument/didSave" => self
+                .documents
+                .keys()
+                .try_for_each(|uri| refresh(&mut self.out, uri, &self.documents)),
+            "textDocument/didClose" => {
+                self.documents.remove(uri);
+                publish_diagnostics(&mut self.out, uri, &[])
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn replace(&mut self, uri: &str, text: Option<&str>) -> io::Result<()> {
+        if let Some(text) = text {
+            self.documents.insert(uri.to_owned(), text.to_owned());
+        }
+        refresh(&mut self.out, uri, &self.documents)
+    }
+
+    /// Handle one message. Returns false when the client asks to exit.
+    fn dispatch(&mut self, message: Incoming) -> io::Result<bool> {
+        let message = match message {
+            Incoming::Message(message) => message,
+            Incoming::Rejected(code, reason) => {
+                respond_error(&mut self.out, &Json::Null, code, reason)?;
+                return Ok(true);
+            }
+            Incoming::End => return Ok(false),
+        };
+        // Without a method this is a reply, and the server sends no requests.
+        let Some(method) = message.text_at(&["method"]) else {
+            return Ok(true);
+        };
+        let params = message.at(&["params"]).unwrap_or(&Json::Null);
+        match message.at(&["id"]) {
+            Some(id) => self.request(id, method, params)?,
+            None if method == "exit" => return Ok(false),
+            None => self.notification(method, params)?,
+        }
+        Ok(true)
+    }
 }
 
 pub fn serve() -> Result<(), Diagnostic> {
-    let stdin = io::stdin();
-    let mut stdin = stdin.lock();
-    let mut stdout = io::stdout();
-    let mut documents: HashMap<String, String> = HashMap::new();
-    let mut shutdown = false;
-
-    while let Some(message) = read_message(&mut stdin)
-        .map_err(|e| Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp read failed: {e}")))?
-    {
-        let method = field(&message, "method").unwrap_or_default();
-        let id = field_raw(&message, "id");
-
-        if method == "initialize" {
-            let body = format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1,\"definitionProvider\":true,\"referencesProvider\":true,\"documentFormattingProvider\":true}},\"serverInfo\":{{\"name\":\"kelorin-lsp\",\"version\":\"{}\"}}}}}}",
-                id.unwrap_or("null"),
-                identity::COMPILER_VERSION
-            );
-            write_message(&mut stdout, &body).map_err(|e| {
-                Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-            })?;
-            continue;
-        }
-        if method == "initialized" || method == "textDocument/didSave" {
-            continue;
-        }
-        if method == "shutdown" {
-            shutdown = true;
-            let body = format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":null}}",
-                id.unwrap_or("null")
-            );
-            write_message(&mut stdout, &body).map_err(|e| {
-                Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-            })?;
-            continue;
-        }
-        if method == "exit" {
-            break;
-        }
-        if method == "textDocument/didOpen" || method == "textDocument/didChange" {
-            let uri = field(&message, "uri").unwrap_or_default();
-            // didChange sends text inside contentChanges[]; take the last "text" string.
-            let text = last_string_field(&message, "text")
-                .unwrap_or_else(|| documents.get(&uri).cloned().unwrap_or_default());
-            documents.insert(uri.clone(), text.clone());
-            let diagnostics = diagnose(&uri_to_path(&uri), &text);
-            publish_diagnostics(&mut stdout, &uri, &diagnostics).map_err(|e| {
-                Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-            })?;
-            continue;
-        }
-        if method == "textDocument/didClose" {
-            if let Some(uri) = field(&message, "uri") {
-                documents.remove(&uri);
-                publish_diagnostics(&mut stdout, &uri, &[]).map_err(|e| {
-                    Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-                })?;
+    let failure = |e: io::Error| Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp failed: {e}"));
+    let mut stdin = io::stdin().lock();
+    let mut session = Session {
+        out: io::stdout(),
+        documents: Documents::new(),
+        phase: Phase::Starting,
+    };
+    loop {
+        let message = lsp_wire::read_message(&mut stdin).map_err(failure)?;
+        let ended = matches!(message, Incoming::End);
+        if !session.dispatch(message).map_err(failure)? {
+            // The protocol asks for a failure status when `exit` arrives
+            // without `shutdown`. A closed pipe only means the client is gone.
+            if !ended && session.phase != Phase::Stopping {
+                return Err(Diagnostic::new("kelorin-lsp", 1, 1, "exit before shutdown"));
             }
-            continue;
-        }
-        if method == "textDocument/definition" {
-            if let Some(request_id) = &id {
-                let uri = field(&message, "uri").unwrap_or_default();
-                let line = field_u32(&message, "line").unwrap_or(0);
-                let character = field_u32(&message, "character").unwrap_or(0);
-                let text = documents.get(&uri).cloned().unwrap_or_default();
-                let body = match crate::navigate::definition(&text, line, character) {
-                    Some(loc) => format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{request_id},\"result\":{{\"uri\":{},\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}}}}}",
-                        json_string(&uri),
-                        loc.line,
-                        loc.column,
-                        loc.line,
-                        loc.end_column
-                    ),
-                    None => format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{request_id},\"result\":null}}"
-                    ),
-                };
-                write_message(&mut stdout, &body).map_err(|e| {
-                    Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-                })?;
-            }
-            continue;
-        }
-        if method == "textDocument/references" {
-            if let Some(request_id) = &id {
-                let uri = field(&message, "uri").unwrap_or_default();
-                let line = field_u32(&message, "line").unwrap_or(0);
-                let character = field_u32(&message, "character").unwrap_or(0);
-                let include_declaration = !message.contains("\"includeDeclaration\":false");
-                let text = documents.get(&uri).cloned().unwrap_or_default();
-                let locs = crate::navigate::references(&text, line, character, include_declaration);
-                let items = locs
-                    .iter()
-                    .map(|loc| {
-                        format!(
-                            "{{\"uri\":{},\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}}}",
-                            json_string(&uri),
-                            loc.line,
-                            loc.column,
-                            loc.line,
-                            loc.end_column
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let body = format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{request_id},\"result\":[{items}]}}"
-                );
-                write_message(&mut stdout, &body).map_err(|e| {
-                    Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-                })?;
-            }
-            continue;
-        }
-        if method == "textDocument/formatting" {
-            if let Some(request_id) = &id {
-                let uri = field(&message, "uri").unwrap_or_default();
-                let text = documents.get(&uri).cloned().unwrap_or_default();
-                let formatted = crate::format::format_text(&text);
-                let body = if formatted == text {
-                    format!("{{\"jsonrpc\":\"2.0\",\"id\":{request_id},\"result\":[]}}")
-                } else {
-                    let end_line = text.split('\n').count().saturating_sub(1);
-                    let end_char = text.split('\n').last().map(|l| l.chars().count()).unwrap_or(0);
-                    format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{request_id},\"result\":[{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":{end_line},\"character\":{end_char}}}}},\"newText\":{}}}]}}",
-                        json_string(&formatted)
-                    )
-                };
-                write_message(&mut stdout, &body).map_err(|e| {
-                    Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-                })?;
-                documents.insert(uri, formatted);
-            }
-            continue;
-        }
-        if let Some(request_id) = id {
-            if !shutdown {
-                let body = format!(
-                    "{{\"jsonrpc\":\"2.0\",\"id\":{request_id},\"error\":{{\"code\":-32601,\"message\":\"method not found\"}}}}"
-                );
-                write_message(&mut stdout, &body).map_err(|e| {
-                    Diagnostic::new("kelorin-lsp", 1, 1, format!("lsp write failed: {e}"))
-                })?;
-            }
+            return Ok(());
         }
     }
-    Ok(())
 }

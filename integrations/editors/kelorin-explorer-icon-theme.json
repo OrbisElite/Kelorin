@@ -338,12 +338,6 @@
       "fontCharacter": "\\E023",
       "fontColor": "#d4d7d6"
     },
-    "_cursor": {
-      "iconPath": "cursor_mini.svg"
-    },
-    "_cursor_light": {
-      "iconPath": "cursor_mini_light.svg"
-    },
     "_docker_light": {
       "fontCharacter": "\\E025",
       "fontColor": "#498ba7"
@@ -2002,7 +1996,6 @@
     "postcss": "_css",
     "django-html": "_html_3",
     "blade": "_php",
-    "cursor-ai": "_cursor",
     "kelorin": "_kelorin"
   },
   "light": {
@@ -2328,7 +2321,6 @@
       "postcss": "_css_light",
       "django-html": "_html_3_light",
       "blade": "_php_light",
-      "cursor-ai": "_cursor_light",
       "kelorin": "_kelorin_light"
     },
     "fileNames": {

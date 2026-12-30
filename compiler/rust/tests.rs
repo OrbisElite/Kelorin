@@ -37,7 +37,7 @@ fn valid_bytecode_runs() {
 }
 #[test]
 fn malformed_records_are_rejected() {
-    for variant in 1..=10 {
+    for variant in 1..=12 {
         let mut p = fixture();
         match variant {
             1 => p.modules[0].path = 1,
@@ -58,6 +58,14 @@ fn malformed_records_are_rejected() {
             9 => {
                 p.code[0].op = Op::List;
                 p.code[0].operand = 257;
+            }
+            11 => {
+                p.code[0].op = Op::Map;
+                p.code[0].operand = 258;
+            }
+            12 => {
+                p.code[0].op = Op::Map;
+                p.code[0].operand = 1;
             }
             _ => {}
         }
@@ -106,7 +114,7 @@ fn invalid_utf8_and_nul_are_rejected() {
 #[test]
 fn invalid_opcode_and_locations_are_rejected() {
     let original = serialized(&fixture());
-    for (offset, value) in [(45, 39_u32), (53, 0), (57, 0)] {
+    for (offset, value) in [(45, 41_u32), (53, 0), (57, 0)] {
         let mut bytes = original.clone();
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         assert!(Program::load(&mut Cursor::new(bytes), "test").is_err());
@@ -129,6 +137,51 @@ fn stack_scope_and_return_fail_without_panics() {
         let loaded = Program::load(&mut Cursor::new(serialized(&p)), "test").unwrap();
         assert!(runtime::run(&loaded).is_err());
     }
+}
+// Execution must not trust a call's argument count or one fixed scope layout.
+#[test]
+fn unusual_calls_and_scopes_fail_without_panics() {
+    let run = |constants: &[&str], code: &[(Op, usize)]| {
+        let mut p = fixture();
+        p.constants.extend(constants.iter().map(|c| c.to_string()));
+        for (at, (op, operand)) in code.iter().enumerate() {
+            let halt = p.code[at];
+            p.code.insert(
+                at,
+                Instruction {
+                    op: *op,
+                    operand: *operand,
+                    ..halt
+                },
+            );
+        }
+        let loaded = Program::load(&mut Cursor::new(serialized(&p)), "test").unwrap();
+        runtime::run(&loaded).map_err(|e| e.message)
+    };
+    let names = ["length", "1", "x"];
+    let list = (Op::List, 0);
+    assert!(run(&names, &[(Op::Load, 1), list, (Op::Call, 1), (Op::Pop, 0)]).is_ok());
+    assert!(
+        run(&names, &[(Op::Load, 1), list, (Op::Call, 5), (Op::Pop, 0)])
+            .unwrap_err()
+            .contains("underflow")
+    );
+    // One path opens a scope and the other does not, so both use full lookup.
+    let uneven = |flag| {
+        [
+            (flag, 0),
+            (Op::JumpFalse, 3),
+            (Op::Enter, 0),
+            (Op::Int, 2),
+            (Op::Var, 3),
+            (Op::Load, 3),
+            (Op::Pop, 0),
+        ]
+    };
+    assert!(run(&names, &uneven(Op::True))
+        .unwrap_err()
+        .contains("unbalanced"));
+    assert!(run(&names, &uneven(Op::False)).is_ok());
 }
 #[test]
 fn excessive_counts_are_rejected() {

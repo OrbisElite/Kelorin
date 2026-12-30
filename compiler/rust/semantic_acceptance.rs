@@ -127,6 +127,12 @@ fn semantic_analysis_preserves_dynamic_binding_behavior() {
             "var n=0; while(n<2) if(n==0){n=1;} else {let x=1; n=2;}",
             None,
         ),
+        (
+            "let i=9; for(var i=0;i<3;i=i+1){let i=5;if(i==5)continue;} assert(i==9);",
+            None,
+        ),
+        ("for(var i=0;i<1;i=i+1){} i;", Some("undefined name")),
+        ("for(let i=0;i<1;i=i+1){}", Some("immutable binding")),
         ("let x=1; x=2;", Some("immutable binding")),
         ("let x=x;", Some("undefined name")),
         (

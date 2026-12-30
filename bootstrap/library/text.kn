@@ -1,0 +1,34 @@
+// ==========================================================================
+// KELORIN / Text
+//
+// File     : library/text.kn
+// Purpose  : Compose text operations using Kelorin modules and collection
+//            algorithms.
+// Scope    : Independent, general-purpose Kelorin development.
+// Maintain : keep Unicode scalar indexing and exact, non-normalized
+//            matching.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "collections.kn" as collections;
+
+fn nonempty(value) { return length(value) > 0; }
+
+export fn split_nonempty(value, separator) {
+    return collections.filter_values(text_split(value, separator), nonempty);
+}
+
+export fn starts_with(value, prefix) {
+    assert(type_of(value) == "text");
+    assert(type_of(prefix) == "text");
+    return length(prefix) <= length(value)
+        && text_slice(value, 0, length(prefix)) == prefix;
+}
+
+export fn ends_with(value, suffix) {
+    assert(type_of(value) == "text");
+    assert(type_of(suffix) == "text");
+    return length(suffix) <= length(value)
+        && text_slice(value, length(value) - length(suffix), length(value)) == suffix;
+}

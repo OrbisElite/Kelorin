@@ -1,0 +1,241 @@
+// ==========================================================================
+// KELORIN / Encoding
+//
+// File     : library/encoding.kn
+// Purpose  : Convert between bytes and base64, hexadecimal, and URL text.
+// Contract : Encoders accept any input whose output fits the text limit.
+//            Decoders are strict and return results.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+let standard_alphabet = bytes_from_text("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+let url_alphabet = bytes_from_text("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+
+// Every encoder below produces ASCII.
+
+fn ascii(output) { return result_value(bytes_to_text(bytes(output))); }
+
+// Write bytes as base64 with padding.
+
+export fn base64_encode(data) { return encode_groups(data, standard_alphabet, true); }
+
+// Write bytes as URL-safe base64 without padding.
+
+export fn base64url_encode(data) { return encode_groups(data, url_alphabet, false); }
+
+fn encode_groups(data, alphabet, pad) {
+    assert(type_of(data) == "bytes");
+    let output = [];
+    for (var at = 0; at < length(data); at = at + 3) {
+        let present = length(data) - at;
+        var group = data[at] * 65536;
+        if (present > 1) { group = group + data[at + 1] * 256; }
+        if (present > 2) { group = group + data[at + 2]; }
+        list_append(output, alphabet[group / 262144]);
+        list_append(output, alphabet[group / 4096 % 64]);
+        if (present > 1) { list_append(output, alphabet[group / 64 % 64]); }
+        else if (pad) { list_append(output, 61); }
+        if (present > 2) { list_append(output, alphabet[group % 64]); }
+        else if (pad) { list_append(output, 61); }
+    }
+    return ascii(output);
+}
+
+// Read padded base64 into bytes. Whitespace, missing padding, and nonzero unused
+// bits return the error code invalid_base64.
+
+export fn base64_decode(text) {
+    let data = bytes_from_text(text);
+    var end = length(data);
+    if (end % 4 != 0) { return invalid_base64(); }
+    if (end > 0 && data[end - 1] == 61) { end = end - 1; }
+    if (end > 0 && end < length(data) && data[end - 1] == 61) { end = end - 1; }
+    return decode_groups(data, end, 43, 47);
+}
+
+// Read URL-safe base64 without padding into bytes, with the same strict rules.
+
+export fn base64url_decode(text) {
+    let data = bytes_from_text(text);
+    return decode_groups(data, length(data), 45, 95);
+}
+
+fn invalid_base64() { return result_error("invalid_base64", "Text is not valid base64."); }
+
+fn decode_groups(data, end, plus, slash) {
+    let output = [];
+    if (end % 4 == 1) { return invalid_base64(); }
+    var group = 0;
+    var bits = 0;
+    for (var at = 0; at < end; at = at + 1) {
+        let value = sextet(data[at], plus, slash);
+        if (value < 0) { return invalid_base64(); }
+        group = group * 64 + value;
+        bits = bits + 6;
+        if (bits >= 8) {
+            bits = bits - 8;
+            let unit = [1, 4, 16][bits / 2];
+            list_append(output, group / unit);
+            group = group % unit;
+        }
+    }
+    if (group != 0) { return invalid_base64(); }
+    return result_ok(bytes(output));
+}
+
+fn sextet(byte, plus, slash) {
+    if (byte >= 65 && byte <= 90) { return byte - 65; }
+    if (byte >= 97 && byte <= 122) { return byte - 71; }
+    if (byte >= 48 && byte <= 57) { return byte + 4; }
+    if (byte == plus) { return 62; }
+    if (byte == slash) { return 63; }
+    return -1;
+}
+
+fn append_hex(output, byte, letters) {
+    let high = byte / 16;
+    let low = byte % 16;
+    if (high < 10) { list_append(output, 48 + high); } else { list_append(output, letters + high); }
+    if (low < 10) { list_append(output, 48 + low); } else { list_append(output, letters + low); }
+}
+
+fn hex_digit(byte) {
+    if (byte >= 48 && byte <= 57) { return byte - 48; }
+    if (byte >= 65 && byte <= 70) { return byte - 55; }
+    if (byte >= 97 && byte <= 102) { return byte - 87; }
+    return -1;
+}
+
+// Read two hexadecimal digits, or return -1.
+
+fn hex_byte(data, at) {
+    if (at + 2 > length(data)) { return -1; }
+    let high = hex_digit(data[at]);
+    let low = hex_digit(data[at + 1]);
+    if (high < 0 || low < 0) { return -1; }
+    return high * 16 + low;
+}
+
+// Write two lowercase hexadecimal digits for each byte.
+
+export fn hex_encode(data) {
+    assert(type_of(data) == "bytes");
+    let output = [];
+    for (var at = 0; at < length(data); at = at + 1) { append_hex(output, data[at], 87); }
+    return ascii(output);
+}
+
+// Read pairs of hexadecimal digits in either case. Error code: invalid_hex.
+
+export fn hex_decode(text) {
+    let data = bytes_from_text(text);
+    let output = [];
+    for (var at = 0; at < length(data); at = at + 2) {
+        let value = hex_byte(data, at);
+        if (value < 0) { return result_error("invalid_hex", "Text is not a sequence of hexadecimal byte pairs."); }
+        list_append(output, value);
+    }
+    return result_ok(bytes(output));
+}
+
+// Percent-encode text for one URL component. Only ASCII letters, digits, and the
+// characters - . _ ~ stay unchanged, so separators in the text are encoded too.
+
+export fn percent_encode(text) {
+    let data = bytes_from_text(text);
+    let output = [];
+    for (var at = 0; at < length(data); at = at + 1) {
+        let byte = data[at];
+        if (unreserved(byte)) { list_append(output, byte); }
+        else { list_append(output, 37); append_hex(output, byte, 55); }
+    }
+    return ascii(output);
+}
+
+fn unreserved(byte) {
+    return (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57)
+    || byte == 45 || byte == 46 || byte == 95 || byte == 126;
+}
+
+// Decode percent escapes; a plus sign stays a plus sign. Codes: invalid_escape
+// for a malformed escape, and invalid_utf8 when the bytes are not text.
+
+export fn percent_decode(text) {
+    let data = bytes_from_text(text);
+    return decode_component(data, 0, length(data), false);
+}
+
+fn decode_component(data, start, end, plus_is_space) {
+    let output = [];
+    var at = 0 + start;
+    while (at < end) {
+        let byte = data[at];
+        if (byte == 37) {
+            let value = hex_byte(data, at + 1);
+            if (value < 0 || at + 3 > end) {
+                return result_error("invalid_escape", "A percent sign must precede two hexadecimal digits.");
+            }
+            list_append(output, value);
+            at = at + 3;
+        } else {
+            if (byte == 43 && plus_is_space) { list_append(output, 32); }
+            else { list_append(output, byte); }
+            at = at + 1;
+        }
+    }
+    return bytes_to_text(bytes(output));
+}
+
+// Write a map of texts as name=value pairs in map order.
+
+export fn query_encode(values) {
+    let names = map_keys(values);
+    let parts = [];
+    for (var index = 0; index < length(names); index = index + 1) {
+        list_append(parts, percent_encode(names[index]) + "=" + percent_encode(values[names[index]]));
+    }
+    return text_join(parts, "&");
+}
+
+// Read a query string or form body into a list of [name, value] pairs, keeping
+// order and repeated names. A plus sign means a space, a missing = means an empty
+// value, and empty pairs are skipped. Errors are those of percent_decode.
+
+export fn query_pairs(text) {
+    let data = bytes_from_text(text);
+    let pairs = [];
+    var start = 0;
+    while (start < length(data)) {
+        var end = start;
+        var equals = -1;
+        while (end < length(data) && data[end] != 38) {
+            if (equals < 0 && data[end] == 61) { equals = end; }
+            end = end + 1;
+        }
+        if (equals < 0) { equals = end; }
+        if (end > start) {
+            let name = decode_component(data, start, equals, true);
+            if (!result_is_ok(name)) { return name; }
+            var value = result_ok("");
+            if (equals < end) { value = decode_component(data, equals + 1, end, true); }
+            if (!result_is_ok(value)) { return value; }
+            list_append(pairs, [result_value(name), result_value(value)]);
+        }
+        start = end + 1;
+    }
+    return result_ok(pairs);
+}
+
+// Read a query string into a map. The last value of a repeated name wins.
+
+export fn query_decode(text) {
+    let pairs = query_pairs(text);
+    if (!result_is_ok(pairs)) { return pairs; }
+    let items = result_value(pairs);
+    let values = {};
+    for (var index = 0; index < length(items); index = index + 1) {
+        map_set(values, items[index][0], items[index][1]);
+    }
+    return result_ok(values);
+}

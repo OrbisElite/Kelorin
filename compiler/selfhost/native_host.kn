@@ -11,40 +11,49 @@
 import "native_support.kn" as out;
 import "diagnostics.kn" as diagnostics;
 
+// Route the error number in rax to the same result code as the bytecode runtime.
+
+fn compare_errors(macos) {
+    var numbers = [111, 110, 98, 13, 1, 11];
+    if (macos) { numbers = [61, 60, 48, 13, 1, 35]; }
+    let targets = ["refused", "timed_out", "in_use", "denied", "denied", "would_block"];
+    var text = "";
+    var i = 0;
+    while (i < length(numbers)) {
+        text = text + "    cmpl $" + out.decimal(numbers[i]) + ", %eax\n    je Lkn_tcp_" + targets[i] + "\n";
+        i = i + 1;
+    }
+    return text + "    jmp Lkn_tcp_io";
+}
+
 export fn emit(s) {
     let prefix = s["prefix"];
     var sol_socket = "1";
     var so_reuseaddr = "2";
+    var so_error = "4";
+    var in_progress = "115";
     var sockaddr_init = "    movw $2, -64(%rbp)";
     var listen_init = "    movw $2, -48(%rbp)";
+    var errno = "__errno_location";
     if (prefix == "_") {
+        errno = "__error";
         sol_socket = "65535";
         so_reuseaddr = "4";
+        so_error = "4103";
+        in_progress = "36";
         sockaddr_init = "    movb $16, -64(%rbp)\n    movb $2, -63(%rbp)";
         listen_init = "    movb $16, -48(%rbp)\n    movb $2, -47(%rbp)";
     }
 
-    let not_found = out.text_object(s, "not_found");
-    let not_found_msg = out.text_object(s, "The environment variable does not exist.");
-    let invalid_name = out.text_object(s, "invalid_name");
-    let invalid_name_msg = out.text_object(s, "The environment name is empty, contains NUL, or exceeds 4096 bytes.");
-    let too_large = out.text_object(s, "too_large");
-    let too_large_msg = out.text_object(s, "The environment value exceeds the text size limit.");
-    let io_error = out.text_object(s, "io_error");
-    let io_error_msg = out.text_object(s, "The host I/O operation could not be completed.");
-    let invalid_duration = out.text_object(s, "invalid_duration");
-    let invalid_duration_msg = out.text_object(s, "Sleep duration must be from 0 through 86400000 milliseconds.");
-    let invalid_address = out.text_object(s, "invalid_address");
-    let invalid_address_msg = out.text_object(s, "The TCP address is empty, invalid, or out of range.");
-    let invalid_handle = out.text_object(s, "invalid_handle");
-    let invalid_handle_msg = out.text_object(s, "The TCP handle is not valid.");
-    let connection_refused = out.text_object(s, "connection_refused");
-    let connection_refused_msg = out.text_object(s, "The TCP connection was refused.");
-    let address_in_use = out.text_object(s, "address_in_use");
-    let address_in_use_msg = out.text_object(s, "The TCP address is already in use.");
+    let socket_errors = compare_errors(prefix == "_");
 
-    let stdin_size = out.literal(s, diagnostics.format_native("bounds", "stdin read size must be from 0 through 65536"));
-    let tcp_size = out.literal(s, diagnostics.format_native("bounds", "tcp read size must be from 0 through 65536"));
+    let stdin_size = out.literal(s, diagnostics.format_native("bounds", "stdin read size must be from 0 through " + out.read_limit));
+    let tcp_size = out.literal(s, diagnostics.format_native("bounds", "tcp read size must be from 0 through " + out.read_limit));
+
+    // One static buffer receives every read, so a large request that returns a few
+    // bytes stores only those bytes.
+    if (prefix == "_") { out.emit(s, ".zerofill __DATA,__bss,Lkn_read_buffer," + out.read_limit + ",4"); }
+    else { out.emit(s, ".bss\n.p2align 4\nLkn_read_buffer: .zero " + out.read_limit); }
 
     out.emit(s, text_join([
         ".text",
@@ -74,7 +83,7 @@ export fn emit(s) {
         "    movq %rax, -24(%rbp)",
         "    movq %rax, %rdi",
         "    call " + prefix + "strlen",
-        "    cmpq $65536, %rax",
+        "    cmpq $" + out.text_limit + ", %rax",
         "    ja Lkn_env_large",
         "    movq %rax, -32(%rbp)",
         "    leaq 16(%rax), %rdi",
@@ -91,92 +100,115 @@ export fn emit(s) {
         "    movq %rax, %rdi",
         "    call Lkn_result_ok",
         "    leave",
-        "    ret",
-        "Lkn_env_bad_name:",
-        "    leaq " + invalid_name + "(%rip), %rdi",
-        "    leaq " + invalid_name_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret",
-        "Lkn_env_missing:",
-        "    leaq " + not_found + "(%rip), %rdi",
-        "    leaq " + not_found_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret",
-        "Lkn_env_large:",
-        "    leaq " + too_large + "(%rip), %rdi",
-        "    leaq " + too_large_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
         "    ret"
     ], "\n"));
 
     out.emit(s, text_join([
         "Lkn_stdin_read_bytes:",
+        "    testq %rdi, %rdi",
+        "    js Lkn_stdin_size",
+        "    cmpq $" + out.read_limit + ", %rdi",
+        "    ja Lkn_stdin_size",
+        "    movq %rdi, %rsi",
+        "    xorl %edi, %edi",
         "    pushq %rbp",
         "    movq %rsp, %rbp",
         "    subq $32, %rsp",
-        "    testq %rdi, %rdi",
-        "    js Lkn_stdin_size",
-        "    cmpq $65536, %rdi",
-        "    ja Lkn_stdin_size",
-        "    movq %rdi, -8(%rbp)",
-        "    leaq 16(%rdi), %rdi",
+        "    movq %rdi, -16(%rbp)",
+        "    movq %rsi, -24(%rbp)",
+        "    call Lkn_input_wait",
+        "    testl %eax, %eax",
+        "    jnz Lkn_input_ended",
+        "Lkn_receive_now:",
+        "    movq -16(%rbp), %rdi",
+        "    movq -24(%rbp), %rdx",
+        "    leaq Lkn_read_buffer(%rip), %rsi",
+        "    call " + prefix + "read",
+        "    testq %rax, %rax",
+        "    js Lkn_receive_failed",
+        "    movq %rax, -8(%rbp)",
+        "    leaq 16(%rax), %rdi",
         "    call Lkn_allocate",
-        "    movq %rax, -16(%rbp)",
         "    movq -8(%rbp), %rcx",
         "    movq %rcx, (%rax)",
         "    movq %rcx, 8(%rax)",
-        "    xorq %rdi, %rdi",
-        "    leaq 16(%rax), %rsi",
-        "    movq -8(%rbp), %rdx",
-        "    call " + prefix + "read",
-        "    testq %rax, %rax",
-        "    js Lkn_stdio_io",
-        "    movq -16(%rbp), %rdi",
-        "    movq %rax, (%rdi)",
-        "    movq %rax, 8(%rdi)",
+        "    leaq 16(%rax), %rdi",
+        "    leaq Lkn_read_buffer(%rip), %rsi",
+        "    rep movsb",
+        "    movq %rax, %rdi",
         "    movq $4, %rsi",
         "    call Lkn_box",
         "    movq %rax, %rdi",
         "    call Lkn_result_ok",
         "    leave",
         "    ret",
+        "Lkn_receive_failed:",
+        "    movq -16(%rbp), %rdi",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_stdio_io",
+        "    movl $1, %esi",
+        "    call Lkn_socket_wait",
+        "    testl %eax, %eax",
+        "    jz Lkn_stdio_io",
+        "    movq -16(%rbp), %rdi",
+        "    call Lkn_socket_check",
+        "Lkn_receive_checked:",
+        "    testl %eax, %eax",
+        "    jz Lkn_receive_now",
+        "    jmp Lkn_socket_ended",
         "Lkn_stdin_size:",
         "    leaq " + stdin_size[0] + "(%rip), %rsi",
         "    movq $" + out.decimal(stdin_size[1]) + ", %rdx",
         "    jmp Lkn_failure",
         "Lkn_stdout_write_bytes:",
-        "    movq $1, %rax",
+        "    movq %rdi, %rsi",
+        "    movq $1, %rdi",
         "    jmp Lkn_stdio_write",
         "Lkn_stderr_write_bytes:",
-        "    movq $2, %rax",
+        "    movq %rdi, %rsi",
+        "    movq $2, %rdi",
         "Lkn_stdio_write:",
+        "    cmpq $0, (%rsi)",
+        "    je Lkn_send_empty",
         "    pushq %rbp",
         "    movq %rsp, %rbp",
         "    subq $32, %rsp",
         "    movq %rdi, -8(%rbp)",
+        "    movq (%rsi), %rax",
         "    movq %rax, -16(%rbp)",
-        "    movq (%rdi), %rdx",
-        "    testq %rdx, %rdx",
-        "    jz Lkn_stdio_write_ok",
-        "    leaq 16(%rdi), %rsi",
-        "    movq -16(%rbp), %rdi",
+        "    addq $16, %rsi",
+        "    movq %rsi, -24(%rbp)",
+        "    movq $0, -32(%rbp)",
+        "Lkn_send_next:",
+        "    movq -8(%rbp), %rdi",
+        "    movq -24(%rbp), %rsi",
+        "    movq -16(%rbp), %rdx",
         "    call " + prefix + "write",
         "    testq %rax, %rax",
-        "    js Lkn_stdio_io",
-        "Lkn_stdio_write_ok:",
+        "    js Lkn_send_retry",
+        "    addq %rax, -24(%rbp)",
+        "    subq %rax, -16(%rbp)",
+        "    jnz Lkn_send_next",
+        "    leave",
+        "Lkn_send_empty:",
         "    leaq Lkn_unit_value(%rip), %rdi",
-        "    call Lkn_result_ok",
-        "    leave",
-        "    ret",
-        "Lkn_stdio_io:",
-        "    leaq " + io_error + "(%rip), %rdi",
-        "    leaq " + io_error_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret"
+        "    jmp Lkn_result_ok",
+        "Lkn_send_retry:",
+        "    call " + prefix + errno,
+        "    cmpl $4, (%rax)",
+        "    je Lkn_send_next",
+        "    cmpq $0, -32(%rbp)",
+        "    je Lkn_stdio_io",
+        "    movq -8(%rbp), %rdi",
+        "    movl $4, %esi",
+        "    call Lkn_socket_wait",
+        "    testl %eax, %eax",
+        "    jz Lkn_stdio_io",
+        "    movq -8(%rbp), %rdi",
+        "    call Lkn_socket_check",
+        "    testl %eax, %eax",
+        "    jz Lkn_send_next",
+        "    jmp Lkn_socket_ended"
     ], "\n"));
 
     out.emit(s, text_join([
@@ -210,6 +242,8 @@ export fn emit(s) {
         "    js Lkn_sleep_bad",
         "    cmpq $86400000, %rdi",
         "    ja Lkn_sleep_bad",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    jne Lkn_task_sleep",
         "    movq %rdi, %rax",
         "    movq $1000, %rcx",
         "    mulq %rcx",
@@ -224,12 +258,6 @@ export fn emit(s) {
         "    call " + prefix + "nanosleep",
         "    leaq Lkn_unit_value(%rip), %rdi",
         "    call Lkn_result_ok",
-        "    leave",
-        "    ret",
-        "Lkn_sleep_bad:",
-        "    leaq " + invalid_duration + "(%rip), %rdi",
-        "    leaq " + invalid_duration_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
         "    leave",
         "    ret"
     ], "\n"));
@@ -260,12 +288,16 @@ export fn emit(s) {
         "    movq %rax, %rdi",
         "    rep movsb",
         "    movb $0, (%rdi)",
+        "    movq $-1, %rdi",
+        "    call Lkn_socket_begin",
+        "    testl %eax, %eax",
+        "    jnz Lkn_socket_ended",
         "    movq $2, %rdi",
         "    movq $1, %rsi",
         "    xorq %rdx, %rdx",
         "    call " + prefix + "socket",
         "    testl %eax, %eax",
-        "    js Lkn_tcp_io",
+        "    js Lkn_stdio_io",
         "    movslq %eax, %rax",
         "    movq %rax, -32(%rbp)",
         "    leaq -64(%rbp), %rdi",
@@ -283,11 +315,14 @@ export fn emit(s) {
         "    cmpl $1, %eax",
         "    jne Lkn_tcp_connect_close_bad",
         "    movq -32(%rbp), %rdi",
+        "    call Lkn_socket_prepare_new",
+        "    movq -32(%rbp), %rdi",
         "    leaq -64(%rbp), %rsi",
         "    movq $16, %rdx",
         "    call " + prefix + "connect",
         "    testl %eax, %eax",
         "    js Lkn_tcp_connect_fail",
+        "Lkn_tcp_connected:",
         "    movq -32(%rbp), %rdi",
         "    movq $1, %rsi",
         "    call Lkn_box",
@@ -301,8 +336,47 @@ export fn emit(s) {
         "    jmp Lkn_tcp_bad_address",
         "Lkn_tcp_connect_fail:",
         "    movq -32(%rbp), %rdi",
+        "    cmpq $0, Lkn_tasks_active(%rip)",
+        "    je Lkn_tcp_close_failed",
+        "    call " + prefix + errno,
+        "    movl (%rax), %eax",
+        "    movq -32(%rbp), %rdi",
+        "    cmpl $4, %eax",
+        "    je Lkn_tcp_connect_wait",
+        "    cmpl $" + in_progress + ", %eax",
+        "    jne Lkn_tcp_close_failed",
+        "Lkn_tcp_connect_wait:",
+        "    movl $4, %esi",
+        "    call Lkn_socket_park",
+        "    movq $-1, %rdi",
+        "    call Lkn_socket_check",
+        "    testl %eax, %eax",
+        "    jnz Lkn_tcp_connect_ended",
+        "    movq -32(%rbp), %rdi",
+        "    movq $" + sol_socket + ", %rsi",
+        "    movq $" + so_error + ", %rdx",
+        "    leaq -40(%rbp), %rcx",
+        "    movl $0, -40(%rbp)",
+        "    movl $4, -48(%rbp)",
+        "    leaq -48(%rbp), %r8",
+        "    call " + prefix + "getsockopt",
+        "    movq -32(%rbp), %rdi",
+        "    testl %eax, %eax",
+        "    js Lkn_tcp_close_failed",
+        "    movslq -40(%rbp), %rax",
+        "    testl %eax, %eax",
+        "    jz Lkn_tcp_connected",
+        "    pushq %rdi",
+        "    pushq %rax",
+        "    jmp Lkn_tcp_close_known",
+        "Lkn_tcp_connect_ended:",
+        "    movl %eax, -40(%rbp)",
+        "    movq -32(%rbp), %rdi",
+        "    call Lkn_socket_closing",
+        "    movq -32(%rbp), %rdi",
         "    call " + prefix + "close",
-        "    jmp Lkn_tcp_refused",
+        "    movl -40(%rbp), %eax",
+        "    jmp Lkn_socket_ended",
         "Lkn_tcp_listen:",
         "    pushq %rbp",
         "    movq %rsp, %rbp",
@@ -317,7 +391,7 @@ export fn emit(s) {
         "    xorq %rdx, %rdx",
         "    call " + prefix + "socket",
         "    testl %eax, %eax",
-        "    js Lkn_tcp_io",
+        "    js Lkn_stdio_io",
         "    movslq %eax, %rax",
         "    movq %rax, -16(%rbp)",
         "    movl $1, -20(%rbp)",
@@ -355,10 +429,42 @@ export fn emit(s) {
         "    ret",
         "Lkn_tcp_listen_fail:",
         "    movq -16(%rbp), %rdi",
+        "Lkn_tcp_close_failed:",
+        "    pushq %rdi",
+        "    pushq %rdi",
+        "    call " + prefix + errno,
+        "    movslq (%rax), %rax",
+        "    movq %rax, (%rsp)",
+        "Lkn_tcp_close_known:",
+        "    movq 8(%rsp), %rdi",
+        "    call Lkn_socket_closing",
+        "    movq 8(%rsp), %rdi",
         "    call " + prefix + "close",
-        "    jmp Lkn_tcp_in_use"
+        "    popq %rax",
+        "    jmp Lkn_tcp_failed",
+        "Lkn_tcp_failure:",
+        "    call " + prefix + errno,
+        "    movslq (%rax), %rax",
+        "Lkn_tcp_failed:",
+        socket_errors
     ], "\n"));
 
+    // On this host a new connection takes the nonblocking mode of its listener, so
+    // its flag does too. Elsewhere each connection is prepared on its first use.
+    var inherit = "";
+    if (prefix == "_") {
+        inherit = text_join([
+            "    movq -8(%rbp), %rcx",
+            "    movslq %eax, %rdx",
+            "    cmpq $65536, %rcx",
+            "    jae Lkn_tcp_accepted",
+            "    cmpq $65536, %rdx",
+            "    jae Lkn_tcp_accepted",
+            "    leaq Lkn_socket_flags(%rip), %rsi",
+            "    movb (%rsi,%rcx), %cl",
+            "    movb %cl, (%rsi,%rdx)"
+        ], "\n");
+    }
     out.emit(s, text_join([
         "Lkn_tcp_accept:",
         "    pushq %rbp",
@@ -367,11 +473,18 @@ export fn emit(s) {
         "    testq %rdi, %rdi",
         "    js Lkn_tcp_bad_handle",
         "    movq %rdi, -8(%rbp)",
+        "    call Lkn_socket_begin",
+        "Lkn_tcp_accept_checked:",
+        "    testl %eax, %eax",
+        "    jnz Lkn_socket_ended",
+        "    movq -8(%rbp), %rdi",
         "    xorq %rsi, %rsi",
         "    xorq %rdx, %rdx",
         "    call " + prefix + "accept",
         "    testl %eax, %eax",
-        "    js Lkn_tcp_io",
+        "    js Lkn_tcp_accept_failed",
+        inherit,
+        "Lkn_tcp_accepted:",
         "    movslq %eax, %rdi",
         "    movq $1, %rsi",
         "    call Lkn_box",
@@ -379,100 +492,92 @@ export fn emit(s) {
         "    call Lkn_result_ok",
         "    leave",
         "    ret",
+        "Lkn_tcp_accept_failed:",
+        "    movq -8(%rbp), %rdi",
+        "    movl $1, %esi",
+        "    call Lkn_socket_wait",
+        "    testl %eax, %eax",
+        "    jz Lkn_tcp_failure",
+        "    movq -8(%rbp), %rdi",
+        "    call Lkn_socket_check",
+        "    jmp Lkn_tcp_accept_checked",
         "Lkn_tcp_read:",
+        "    testq %rdi, %rdi",
+        "    js Lkn_tcp_no_handle",
+        "    testq %rsi, %rsi",
+        "    js Lkn_tcp_read_size",
+        "    cmpq $" + out.read_limit + ", %rsi",
+        "    ja Lkn_tcp_read_size",
         "    pushq %rbp",
         "    movq %rsp, %rbp",
         "    subq $32, %rsp",
-        "    movq %rdi, -8(%rbp)",
-        "    movq %rsi, -16(%rbp)",
-        "    testq %rdi, %rdi",
-        "    js Lkn_tcp_bad_handle",
-        "    testq %rsi, %rsi",
-        "    js Lkn_tcp_read_size",
-        "    cmpq $65536, %rsi",
-        "    ja Lkn_tcp_read_size",
-        "    leaq 16(%rsi), %rdi",
-        "    call Lkn_allocate",
-        "    movq %rax, -24(%rbp)",
-        "    movq -16(%rbp), %rcx",
-        "    movq %rcx, (%rax)",
-        "    movq %rcx, 8(%rax)",
-        "    movq -8(%rbp), %rdi",
-        "    leaq 16(%rax), %rsi",
-        "    movq -16(%rbp), %rdx",
-        "    call " + prefix + "read",
-        "    testq %rax, %rax",
-        "    js Lkn_tcp_io",
-        "    movq -24(%rbp), %rdi",
-        "    movq %rax, (%rdi)",
-        "    movq %rax, 8(%rdi)",
-        "    movq $4, %rsi",
-        "    call Lkn_box",
-        "    movq %rax, %rdi",
-        "    call Lkn_result_ok",
-        "    leave",
-        "    ret",
+        "    movq %rdi, -16(%rbp)",
+        "    movq %rsi, -24(%rbp)",
+        "    call Lkn_socket_begin",
+        "    jmp Lkn_receive_checked",
         "Lkn_tcp_read_size:",
         "    leaq " + tcp_size[0] + "(%rip), %rsi",
         "    movq $" + out.decimal(tcp_size[1]) + ", %rdx",
         "    jmp Lkn_failure",
         "Lkn_tcp_write:",
+        "    testq %rdi, %rdi",
+        "    js Lkn_tcp_no_handle",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $32, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    movq (%rsi), %rax",
+        "    movq %rax, -16(%rbp)",
+        "    addq $16, %rsi",
+        "    movq %rsi, -24(%rbp)",
+        "    movq $1, -32(%rbp)",
+        "    call Lkn_socket_begin",
+        "    testl %eax, %eax",
+        "    jz Lkn_send_next",
+        "    jmp Lkn_socket_ended",
+        "Lkn_tcp_no_handle:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    jmp Lkn_tcp_bad_handle",
+        "Lkn_tcp_close:",
         "    pushq %rbp",
         "    movq %rsp, %rbp",
         "    subq $16, %rsp",
         "    testq %rdi, %rdi",
         "    js Lkn_tcp_bad_handle",
-        "    movq %rsi, -8(%rbp)",
-        "    movq (%rsi), %rdx",
-        "    leaq 16(%rsi), %rsi",
-        "    call " + prefix + "write",
-        "    testq %rax, %rax",
-        "    js Lkn_tcp_io",
-        "    leaq Lkn_unit_value(%rip), %rdi",
-        "    call Lkn_result_ok",
-        "    leave",
-        "    ret",
-        "Lkn_tcp_close:",
-        "    pushq %rbp",
-        "    movq %rsp, %rbp",
-        "    testq %rdi, %rdi",
-        "    js Lkn_tcp_bad_handle",
+        "    movq %rdi, -8(%rbp)",
+        "    call Lkn_socket_closing",
+        "    movq -8(%rbp), %rdi",
         "    call " + prefix + "close",
         "    testl %eax, %eax",
-        "    js Lkn_tcp_io",
+        "    js Lkn_stdio_io",
         "    leaq Lkn_unit_value(%rip), %rdi",
         "    call Lkn_result_ok",
-        "    leave",
-        "    ret",
-        "Lkn_tcp_bad_address:",
-        "    leaq " + invalid_address + "(%rip), %rdi",
-        "    leaq " + invalid_address_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret",
-        "Lkn_tcp_bad_handle:",
-        "    leaq " + invalid_handle + "(%rip), %rdi",
-        "    leaq " + invalid_handle_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret",
-        "Lkn_tcp_io:",
-        "    leaq " + io_error + "(%rip), %rdi",
-        "    leaq " + io_error_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret",
-        "Lkn_tcp_refused:",
-        "    leaq " + connection_refused + "(%rip), %rdi",
-        "    leaq " + connection_refused_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
-        "    leave",
-        "    ret",
-        "Lkn_tcp_in_use:",
-        "    leaq " + address_in_use + "(%rip), %rdi",
-        "    leaq " + address_in_use_msg + "(%rip), %rsi",
-        "    call Lkn_result_error",
         "    leave",
         "    ret"
     ], "\n"));
+
+    // These routines leave through the frame of the operation that failed.
+    out.failure(s, "env_bad_name", "invalid_name",
+        "The environment name is empty, contains NUL, or exceeds 4096 bytes.");
+    out.failure(s, "env_missing", "not_found",
+        "The environment variable does not exist.");
+    out.failure(s, "env_large", "too_large",
+        "The environment value exceeds the text size limit.");
+    out.failure(s, "stdio_io", "io_error",
+        "The host I/O operation could not be completed.");
+    out.failure(s, "sleep_bad", "invalid_duration",
+        "Sleep duration must be from 0 through 86400000 milliseconds.");
+    out.failure(s, "tcp_bad_address", "invalid_address",
+        "The TCP address is empty, invalid, or out of range.");
+    out.failure(s, "tcp_bad_handle", "invalid_handle",
+        "The TCP handle is not valid.");
+    out.failure(s, "tcp_refused", "connection_refused",
+        "The TCP connection was refused.");
+    out.failure(s, "tcp_in_use", "address_in_use",
+        "The TCP address is already in use.");
+    out.failure(s, "tcp_timed_out", "timed_out", "The TCP operation timed out.");
+    out.failure(s, "tcp_denied", "permission_denied", "The operation is not permitted.");
+    out.failure(s, "tcp_would_block", "would_block", "The TCP operation would block.");
+    out.failure(s, "tcp_io", "io_error", "The network operation could not be completed.");
 }

@@ -11,25 +11,147 @@
 import "native_support.kn" as out;
 import "diagnostics.kn" as diagnostics;
 
+// Digits accumulate as a negative value so the minimum integer needs no special case.
+
+fn conversions(s) {
+    out.emit(s, text_join([
+        ".text",
+        "Lkn_to_text:",
+        "    movq (%rdi), %rcx",
+        "    movq 8(%rdi), %rax",
+        "    cmpq $3, %rcx",
+        "    je Lkn_to_text_done",
+        "    cmpq $9, %rcx",
+        "    je Lkn_float_text",
+        "    cmpq $2, %rcx",
+        "    je Lkn_to_text_boolean",
+        "    cmpq $1, %rcx",
+        "    jne Lkn_value_type_error",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $64, %rsp",
+        "    movq %rbp, %rsi",
+        "    xorq %rcx, %rcx",
+        "    xorq %r8, %r8",
+        "    movq $10, %r9",
+        "    testq %rax, %rax",
+        "    jns Lkn_to_text_digit",
+        "    movq $1, %r8",
+        "    negq %rax",
+        "Lkn_to_text_digit:",
+        "    xorq %rdx, %rdx",
+        "    divq %r9",
+        "    addb $48, %dl",
+        "    decq %rsi",
+        "    movb %dl, (%rsi)",
+        "    incq %rcx",
+        "    testq %rax, %rax",
+        "    jnz Lkn_to_text_digit",
+        "    testq %r8, %r8",
+        "    jz Lkn_to_text_copy",
+        "    decq %rsi",
+        "    movb $45, (%rsi)",
+        "    incq %rcx",
+        "Lkn_to_text_copy:",
+        "    movq %rsi, -40(%rbp)",
+        "    movq %rcx, -48(%rbp)",
+        "    leaq 16(%rcx), %rdi",
+        "    call Lkn_allocate",
+        "    movq -48(%rbp), %rcx",
+        "    movq %rcx, (%rax)",
+        "    movq %rcx, 8(%rax)",
+        "    leaq 16(%rax), %rdi",
+        "    movq -40(%rbp), %rsi",
+        "    rep movsb",
+        "    leave",
+        "Lkn_to_text_done:",
+        "    ret"
+    ], "\n"));
+    let yes = out.text_object(s, "true");
+    let no = out.text_object(s, "false");
+    out.emit(s, "Lkn_to_text_boolean:\n    testq %rax, %rax\n    leaq " + no + "(%rip), %rax\n    jz Lkn_to_text_done\n    leaq " + yes + "(%rip), %rax\n    ret");
+    out.emit(s, text_join([
+        "Lkn_to_integer:",
+        "    movq (%rdi), %rcx",
+        "    leaq 16(%rdi), %rsi",
+        "    xorq %rax, %rax",
+        "    xorq %r8, %r8",
+        "    xorq %r9, %r9",
+        "    testq %rcx, %rcx",
+        "    jz Lkn_to_integer_invalid",
+        "    cmpb $45, (%rsi)",
+        "    jne Lkn_to_integer_digit",
+        "    movq $1, %r8",
+        "    incq %rsi",
+        "    decq %rcx",
+        "    jz Lkn_to_integer_invalid",
+        "Lkn_to_integer_digit:",
+        "    movzbq (%rsi), %rdx",
+        "    subq $48, %rdx",
+        "    cmpq $9, %rdx",
+        "    ja Lkn_to_integer_invalid",
+        "    imulq $10, %rax, %rax",
+        "    jo Lkn_to_integer_wide",
+        "    subq %rdx, %rax",
+        "    jno Lkn_to_integer_next",
+        "Lkn_to_integer_wide:",
+        "    movq $1, %r9",
+        "    xorq %rax, %rax",
+        "Lkn_to_integer_next:",
+        "    incq %rsi",
+        "    decq %rcx",
+        "    jnz Lkn_to_integer_digit",
+        "    testq %r9, %r9",
+        "    jnz Lkn_to_integer_range",
+        "    testq %r8, %r8",
+        "    jnz Lkn_to_integer_ready",
+        "    negq %rax",
+        "    jo Lkn_to_integer_range",
+        "Lkn_to_integer_ready:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    movq %rax, %rdi",
+        "    movq $1, %rsi",
+        "    call Lkn_box",
+        "    movq %rax, %rdi",
+        "    call Lkn_result_ok",
+        "    leave",
+        "    ret"
+    ], "\n"));
+    let invalid = out.text_object(s, "invalid_integer");
+    let invalid_text = out.text_object(s, "Text is not a decimal integer.");
+    out.emit(s, "Lkn_to_integer_invalid:\n    leaq " + invalid + "(%rip), %rdi\n    leaq " + invalid_text + "(%rip), %rsi\n    jmp Lkn_result_error");
+    let range = out.text_object(s, "integer_range");
+    let range_text = out.text_object(s, "Integer is outside the signed 64-bit range.");
+    out.emit(s, "Lkn_to_integer_range:\n    leaq " + range + "(%rip), %rdi\n    leaq " + range_text + "(%rip), %rsi\n    jmp Lkn_result_error");
+}
+
+// Each kind has a checked unboxing routine and a name, selected by its tag.
+
+fn tags(s) {
+    let kinds = ["unit", "integer", "boolean", "text", "bytes", "list", "map", "result", "function", "float", "task"];
+    var i = 0;
+    while (i < length(kinds)) {
+        out.emit(s, "Lkn_unbox_" + kinds[i] + ":\n    cmpq $" + out.decimal(i)
+            + ", (%rax)\n    jne Lkn_value_type_error\n    movq 8(%rax), %rax\n    ret");
+        i = i + 1;
+    }
+    out.emit(s, "Lkn_value_type:\n    movq (%rdi), %rcx");
+    i = 0;
+    while (i < length(kinds)) {
+        out.emit(s, "    leaq " + out.text_object(s, kinds[i]) + "(%rip), %rax\n    cmpq $"
+            + out.decimal(i) + ", %rcx\n    je Lkn_type_known");
+        i = i + 1;
+    }
+    out.emit(s, "    jmp Lkn_value_type_error\nLkn_type_known:\n    ret");
+}
+
 // Checked runtime boundaries preserve payload ownership and observable identity.
 
 export fn emit(s) {
+    conversions(s);
     out.emit(s, text_join([
         ".text",
-        "Lkn_box:",
-        "    pushq %rbp",
-        "    movq %rsp, %rbp",
-        "    subq $16, %rsp",
-        "    movq %rdi, -8(%rbp)",
-        "    movq %rsi, -16(%rbp)",
-        "    movq $16, %rdi",
-        "    call Lkn_allocate",
-        "    movq -16(%rbp), %rcx",
-        "    movq %rcx, (%rax)",
-        "    movq -8(%rbp), %rcx",
-        "    movq %rcx, 8(%rax)",
-        "    leave",
-        "    ret",
         "Lkn_value_identity:",
         "    movq %rdi, %rax",
         "    ret",
@@ -47,6 +169,8 @@ export fn emit(s) {
         "    je Lkn_data_equal",
         "    cmpq $4, %rax",
         "    je Lkn_data_equal",
+        "    cmpq $9, %rax",
+        "    je Lkn_float_equal",
         "    cmpq %rdi, %rsi",
         "    sete %al",
         "    movzbq %al, %rax",
@@ -59,6 +183,8 @@ export fn emit(s) {
         "    jne Lkn_value_type_error",
         "    cmpq $1, %rax",
         "    je Lkn_value_add_integer",
+        "    cmpq $9, %rax",
+        "    je Lkn_value_add_float",
         "    cmpq $3, %rax",
         "    jne Lkn_value_type_error",
         "    movq 8(%rdi), %rdi",
@@ -104,6 +230,8 @@ export fn emit(s) {
         "    je Lkn_print_boolean",
         "    cmpq $3, %rcx",
         "    je Lkn_print_text",
+        "    cmpq $9, %rcx",
+        "    je Lkn_print_float",
         "    jmp Lkn_value_type_error",
         "Lkn_value_get:",
         "    movq (%rdi), %rcx",
@@ -147,6 +275,8 @@ export fn emit(s) {
         "    movq %rsp, %rbp",
         "    subq $32, %rsp",
         "    movq %rdi, -8(%rbp)",
+        "    cmpq $" + out.collection_limit + ", (%rdi)",
+        "    ja Lkn_collection_limit",
         "    call Lkn_list_new",
         "    movq %rax, -16(%rbp)",
         "    movq $0, -24(%rbp)",
@@ -169,94 +299,11 @@ export fn emit(s) {
         "Lkn_boxed_bytes_done:",
         "    movq -16(%rbp), %rax",
         "    leave",
-        "    ret",
-        "Lkn_unbox_unit:",
-        "    cmpq $0, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_integer:",
-        "    cmpq $1, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_boolean:",
-        "    cmpq $2, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_text:",
-        "    cmpq $3, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_bytes:",
-        "    cmpq $4, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_list:",
-        "    cmpq $5, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_map:",
-        "    cmpq $6, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_result:",
-        "    cmpq $7, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_unbox_function:",
-        "    cmpq $8, (%rax)",
-        "    jne Lkn_value_type_error",
-        "    movq 8(%rax), %rax",
-        "    ret",
-        "Lkn_value_type:",
-        "    movq (%rdi), %rcx",
-        "    cmpq $0, %rcx",
-        "    je Lkn_type_unit",
-        "    cmpq $1, %rcx",
-        "    je Lkn_type_integer",
-        "    cmpq $2, %rcx",
-        "    je Lkn_type_boolean",
-        "    cmpq $3, %rcx",
-        "    je Lkn_type_text",
-        "    cmpq $4, %rcx",
-        "    je Lkn_type_bytes",
-        "    cmpq $5, %rcx",
-        "    je Lkn_type_list",
-        "    cmpq $6, %rcx",
-        "    je Lkn_type_map",
-        "    cmpq $7, %rcx",
-        "    je Lkn_type_result",
-        "    cmpq $8, %rcx",
-        "    je Lkn_type_function",
-        "    jmp Lkn_value_type_error"
+        "    ret"
     ], "\n"));
 
+    tags(s);
     list_append(s["data"], "Lkn_unit_value: .quad 0, 0");
-    let unit_name = out.text_object(s, "unit");
-    out.emit(s, "Lkn_type_unit:\n    leaq " + unit_name + "(%rip), %rax\n    ret");
-    let integer_name = out.text_object(s, "integer");
-    out.emit(s, "Lkn_type_integer:\n    leaq " + integer_name + "(%rip), %rax\n    ret");
-    let boolean_name = out.text_object(s, "boolean");
-    out.emit(s, "Lkn_type_boolean:\n    leaq " + boolean_name + "(%rip), %rax\n    ret");
-    let text_name = out.text_object(s, "text");
-    out.emit(s, "Lkn_type_text:\n    leaq " + text_name + "(%rip), %rax\n    ret");
-    let bytes_name = out.text_object(s, "bytes");
-    out.emit(s, "Lkn_type_bytes:\n    leaq " + bytes_name + "(%rip), %rax\n    ret");
-    let list_name = out.text_object(s, "list");
-    out.emit(s, "Lkn_type_list:\n    leaq " + list_name + "(%rip), %rax\n    ret");
-    let map_name = out.text_object(s, "map");
-    out.emit(s, "Lkn_type_map:\n    leaq " + map_name + "(%rip), %rax\n    ret");
-    let result_name = out.text_object(s, "result");
-    out.emit(s, "Lkn_type_result:\n    leaq " + result_name + "(%rip), %rax\n    ret");
-    let function_name = out.text_object(s, "function");
-    out.emit(s, "Lkn_type_function:\n    leaq " + function_name + "(%rip), %rax\n    ret");
     let value_type_error = out.literal(s, diagnostics.format_native("type", "value has an incompatible type"));
     out.emit(s, "Lkn_value_type_error:\n    leaq " + value_type_error[0] + "(%rip), %rsi\n    movq $" + out.decimal(value_type_error[1]) + ", %rdx\n    jmp Lkn_failure");
     let global_uninitialized = out.literal(s, diagnostics.format_native("type", "global binding is not initialized"));

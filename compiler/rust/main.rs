@@ -8,23 +8,38 @@
 //! © Orbis Elite, Inc.
 //! ==========================================================================
 
-#![forbid(unsafe_code)]
+// Only host_wait.rs may lift this, for three host calls.
+#![deny(unsafe_code)]
+mod bindings;
+mod builtin_docs;
+mod check;
+mod collector;
 mod compiler_bridge;
 mod data;
+mod execute;
 mod format;
 mod frontend;
+mod host_wait;
 mod identity;
 mod io;
+mod json;
 mod kelorin_compiler;
 mod lsp;
+mod lsp_features;
+mod lsp_text;
+mod lsp_wire;
 mod native;
 mod navigate;
+mod outline;
 mod program;
 mod project;
 mod runtime;
+mod scopes;
 mod sha256;
+mod tasks;
 use program::*;
 use std::{
+    collections::HashSet,
     fs::{self, OpenOptions},
     io::Write,
     path::Path,
@@ -33,10 +48,7 @@ const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin
 
 fn write_bytecode_atomic(path: &Path, bytes: &[u8], at: &str) -> Outcome<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let staging = parent.join(format!(
-        ".kelorin-bytecode-{}.tmp",
-        std::process::id()
-    ));
+    let staging = parent.join(format!(".kelorin-bytecode-{}.tmp", std::process::id()));
     let _ = fs::remove_file(&staging);
     {
         let mut f = OpenOptions::new()
@@ -44,12 +56,10 @@ fn write_bytecode_atomic(path: &Path, bytes: &[u8], at: &str) -> Outcome<()> {
             .create_new(true)
             .open(&staging)
             .map_err(|_| Diagnostic::new(at, 1, 1, "cannot create bytecode staging"))?;
-        f.write_all(bytes)
-            .and_then(|_| f.flush())
-            .map_err(|_| {
-                let _ = fs::remove_file(&staging);
-                Diagnostic::new(at, 1, 1, "cannot write bytecode")
-            })?;
+        f.write_all(bytes).and_then(|_| f.flush()).map_err(|_| {
+            let _ = fs::remove_file(&staging);
+            Diagnostic::new(at, 1, 1, "cannot write bytecode")
+        })?;
     }
     // hard_link refuses an existing destination (no TOCTOU overwrite via rename).
     match fs::hard_link(&staging, path) {
@@ -115,6 +125,51 @@ fn process(source: &str, output: Option<&str>, run: bool, compiler: &Compiler) -
     }
     Ok(())
 }
+// Compile with the selected compiler for its own limits, then report what the
+// shared analysis finds. Findings are the same for every compiler.
+
+fn inspect(source: &str, compiler: &Compiler) -> Outcome<Vec<Diagnostic>> {
+    if !matches!(compiler, Compiler::Bootstrap) {
+        process(source, None, false, compiler)?;
+    }
+    check::check_file(Path::new(source))
+}
+
+// Both project programs may import the same modules; report each finding once.
+fn inspect_project(directory: &str, compiler: &Compiler) -> Outcome<Vec<Diagnostic>> {
+    let (entry, test) = project::open(directory)?;
+    project::verify_lock_if_present()?;
+    let mut seen = HashSet::new();
+    let mut findings = Vec::new();
+    for source in [entry, test] {
+        findings.extend(inspect(&source, compiler).unwrap_or_else(|error| vec![error]));
+    }
+    findings.retain(|item| {
+        seen.insert((
+            item.path.clone(),
+            item.line,
+            item.column,
+            item.message.clone(),
+        ))
+    });
+    Ok(findings)
+}
+
+/// Run a command. Only checking commands have findings to report on success.
+fn perform(args: &[String], compiler: &Compiler) -> Outcome<Vec<Diagnostic>> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words[..] {
+        ["check", path] => inspect(path, compiler),
+        ["project", "check", directory] => inspect_project(directory, compiler),
+        ["native", "check", path] => native::check(Path::new(path), None, compiler.artifact()),
+        ["native", "check", path, target] => native::check(
+            Path::new(path),
+            target.strip_prefix("--target="),
+            compiler.artifact(),
+        ),
+        _ => dispatch(args, compiler).map(|()| Vec::new()),
+    }
+}
 fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
     match args {
         [a, action, source, flag, output]
@@ -138,18 +193,6 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
                 }
             };
             runtime::run_with_arguments(&compiled, rest)
-        }
-        [a, action, path] if a == "native" && action == "check" => {
-            native::check(Path::new(path), None, compiler.artifact())
-        }
-        [a, action, path, target]
-            if a == "native" && action == "check" && target.starts_with("--target=") =>
-        {
-            native::check(
-                Path::new(path),
-                target.strip_prefix("--target="),
-                compiler.artifact(),
-            )
         }
         [a, action, directory, flag, out]
             if a == "project" && action == "native" && flag == "-o" =>
@@ -201,7 +244,7 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
         }
         [a, path] if a == "init" => project::init(path),
         [a] if a == "lsp" => lsp::serve(),
-        [a, path] if a == "run" || a == "check" => process(path, None, a == "run", compiler),
+        [a, path] if a == "run" => process(path, None, true, compiler),
         [a, path, separator, rest @ ..] if a == "execute" && separator == "--" => {
             let mut f = open_input(Path::new(path), "bytecode")?;
             let p = Program::load(&mut f, path)?;
@@ -231,39 +274,12 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
         [a, action, directory] if a == "project" => {
             let (entry, test) = project::open(directory)?;
             project::verify_lock_if_present()?;
-            if action == "check" {
-                let mut failures = Vec::new();
-                if let Err(error) = process(&entry, None, false, compiler) {
-                    failures.push(error);
-                }
-                if let Err(error) = process(&test, None, false, compiler) {
-                    failures.push(error);
-                }
-                match failures.len() {
-                    0 => Ok(()),
-                    1 => Err(failures.remove(0)),
-                    _ => {
-                        let primary = failures.remove(0);
-                        let mut related = failures;
-                        related.insert(0, primary.clone());
-                        Err(Diagnostic::new(
-                            "kelorin",
-                            1,
-                            1,
-                            format!("{} diagnostic failures", related.len()),
-                        )
-                        .with_code("diagnostic_aggregate")
-                        .with_related(related))
-                    }
-                }
-            } else {
-                process(
-                    if action == "test" { &test } else { &entry },
-                    None,
-                    true,
-                    compiler,
-                )
-            }
+            process(
+                if action == "test" { &test } else { &entry },
+                None,
+                true,
+                compiler,
+            )
         }
         [a, action, directory, flag, out]
             if a == "project" && action == "build" && flag == "-o" =>
@@ -273,6 +289,16 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
             process(&entry, Some(out), false, compiler)
         }
         _ => Err(Diagnostic::new("kelorin", 1, 1, "invalid command")),
+    }
+}
+// Text output has one line per finding; structured output is one object.
+fn report(findings: Vec<Diagnostic>, json: bool) {
+    if !json {
+        for item in &findings {
+            eprintln!("{item}");
+        }
+    } else if let Some(all) = Diagnostic::aggregate(findings) {
+        eprintln!("{}", all.to_json());
     }
 }
 fn main() {
@@ -371,19 +397,16 @@ fn main() {
     let worker = std::thread::Builder::new()
         .name("kelorin".into())
         .stack_size(16 * 1024 * 1024)
-        .spawn(move || dispatch(&args, &compiler));
+        .spawn(move || perform(&args, &compiler));
     match worker {
         Ok(thread) => match thread.join() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                if json_diagnostics {
-                    eprintln!("{}", e.to_json());
-                } else {
-                    for item in e.flatten() {
-                        eprintln!("{item}");
-                    }
+            Ok(outcome) => {
+                let findings = outcome.unwrap_or_else(|error| vec![error]);
+                let failed = findings.iter().any(Diagnostic::is_error);
+                report(findings, json_diagnostics);
+                if failed {
+                    std::process::exit(1)
                 }
-                std::process::exit(1)
             }
             Err(_) => {
                 eprintln!("kelorin:1:1: error: internal compiler failure");
@@ -411,3 +434,6 @@ mod ir_acceptance;
 
 #[cfg(test)]
 mod backend_acceptance;
+
+#[cfg(test)]
+mod check_acceptance;

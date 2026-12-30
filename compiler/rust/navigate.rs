@@ -1,152 +1,95 @@
 //! ==========================================================================
-//! KELORIN / Lightweight source navigation
+//! KELORIN / Source navigation
 //!
 //! File     : compiler/rust/navigate.rs
-//! Purpose  : Local definition / reference index for LSP without full semantics.
-//! Contract : Identifier-based; same-file only; UTF-8 scalar columns.
+//! Purpose  : Find what a name under the cursor refers to, across modules.
+//! Contract : Works on open documents first, then on disk; reads modules only
+//!            through paths the document itself imports.
 //!
 //! © Orbis Elite, Inc.
 //! ==========================================================================
 
-#[derive(Clone, Debug)]
-pub struct Location {
-    pub line: u32,   // 0-based
-    pub column: u32, // 0-based
-    pub end_column: u32,
+use crate::{
+    lsp_wire::{path_to_uri, uri_to_path},
+    outline::{Declaration, Outline, Role},
+    program,
+};
+use std::{collections::HashMap, fs, path::PathBuf};
+
+/// Open documents by identifier, with unsaved changes.
+pub type Documents = HashMap<String, String>;
+
+/// Source of an imported file and the identifier an editor opens it by.
+pub struct Module {
+    pub uri: String,
+    pub source: String,
 }
 
-fn is_ident_start(c: char) -> bool {
-    c == '_' || c.is_ascii_alphabetic()
-}
-fn is_ident_continue(c: char) -> bool {
-    c == '_' || c.is_ascii_alphanumeric()
+/// What the name under the cursor stands for.
+pub enum Target<'a> {
+    Local(&'a Declaration),
+    Member {
+        alias: &'a Declaration,
+        name: &'a str,
+    },
+    Unbound(&'a str),
 }
 
-fn identifiers(text: &str) -> Vec<(String, Location)> {
-    let mut out = Vec::new();
-    for (line_idx, line) in text.split('\n').enumerate() {
-        let chars: Vec<char> = line.chars().collect();
-        let mut i = 0usize;
-        while i < chars.len() {
-            if !is_ident_start(chars[i]) {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            i += 1;
-            while i < chars.len() && is_ident_continue(chars[i]) {
-                i += 1;
-            }
-            let name: String = chars[start..i].iter().collect();
-            // Skip keywords that are never binding targets for navigation.
-            if matches!(
-                name.as_str(),
-                "fn" | "let" | "var" | "if" | "else" | "while" | "return" | "true" | "false"
-                    | "import" | "as" | "export"
-            ) {
-                continue;
-            }
-            out.push((
-                name,
-                Location {
-                    line: line_idx as u32,
-                    column: start as u32,
-                    end_column: i as u32,
-                },
-            ));
-        }
+pub fn target<'a>(outline: &'a Outline, offset: usize) -> Option<Target<'a>> {
+    let index = outline.name_at(offset)?;
+    let name = outline.word(index);
+    if index > 0 && outline.is_symbol(index - 1, b'.') {
+        let alias = member_owner(outline, index - 1)?;
+        return Some(Target::Member { alias, name });
     }
-    out
+    let found = outline.resolve(name, outline.tokens[index].start);
+    Some(found.map_or(Target::Unbound(name), Target::Local))
 }
 
-fn declarations(text: &str) -> Vec<(String, Location)> {
-    let mut decls = Vec::new();
-    for (line_idx, line) in text.split('\n').enumerate() {
-        let trimmed = line.trim_start();
-        let indent = line.len() - trimmed.len();
-        for prefix in ["export fn ", "fn ", "let ", "var "] {
-            if let Some(rest) = trimmed.strip_prefix(prefix) {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| is_ident_continue(*c))
-                    .collect();
-                if name.is_empty() {
-                    continue;
-                }
-                let col = indent + prefix.len();
-                decls.push((
-                    name.clone(),
-                    Location {
-                        line: line_idx as u32,
-                        column: col as u32,
-                        end_column: (col + name.len()) as u32,
-                    },
-                ));
-            }
-        }
-    }
-    decls
-}
-
-fn name_at(text: &str, line: u32, character: u32) -> Option<String> {
-    let line_text = text.split('\n').nth(line as usize)?;
-    let chars: Vec<char> = line_text.chars().collect();
-    if chars.is_empty() {
+/// The module alias written before the `.` at a token index.
+pub fn member_owner<'a>(outline: &'a Outline, dot: usize) -> Option<&'a Declaration> {
+    let index = dot.checked_sub(1).filter(|i| outline.is_name(*i))?;
+    // `a.b.c` reads a member of a value, which only exists while running.
+    if index > 0 && outline.is_symbol(index - 1, b'.') {
         return None;
     }
-    let mut idx = character as usize;
-    if idx >= chars.len() {
-        idx = chars.len().saturating_sub(1);
-    }
-    if !is_ident_continue(chars[idx]) {
-        if idx > 0 && is_ident_continue(chars[idx - 1]) {
-            idx -= 1;
-        } else {
-            return None;
-        }
-    }
-    let mut start = idx;
-    while start > 0 && is_ident_continue(chars[start - 1]) {
-        start -= 1;
-    }
-    if !is_ident_start(chars[start]) {
+    outline
+        .resolve(outline.word(index), outline.tokens[index].start)
+        .filter(|item| item.role == Role::Module)
+}
+
+/// Load the file behind a module alias, preferring an open document.
+pub fn load(uri: &str, alias: &Declaration, documents: &Documents) -> Option<Module> {
+    let relative = &alias.path;
+    if !relative.ends_with(".kn") || relative.starts_with('/') || relative.contains(['\\', ':']) {
         return None;
     }
-    let mut end = idx + 1;
-    while end < chars.len() && is_ident_continue(chars[end]) {
-        end += 1;
-    }
-    Some(chars[start..end].iter().collect())
-}
-
-pub fn definition(text: &str, line: u32, character: u32) -> Option<Location> {
-    let name = name_at(text, line, character)?;
-    declarations(text)
-        .into_iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, loc)| loc)
-}
-
-pub fn references(text: &str, line: u32, character: u32, include_declaration: bool) -> Vec<Location> {
-    let Some(name) = name_at(text, line, character) else {
-        return Vec::new();
-    };
-    let decls: Vec<Location> = declarations(text)
-        .into_iter()
-        .filter(|(n, _)| *n == name)
-        .map(|(_, loc)| loc)
-        .collect();
-    let mut locs: Vec<Location> = identifiers(text)
-        .into_iter()
-        .filter(|(n, _)| *n == name)
-        .map(|(_, loc)| loc)
-        .collect();
-    if !include_declaration {
-        locs.retain(|loc| {
-            !decls
-                .iter()
-                .any(|d| d.line == loc.line && d.column == loc.column)
+    let path = uri_to_path(uri)?.parent()?.join(relative);
+    let path = fs::canonicalize(&path).unwrap_or(path);
+    let open = documents
+        .iter()
+        .find(|(uri, _)| canonical(uri).as_deref() == Some(&path));
+    if let Some((uri, source)) = open {
+        return Some(Module {
+            uri: uri.clone(),
+            source: source.clone(),
         });
     }
-    locs
+    Some(Module {
+        uri: path_to_uri(&path),
+        source: program::read_source(&path).ok()?,
+    })
+}
+
+pub fn canonical(uri: &str) -> Option<PathBuf> {
+    let path = uri_to_path(uri)?;
+    Some(fs::canonicalize(&path).unwrap_or(path))
+}
+
+/// The public declaration with a name, as seen by an importing file.
+pub fn exported<'a>(outline: &'a Outline, name: &str) -> Option<&'a Declaration> {
+    outline
+        .declarations
+        .iter()
+        .find(|item| item.exported && item.name == name)
 }

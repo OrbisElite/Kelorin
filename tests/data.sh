@@ -112,8 +112,9 @@ accept literal_limit "let a=[$items];print(length(a));" '256'
 reject literal_overflow "let a=[$items,0];" 'list literal limit exceeded' syntax
 commas=$(awk 'BEGIN {for(i=0;i<65535;i++)printf ","}')
 accept collection_limit "let a=text_split(\"$commas\",\",\");print(length(a));" '65536'
-reject collection_overflow "let a=text_split(\"$commas\",\",\");list_append(a,0);" 'collection size limit exceeded'
-reject text_limit "let a=text_split(\"$commas\",\",\");text_join(a,\"xx\");" 'string length limit exceeded'
+accept beyond_literal_sizes "let a=text_split(\"$commas\",\",\");list_append(a,\"\");print(length(a));print(length(text_join(a,\"xx\")));" '65537\n131072'
+reject collection_overflow 'let a=[];while(true){list_append(a,0);}' 'collection size limit exceeded'
+reject text_limit 'var a="x";while(true){a=a+a;}' 'string length limit exceeded'
 # Module ownership is preserved when an exported collection is shared.
 printf '%s\n' 'export let items=[];export fn add(value){list_append(items,value);}' > "$work/store.kn"
 accept module_data 'import "store.kn" as store;store.add(7);print(store.items[0]);list_append(store.items,9);print(length(store.items));' '7\n2'

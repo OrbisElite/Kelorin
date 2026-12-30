@@ -1,0 +1,112 @@
+// ==========================================================================
+// KELORIN / Standard library acceptance: Encoding, CSV, and random
+//
+// File     : tests/data/standard-library/data.kn
+// Purpose  : Compare with reference data and require strict decoding.
+// Contract : Every execution path prints the same summary.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/csv.kn" as csv;
+import "../../../library/encoding.kn" as encoding;
+import "../../../library/json.kn" as json;
+import "../../../library/random.kn" as random;
+import "../../../library/test.kn" as check;
+
+fn load(folder, name) { return result_value(json.parse(result_value(file_read_text(folder + name)))); }
+
+fn bytes_forms(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        let data = result_value(encoding.hex_decode(cases[index][0]));
+        check.equal(suite, "hex", encoding.hex_encode(data), cases[index][0]);
+        check.equal(suite, "base64", encoding.base64_encode(data), cases[index][1]);
+        check.equal(suite, "base64url", encoding.base64url_encode(data), cases[index][2]);
+        check.equal(suite, "base64 decode", encoding.base64_decode(cases[index][1]), result_ok(data));
+        check.equal(suite, "base64url decode", encoding.base64url_decode(cases[index][2]), result_ok(data));
+    }
+    let invalid = ["A", "AA", "AA=", "AB==", "AAB=", "A===", "====", "AA==AA==", "AA A", "AA-_", "AAé=", "AAAA\n"];
+    for (var index = 0; index < length(invalid); index = index + 1) {
+        check.is_error(suite, "base64 " + invalid[index], encoding.base64_decode(invalid[index]), "invalid_base64");
+    }
+    check.is_error(suite, "base64url padding", encoding.base64url_decode("AA=="), "invalid_base64");
+    check.is_error(suite, "base64url alphabet", encoding.base64url_decode("AA+/"), "invalid_base64");
+    check.is_error(suite, "hex odd", encoding.hex_decode("abc"), "invalid_hex");
+    check.is_error(suite, "hex digit", encoding.hex_decode("0g"), "invalid_hex");
+    check.equal(suite, "hex upper", encoding.hex_decode("FF"), result_ok(bytes([255])));
+}
+
+fn queries(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        check.equal(suite, "query_encode", encoding.query_encode(cases[index][0]), cases[index][1]);
+        check.equal(suite, "query_decode", encoding.query_decode(cases[index][1]), result_ok(cases[index][0]));
+        check.equal(suite, "query_decode plus", encoding.query_decode(cases[index][2]), result_ok(cases[index][0]));
+    }
+    check.equal(suite, "pairs", encoding.query_pairs("a=1&&a=2&b&=x&c=d=e"), result_ok([["a", "1"], ["a", "2"], ["b", ""], ["", "x"], ["c", "d=e"]]));
+    check.equal(suite, "last value", encoding.query_decode("a=1&a=2"), result_ok({"a": "2"}));
+    check.equal(suite, "percent", encoding.percent_encode("a b/é~+"), "a%20b%2F%C3%A9~%2B");
+    check.equal(suite, "percent decode", encoding.percent_decode("a+b%2fC"), result_ok("a+b/C"));
+    let invalid = ["%", "%4", "%zz", "a%"];
+    for (var index = 0; index < length(invalid); index = index + 1) { check.is_error(suite, "escape", encoding.percent_decode(invalid[index]), "invalid_escape"); }
+    check.is_error(suite, "escape across pairs", encoding.query_pairs("a=%4&1=2"), "invalid_escape");
+    check.is_error(suite, "utf8", encoding.percent_decode("%ff"), "invalid_utf8");
+    check.is_error(suite, "nul", encoding.percent_decode("%00"), "invalid_utf8");
+}
+
+fn tables(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        check.equal(suite, "csv read", csv.parse(cases[index][1]), result_ok(cases[index][0]));
+        check.equal(suite, "csv read quoted", csv.parse(cases[index][2]), result_ok(cases[index][0]));
+        check.equal(suite, "csv round trip", csv.parse(csv.write(cases[index][0])), result_ok(cases[index][0]));
+    }
+    check.equal(suite, "csv write", csv.write([["a", 1, 2.5, true], ["x,y", "\"", "", " b "]]), "a,1,2.5,true\r\n\"x,y\",\"\"\"\",, b \r\n");
+    check.equal(suite, "csv single empty", csv.write([[""]]), "\"\"\r\n");
+    check.equal(suite, "csv nothing", csv.write([]), "");
+    check.equal(suite, "csv blank lines", csv.parse("\n\na,\n\r\nb,c"), result_ok([["a", ""], ["b", "c"]]));
+    check.equal(suite, "csv delimiter", csv.parse_with("a;b,c", ";"), result_ok([["a", "b,c"]]));
+    check.equal(suite, "csv write delimiter", csv.write_with([["a;b", "c,d"]], ";"), "\"a;b\";c,d\r\n");
+    check.equal(suite, "csv error", csv.parse("a\n\"b\nc"), result_error("unclosed_quote", "A quoted field is not closed on line 2."));
+    check.is_error(suite, "csv inner quote", csv.parse("a\"b"), "unexpected_quote");
+    check.is_error(suite, "csv after quote", csv.parse("\"a\"b"), "unexpected_quote");
+    check.equal(suite, "csv records", csv.records([["a", "b"], ["1", "2"]]), result_ok([{"a": "1", "b": "2"}]));
+    check.is_error(suite, "csv no header", csv.records([]), "missing_header");
+    check.is_error(suite, "csv repeated", csv.records([["a", "a"]]), "duplicate_column");
+    check.is_error(suite, "csv width", csv.records([["a"], ["1", "2"]]), "row_width");
+}
+
+fn sequences(suite, cases) {
+    for (var index = 0; index < length(cases); index = index + 1) {
+        let entry = cases[index];
+        let generator = random.seeded(entry[0]);
+        let actual = [entry[0], [], [], [], []];
+        for (var item = 0; item < 5; item = item + 1) { list_append(actual[1], random.next_integer(generator, 0, 4294967086)); }
+        for (var item = 0; item < 8; item = item + 1) { list_append(actual[2], random.next_integer(generator, 1, 6)); }
+        for (var item = 0; item < 3; item = item + 1) { list_append(actual[3], random.next_integer(generator, -500000000000000, 499999999999999)); }
+        for (var item = 0; item < 3; item = item + 1) { list_append(actual[4], random.next_float(generator)); }
+        check.equal(suite, "random sequence " + to_text(entry[0]), actual, entry);
+    }
+    let generator = random.seeded(5);
+    let counts = [0, 0, 0, 0, 0, 0];
+    for (var index = 0; index < 6000; index = index + 1) {
+        let face = random.next_integer(generator, 0, 5);
+        list_set(counts, face, counts[face] + 1);
+    }
+    for (var face = 0; face < 6; face = face + 1) { check.is_true(suite, "random balance", counts[face] > 850 && counts[face] < 1150); }
+    check.equal(suite, "random single", random.next_integer(generator, 7, 7), 7);
+    let values = [1, 2, 3, 4, 5];
+    let shuffled = random.shuffled(generator, values);
+    var sum = 0;
+    for (var index = 0; index < 5; index = index + 1) { sum = sum + shuffled[index] * shuffled[index]; }
+    check.is_true(suite, "shuffle keeps items", length(shuffled) == 5 && sum == 55);
+    check.is_true(suite, "choose", random.choose(generator, values) > 0);
+}
+
+fn main() {
+    let suite = check.suite("encoding, csv, and random");
+    let folder = process_arguments()[0];
+    bytes_forms(suite, load(folder, "bytes-oracle.json"));
+    queries(suite, load(folder, "query-oracle.json"));
+    tables(suite, load(folder, "csv-oracle.json"));
+    sequences(suite, load(folder, "random-oracle.json"));
+    check.finish(suite);
+}

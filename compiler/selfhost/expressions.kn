@@ -3,7 +3,7 @@
 // File     : compiler/selfhost/expressions.kn
 // Purpose  : Retain precedence, associativity, and postfix expression structure.
 // Contract : Parse syntax only; source expressions are never executed.
-// Limits   : Shared syntax budgets; 64 call arguments and 256 list elements.
+// Limits   : Shared syntax budgets; 64 arguments, 256 elements, 128 map entries.
 //
 // © Orbis Elite, Inc.
 // ==========================================================================
@@ -35,6 +35,27 @@ fn sequence(state, close, limit) {
     return values;
 }
 
+// Keys and values alternate in one sequence, in source order.
+
+fn entries(state) {
+    let values = [];
+    if (!syntax.at(state, "}")) {
+        var more = true;
+        while (more && !state["failed"]) {
+            if (length(values) >= 256) {
+                syntax.fail(state, "element_limit", "Map literal exceeds 128 entries.", syntax.current(state));
+            } else {
+                list_append(values, expression(state));
+                syntax.expect(state, ":", "Expected ':' after map key.");
+                list_append(values, expression(state));
+            }
+            more = syntax.take(state, ",");
+        }
+    }
+    syntax.expect(state, "}", "Expected '}' after map entries.");
+    return values;
+}
+
 fn primary(state) {
     let first = state["position"];
     let token = syntax.advance(state);
@@ -45,6 +66,11 @@ fn primary(state) {
             return syntax.fail(state, "integer_range", "Integer literal is outside the signed 64-bit range.", token);
         }
         value = syntax.node(state, "integer", first, syntax.field("text", token["text"]));
+    } else if (kind == "float") {
+        if (!result_is_ok(to_float(token["text"]))) {
+            return syntax.fail(state, "float_range", "Float literal is outside the supported range.", token);
+        }
+        value = syntax.node(state, "float", first, syntax.field("text", token["text"]));
     } else if (kind == "text") {
         value = syntax.node(state, "text", first, syntax.field("value", token["text"]));
     } else if (kind == "true" || kind == "false") {
@@ -54,6 +80,8 @@ fn primary(state) {
     } else if (kind == "[") {
         let elements = sequence(state, "]", 256);
         value = syntax.node(state, "list", first, syntax.field("elements", elements));
+    } else if (kind == "{") {
+        value = syntax.node(state, "map", first, syntax.field("elements", entries(state)));
     } else if (kind == "(") {
         let child = expression(state);
         syntax.expect(state, ")", "Expected ')' after grouped expression.");

@@ -2,6 +2,93 @@
 
 © Orbis Elite, Inc.
 
+## Unreleased
+
+- VM applications no longer stop at one million instructions. `KELORIN_STEP_LIMIT`
+  restores a ceiling when a host needs one.
+- Added a tracing collector for VM applications. Unreachable values, including
+  cycles, are reclaimed; the default ledger is 1 GiB of live storage and can be
+  changed with `KELORIN_MEMORY_LIMIT_MIB`.
+- Raised application call depth from 128 to 2,048.
+- Resolved names through integer IDs instead of text hashing on every access.
+- Native applications no longer stop at one million visits, and accept
+  `KELORIN_STEP_LIMIT` like the VM. Their call depth is now 2,048.
+- Native programs reclaim unreachable values, including cycles, with a collector
+  built into each executable. The heap grows on demand up to 1 GiB, or
+  `KELORIN_MEMORY_LIMIT_MIB`, and replaces the fixed 64, 256 and 512 MiB arenas.
+  A collection stops the program while it runs. `--service` now changes only the
+  assembly ceiling. See [native memory](native-memory.md).
+- Raised application limits in the VM and native output: text and bytes to 64 MiB,
+  lists and maps to 16,777,216 entries, file transfers and `file_write_parts` to
+  64 MiB, and one stdin or TCP read to 1 MiB. Limits for source literals, bytecode
+  constants and embedded compiler requests are unchanged. Decoding bytes no longer
+  returns `too_large`.
+- Text length no longer rescans the text in the VM, and indexing or slicing ASCII
+  text no longer scans from the start in either path.
+- Native map removal no longer moves later entries, and native `text_contains` no
+  longer restarts its comparison at every position.
+- Fixed native stdout, stderr and TCP writes that could lose data when the host
+  accepted only part of a buffer.
+- Native maps use a hash index above eight entries instead of a linear search.
+- The VM decodes bytecode once, resolves variable positions before running, and
+  no longer allocates for calls or for blocks without declarations. Results and
+  diagnostics are unchanged.
+- `--compiler=kelorin` accepts programs of up to 32 modules, 32 KiB per module and
+  512 KiB in total, the same capacity the compiler uses to build itself.
+- The pinned toolchain is 1.101.0.
+- The language server adds completion, hover text, call help, symbols, and
+  navigation across modules. It resolves imports from the location of the document,
+  uses unsaved text of open modules, and reports UTF-16 positions.
+- Editor package 0.7.0, plus support files for eight further editor families and
+  `scripts/install-editor-support.sh`. See [editor support](editor-support.md).
+- The formatter ignores braces inside strings and comments.
+- Added `for`, `break` and `continue` to both bytecode compilers and to native
+  output. The three words are now reserved: programs that used them as names must
+  rename them. Bytecode remains format 4.
+- Native branch and loop bodies accept a single statement without braces.
+  Declarations in that position still require them.
+- Added map literals, `{"name": value}`, with up to 128 entries. They use one new
+  instruction appended to format 4: existing bytecode still runs, while older
+  runtimes reject programs that contain a map literal.
+- Added `to_text` and `to_integer`. Global bindings with those names must be renamed.
+- Added finite 64-bit floats: literals, arithmetic, comparison, text conversion, and
+  `library/math.kn`. New global names are `float`, `to_float`, `float_truncate`,
+  `float_sqrt` and `float_bits`. Float literals use one appended format-4 instruction.
+- Native integer addition and equality no longer allocate when one side is a known
+  integer. A binding initialized that way now has a fixed integer type.
+- Added the `json`, `csv`, `encoding`, `path`, `random`, `test`, and `http` library
+  modules. HTTP is plain text only, without encryption.
+- Added cooperative tasks, deadlines, and cancellation to the VM and native output:
+  `task_spawn`, `task_join`, `task_yield`, `task_cancel`, `task_current`, `task_wait`,
+  `task_wake`, `task_deadline`, and `clock_monotonic_ms`. Global bindings with those
+  names must be renamed. All tasks share one thread. Bytecode remains format 4. See
+  [tasks and timeouts](concurrency.md).
+- Added the `task` library module, and `_within` functions with a time limit to `net`.
+- `http.serve` answers up to 128 connections at the same time and limits the time of
+  every phase; client requests end after 60 seconds. Longer exchanges need other
+  limits. Handlers can now overlap when they wait.
+- Extended `collections` with stable sorting, searches, queues, and sets; `text` with
+  splitting, replacing, trimming, padding, and classification; and `time` with
+  calendar dates, ISO 8601, and durations. Existing exports are unchanged.
+- Native output contains only the functions a program can reach, and accepts up to
+  1,024 functions. Unused functions are still checked.
+- Native TCP operations return the same failure codes as the VM. A client that
+  disconnects no longer ends a native server.
+- HTTP bodies are accepted up to 1 MiB by default and 64 MiB at most; JSON output may
+  reach 64 MiB.
+- `files.read_lines` and text splitting through `text.kn` now work in native programs.
+- Added the [standard library](standard-library.md) reference and `examples/library`.
+- `check`, `project check` and the language server report undefined names,
+  assignments to immutable bindings, missing module members, wrong argument
+  counts and duplicate declarations, but only where evaluation would always fail.
+  Scripts that relied on `check` accepting such programs will now see status 1;
+  `run` and `compile` accept them as before. See `checking.md`.
+- `check`, `project check`, `native check` and the language server warn about
+  unused local bindings, unused imports and unreachable statements. Warnings do
+  not change the exit status.
+- `check` reports every finding in a file, up to 100. Text output has one line per
+  finding, without the former summary line for several failures.
+
 ## 0.13.0 — Native compiler reproduction
 
 - Added `compiler/native/main.kn`: relative source graph discovery, native assembly

@@ -1,0 +1,484 @@
+// ==========================================================================
+// KELORIN / HTTP messages
+//
+// File     : library/http_message.kn
+// Purpose  : Read, check, and format HTTP/1.1 messages for library/http.kn.
+// Contract : Input is untrusted. Every size is bounded before memory is used,
+//            and ambiguous framing is rejected instead of repaired.
+// Maintain : import http.kn in applications; this module is its foundation.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "task.kn" as tasks;
+import "text.kn" as text;
+
+let read_size = 8192;
+
+// A reader buffers one connection. A negative handle reads only the given bytes.
+
+export fn reader(handle, initial, limits) {
+    return {"handle": handle, "chunk": initial, "at": 0, "line_bytes": limits["head_bytes"], "limits": limits};
+}
+
+fn malformed(message) { return result_error("malformed_message", message); }
+
+// Start the time limit of one phase of a request. An earlier deadline of the
+// caller still applies. A missing or zero limit leaves only that deadline.
+
+fn allow(source, phase, outer) {
+    task_deadline(outer);
+    if (source["handle"] >= 0 && map_has(source["limits"], phase) && source["limits"][phase] > 0) { tasks.limit_time(source["limits"][phase]); }
+}
+
+// Return true in a result when a byte is available, or false at the end.
+
+fn fill(source) {
+    if (source["at"] < length(source["chunk"])) { return result_ok(true); }
+    if (source["handle"] < 0) { return result_ok(false); }
+    let received = tcp_read(source["handle"], read_size);
+    if (!result_is_ok(received)) { return received; }
+    map_set(source, "chunk", result_value(received));
+    map_set(source, "at", 0);
+    return result_ok(length(result_value(received)) > 0);
+}
+
+fn incomplete() { return result_error("incomplete_message", "The connection closed before the message was complete."); }
+
+// Joining through text is cheap. Pieces that are not text need a list of bytes.
+
+export fn join_bytes(pieces) {
+    if (length(pieces) == 1) { return pieces[0]; }
+    let texts = [];
+    for (var index = 0; index < length(pieces); index = index + 1) {
+        let decoded = bytes_to_text(pieces[index]);
+        if (!result_is_ok(decoded)) { return join_binary(pieces); }
+        list_append(texts, result_value(decoded));
+    }
+    return bytes_from_text(text_join(texts, ""));
+}
+
+fn join_binary(pieces) {
+    let output = [];
+    for (var index = 0; index < length(pieces); index = index + 1) {
+        let piece = pieces[index];
+        for (var at = 0; at < length(piece); at = at + 1) { list_append(output, piece[at]); }
+    }
+    return bytes(output);
+}
+
+fn find_byte(data, start, wanted) {
+    var at = 0 + start;
+    while (at < length(data) && data[at] != wanted) { at = at + 1; }
+    return at;
+}
+
+// Read one CRLF line without its ending. The caller sets line_bytes, a budget
+// that may cover several lines.
+
+fn read_line(source) {
+    let pieces = [];
+    while (true) {
+        let ready = fill(source);
+        if (!result_is_ok(ready)) { return ready; }
+        if (!result_value(ready)) { return incomplete(); }
+        let chunk = source["chunk"];
+        let start = source["at"];
+        let stop = find_byte(chunk, start, 10);
+        let left = source["line_bytes"] - (stop - start) - 1;
+        if (left < 0) { return result_error("head_too_large", "The message head exceeds its size limit."); }
+        map_set(source, "line_bytes", left);
+        list_append(pieces, bytes_slice(chunk, start, stop));
+        if (stop < length(chunk)) {
+            map_set(source, "at", stop + 1);
+            return line_text(join_bytes(pieces));
+        }
+        map_set(source, "at", stop);
+    }
+}
+
+fn line_text(data) {
+    let end = length(data) - 1;
+    if (end < 0 || data[end] != 13) { return malformed("A line must end with CR and LF."); }
+    if (!printable(data, end)) { return malformed("A line contains a control character."); }
+    let line = bytes_to_text(bytes_slice(data, 0, end));
+    if (!result_is_ok(line)) { return malformed("The message head is not valid UTF-8."); }
+    return line;
+}
+
+fn printable(data, end) {
+    for (var at = 0; at < end; at = at + 1) {
+        if ((data[at] < 32 && data[at] != 9) || data[at] == 127) { return false; }
+    }
+    return true;
+}
+
+// Header values accept tabs and printable characters, never line breaks.
+
+export fn is_header_value(value) {
+    let data = bytes_from_text(value);
+    return printable(data, length(data));
+}
+
+// Methods and header names contain only these characters.
+
+export fn is_token(value) {
+    let data = bytes_from_text(value);
+    for (var at = 0; at < length(data); at = at + 1) { if (!token_byte(data[at])) { return false; } }
+    return length(data) > 0;
+}
+
+fn token_byte(byte) {
+    if ((byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57)) { return true; }
+    return text_contains("!#$%&'*+-.^_`|~", result_value(bytes_to_text(bytes([byte]))));
+}
+
+// Read header lines up to the blank line. "headers" maps lowercase names to
+// values and joins repeats with ", "; "fields" keeps every line in order.
+
+fn read_headers(source, message) {
+    let headers = {};
+    let fields = [];
+    map_set(message, "headers", headers);
+    map_set(message, "fields", fields);
+    while (true) {
+        let line = read_line(source);
+        if (!result_is_ok(line)) { return line; }
+        if (length(result_value(line)) == 0) { return result_ok(message); }
+        if (length(fields) >= source["limits"]["header_count"]) {
+            return result_error("head_too_large", "The message has too many header fields.");
+        }
+        let field = split_field(result_value(line));
+        if (!result_is_ok(field)) { return field; }
+        let entry = result_value(field);
+        let name = text.lower(entry[0]);
+        list_append(fields, entry);
+        if (map_has(headers, name)) { map_set(headers, name, text_join([headers[name], entry[1]], ", ")); }
+        else { map_set(headers, name, entry[1]); }
+    }
+}
+
+fn split_field(line) {
+    let data = bytes_from_text(line);
+    let colon = find_byte(data, 0, 58);
+    let name = result_value(bytes_to_text(bytes_slice(data, 0, colon)));
+    if (colon == length(data) || !is_token(name)) { return malformed("A header field needs a valid name and a colon."); }
+    return result_ok([name, text.trim(result_value(bytes_to_text(bytes_slice(data, colon + 1, length(data)))))]);
+}
+
+// Read the head and body of a request within the limits idle_ms, head_ms, and
+// body_ms, when present. A client that stays silent counts as gone; one that
+// stops halfway returns timed_out.
+
+export fn read_request(source) {
+    let outer = task_deadline(0);
+    let outcome = request_phases(source, outer);
+    task_deadline(outer);
+    return outcome;
+}
+
+fn request_phases(source, outer) {
+    map_set(source, "line_bytes", source["limits"]["head_bytes"]);
+    allow(source, "idle_ms", outer);
+    let ready = fill(source);
+    if (!result_is_ok(ready)) {
+        if (result_code(ready) != "timed_out") { return ready; }
+        return result_error("connection_closed", "The client sent no request in time.");
+    }
+    if (!result_value(ready)) { return result_error("connection_closed", "The connection closed before a request arrived."); }
+    allow(source, "head_ms", outer);
+    let line = read_line(source);
+    if (!result_is_ok(line)) { return line; }
+    let request = request_line(result_value(line));
+    if (!result_is_ok(request)) { return request; }
+    let message = result_value(request);
+    let headers = read_headers(source, message);
+    if (!result_is_ok(headers)) { return headers; }
+    let host = header(message, "host", "");
+    if (text_contains(host, ",") || text_contains(host, " ") || (host == "" && message["version"] == "HTTP/1.1")) {
+        return malformed("A request needs exactly one Host header.");
+    }
+    allow(source, "body_ms", outer);
+    return request_body(source, message);
+}
+
+// Return true when the client accepts another response on this connection.
+
+export fn keeps_open(request) {
+    return request["version"] == "HTTP/1.1" && !text_contains(text.lower(header(request, "connection", "")), "close");
+}
+
+fn request_line(line) {
+    let parts = text.split(line, " ");
+    if (length(parts) != 3 || !is_token(parts[0])) { return malformed("The request line needs a method, a target, and a version."); }
+    if (parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0") {
+        if (text.starts_with(parts[2], "HTTP/")) { return result_error("unsupported_version", "Only HTTP/1.0 and HTTP/1.1 are supported."); }
+        return malformed("The request line has no HTTP version.");
+    }
+    if (!is_target(parts[1])) { return malformed("The request target must start with '/' and contain visible ASCII."); }
+    let target = bytes_from_text(parts[1]);
+    let mark = find_byte(target, 0, 63);
+    var query = "";
+    if (mark < length(target)) { query = result_value(bytes_to_text(bytes_slice(target, mark + 1, length(target)))); }
+    let path = result_value(bytes_to_text(bytes_slice(target, 0, mark)));
+    return result_ok({"method": parts[0], "target": parts[1], "path": path, "query": query, "version": parts[2]});
+}
+
+// A target starts with "/" and holds visible ASCII, so it cannot end the line.
+
+export fn is_target(target) {
+    let data = bytes_from_text(target);
+    if (length(data) == 0 || data[0] != 47) { return false; }
+    return is_visible(target);
+}
+
+export fn is_visible(value) {
+    let data = bytes_from_text(value);
+    for (var at = 0; at < length(data); at = at + 1) { if (data[at] < 33 || data[at] > 126) { return false; } }
+    return true;
+}
+
+fn request_body(source, message) {
+    let size = body_size(message, source["limits"]["body_bytes"]);
+    if (!result_is_ok(size)) {
+        if (result_code(size) == "body_too_large") { discard(source, message); }
+        return size;
+    }
+    if (result_value(size) == -1) { return with_body(message, result_ok(bytes([]))); }
+    if (result_value(size) != 0 && source["handle"] >= 0 && text.lower(header(message, "expect", "")) == "100-continue") {
+        let sent = tcp_write(source["handle"], bytes_from_text("HTTP/1.1 100 Continue\r\n\r\n"));
+        if (!result_is_ok(sent)) { return sent; }
+    }
+    if (result_value(size) == -2) { return with_body(message, read_chunked(source)); }
+    return with_body(message, read_exact(source, result_value(size)));
+}
+
+// Closing with unread input can destroy the error response before the client
+// reads it, so consume a declared body of up to 1 MiB first.
+
+fn discard(source, message) {
+    let declared = to_integer(header(message, "content-length", ""));
+    if (source["handle"] < 0 || map_has(message["headers"], "expect") || !result_is_ok(declared)) { return; }
+    if (result_value(declared) > 1048576) { return; }
+    let handle = source["handle"];
+    var left = result_value(declared) - (length(source["chunk"]) - source["at"]);
+    while (left > 0) {
+        let received = tcp_read(handle, read_size);
+        if (!result_is_ok(received)) { return; }
+        let count = length(result_value(received));
+        if (count == 0) { return; }
+        left = left - count;
+    }
+}
+
+// Return a declared size, -1 when no body length is given, or -2 for chunks.
+
+fn body_size(message, limit) {
+    let headers = message["headers"];
+    let declared = map_has(headers, "content-length");
+    if (map_has(headers, "transfer-encoding")) {
+        if (declared || message["version"] == "HTTP/1.0") { return malformed("The message has conflicting body lengths."); }
+        if (text.lower(headers["transfer-encoding"]) != "chunked") {
+            return result_error("unsupported_encoding", "Only the chunked transfer encoding is supported.");
+        }
+        return result_ok(-2);
+    }
+    if (!declared) { return result_ok(-1); }
+    let digits = headers["content-length"];
+    if (!text.is_digit(digits)) { return malformed("Content-Length is not a single decimal number."); }
+    let size = to_integer(digits);
+    if (!result_is_ok(size) || result_value(size) > limit) { return body_too_large(); }
+    return size;
+}
+
+fn body_too_large() { return result_error("body_too_large", "The message body exceeds its size limit."); }
+
+fn with_body(message, body) {
+    if (!result_is_ok(body)) { return body; }
+    map_set(message, "body", result_value(body));
+    return result_ok(message);
+}
+
+// Append exactly count bytes to pieces.
+
+fn read_pieces(source, count, pieces) {
+    var left = 0 + count;
+    while (left > 0) {
+        let ready = fill(source);
+        if (!result_is_ok(ready)) { return ready; }
+        if (!result_value(ready)) { return incomplete(); }
+        let start = source["at"];
+        var end = length(source["chunk"]);
+        if (end - start > left) { end = start + left; }
+        list_append(pieces, bytes_slice(source["chunk"], start, end));
+        map_set(source, "at", end);
+        left = left - (end - start);
+    }
+    return result_ok(true);
+}
+
+fn read_exact(source, count) {
+    let pieces = [];
+    let complete = read_pieces(source, count, pieces);
+    if (!result_is_ok(complete)) { return complete; }
+    return result_ok(join_bytes(pieces));
+}
+
+fn read_chunked(source) {
+    let pieces = [];
+    var total = 0;
+    while (true) {
+        map_set(source, "line_bytes", 256);
+        let line = read_line(source);
+        if (!result_is_ok(line)) { return line; }
+        let size = chunk_size(result_value(line));
+        if (size < 0) { return malformed("A chunk has no valid hexadecimal size."); }
+        if (size == 0) { return end_chunks(source, pieces); }
+        total = total + size;
+        if (total > source["limits"]["body_bytes"]) { return body_too_large(); }
+        let complete = read_pieces(source, size, pieces);
+        if (!result_is_ok(complete)) { return complete; }
+        let ending = read_line(source);
+        if (!result_is_ok(ending)) { return ending; }
+        if (result_value(ending) != "") { return malformed("A chunk is longer than its declared size."); }
+    }
+}
+
+// Trailer fields are checked and then dropped.
+
+fn end_chunks(source, pieces) {
+    map_set(source, "line_bytes", source["limits"]["head_bytes"]);
+    let trailers = read_headers(source, {});
+    if (!result_is_ok(trailers)) { return trailers; }
+    return result_ok(join_bytes(pieces));
+}
+
+// Read up to 8 hexadecimal digits before an optional extension.
+
+fn chunk_size(line) {
+    let data = bytes_from_text(line);
+    let end = find_byte(data, 0, 59);
+    var stop = end;
+    while (end < length(data) && stop > 0 && (data[stop - 1] == 32 || data[stop - 1] == 9)) { stop = stop - 1; }
+    if (stop < 1 || stop > 8) { return -1; }
+    var size = 0;
+    for (var at = 0; at < stop; at = at + 1) {
+        let byte = data[at];
+        if (byte >= 48 && byte <= 57) { size = size * 16 + byte - 48; }
+        else if (byte >= 97 && byte <= 102) { size = size * 16 + byte - 87; }
+        else if (byte >= 65 && byte <= 70) { size = size * 16 + byte - 55; }
+        else { return -1; }
+    }
+    return size;
+}
+
+// Read a response to a request with this method. Interim 1xx responses are
+// skipped, and a body without a length extends to the end of the connection.
+
+export fn read_response(source, method) {
+    for (var interim = 0; interim < 8; interim = interim + 1) {
+        map_set(source, "line_bytes", source["limits"]["head_bytes"]);
+        let line = read_line(source);
+        if (!result_is_ok(line)) { return line; }
+        let status = status_line(result_value(line));
+        if (!result_is_ok(status)) { return status; }
+        let message = result_value(status);
+        let headers = read_headers(source, message);
+        if (!result_is_ok(headers)) { return headers; }
+        if (message["status"] >= 200) { return response_body(source, message, method); }
+    }
+    return malformed("The server sent too many interim responses.");
+}
+
+fn status_line(line) {
+    let data = bytes_from_text(line);
+    if (length(data) < 12 || !text.starts_with(line, "HTTP/1.") || data[8] != 32 || (length(data) > 12 && data[12] != 32)) {
+        return malformed("The response has no valid HTTP/1 status line.");
+    }
+    let code = text_slice(line, 9, 12);
+    if (!text.is_digit(code) || code[0] == "0") { return malformed("The response status is not a three-digit number."); }
+    var reason = "";
+    if (length(data) > 13) { reason = text_slice(line, 13, length(line)); }
+    return result_ok({"version": text_slice(line, 0, 8), "status": result_value(to_integer(code)), "reason": reason});
+}
+
+fn response_body(source, message, method) {
+    if (method == "HEAD" || message["status"] == 204 || message["status"] == 304) {
+        return with_body(message, result_ok(bytes([])));
+    }
+    let size = body_size(message, source["limits"]["body_bytes"]);
+    if (!result_is_ok(size)) { return size; }
+    if (result_value(size) == -2) { return with_body(message, read_chunked(source)); }
+    if (result_value(size) == -1) { return with_body(message, read_to_end(source)); }
+    return with_body(message, read_exact(source, result_value(size)));
+}
+
+fn read_to_end(source) {
+    let pieces = [];
+    var total = 0;
+    while (true) {
+        let ready = fill(source);
+        if (!result_is_ok(ready)) { return ready; }
+        if (!result_value(ready)) { return result_ok(join_bytes(pieces)); }
+        let end = length(source["chunk"]);
+        total = total + end - source["at"];
+        if (total > source["limits"]["body_bytes"]) { return body_too_large(); }
+        list_append(pieces, bytes_slice(source["chunk"], source["at"], end));
+        map_set(source, "at", end);
+    }
+}
+
+// Return a header value by its case-insensitive name, or the fallback.
+
+export fn header(message, name, fallback) {
+    let key = text.lower(name);
+    if (map_has(message["headers"], key)) { return message["headers"][key]; }
+    return fallback;
+}
+
+// Format caller headers. Names and values that could change the message framing
+// return the error code invalid_header.
+
+export fn format_headers(headers) {
+    let names = map_keys(headers);
+    let lines = [];
+    for (var index = 0; index < length(names); index = index + 1) {
+        let name = names[index];
+        let value = headers[name];
+        if (!is_token(name) || type_of(value) != "text" || !is_header_value(value)) {
+            return result_error("invalid_header", "A header name or value contains a character that is not allowed.");
+        }
+        if (map_has({"host": 1, "connection": 1, "content-length": 1, "transfer-encoding": 1}, text.lower(name))) {
+            return result_error("invalid_header", "The library sets the " + name + " header itself.");
+        }
+        list_append(lines, name + ": " + value + "\r\n");
+    }
+    return result_ok(text_join(lines, ""));
+}
+
+// Write a head and body. One write avoids a delay between small packets.
+
+export fn write_message(handle, head, body) {
+    var content = result_ok(body);
+    if (type_of(body) == "bytes") { content = bytes_to_text(body); }
+    if (result_is_ok(content)) {
+        let value = bytes_from_text(result_value(content));
+        if (length(head) + length(value) <= 32768) { return tcp_write(handle, bytes_from_text(head + result_value(content))); }
+        return write_both(handle, head, value);
+    }
+    return write_both(handle, head, body);
+}
+
+fn write_both(handle, head, body) {
+    let sent = tcp_write(handle, bytes_from_text(head));
+    if (!result_is_ok(sent)) { return sent; }
+    return tcp_write(handle, body);
+}
+
+// Count the encoded bytes of a text or byte body.
+
+export fn body_length(body) {
+    if (type_of(body) == "text") { return length(bytes_from_text(body)); }
+    assert(type_of(body) == "bytes");
+    return length(body);
+}

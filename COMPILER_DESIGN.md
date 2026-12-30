@@ -5,7 +5,8 @@
 ## Active implementation
 
 Compiler 0.13.0 retains the default bootstrap and virtual machine in Rust, using only its standard
-library. `compiler/rust/main.rs` forbids unsafe code throughout the crate. The
+library. `compiler/rust/main.rs` denies unsafe code in the crate; the only
+exception is `compiler/rust/host_wait.rs`, which waits for sockets. The
 engine is independent of application-specific infrastructure and hosted services.
 
 | File | Responsibility |
@@ -14,6 +15,7 @@ engine is independent of application-specific infrastructure and hosted services
 | `compiler/rust/frontend.rs` | Lexical scanning, direct instruction emission, and canonical module graph |
 | `compiler/rust/program.rs` | Program representation, source validation, diagnostics, budgets, and bytecode persistence |
 | `compiler/rust/runtime.rs` | Values, environments, closures, execution, checked arithmetic, and calls |
+| `compiler/rust/collector.rs` | Mark-and-sweep reclamation of unreachable application values |
 | `compiler/rust/data.rs` | Mutable lists, ordered maps, indexing, and Unicode text operations |
 | `compiler/rust/io.rs` | Explicit results, immutable bytes, and bounded exclusive file operations |
 | `compiler/rust/project.rs` | Offline initialization and descriptor validation |
@@ -45,7 +47,8 @@ do not form ownership cycles. Text and bytes have shared immutable storage.
 Lists and maps preserve reference identity; maps retain insertion order for
 observable enumeration and compact removed-entry slots. Result envelopes retain
 identity and may contain mutable payload references. Byte equality compares
-contents. There is no tracing garbage collector yet.
+contents. During application execution a tracing collector reclaims unreachable
+arena entries, including cycles, between instructions.
 
 File handles close through scoped ownership. Expected file-operation failures
 return result values; invalid API use remains a runtime diagnostic. Existing

@@ -11,18 +11,25 @@
 //! © Orbis Elite, Inc.
 //! ==========================================================================
 
-use crate::program::*;
+use crate::{
+    execute::{decode, Action, Frame, Position, Resume},
+    program::*,
+    tasks::Scheduler,
+};
 use std::{
     collections::HashMap,
     io::{self, Write},
     rc::Rc,
 };
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub enum Value {
+    #[default]
     Unit,
     Int(i64),
+    Float(f64),
     Bool(bool),
-    Text(Rc<str>),
+    // Shared text with its scalar count, so length never scans it again.
+    Text(Rc<str>, u32),
     Function(usize),
     Builtin(usize),
     Module(usize),
@@ -30,24 +37,36 @@ pub enum Value {
     Map(usize),
     Bytes(Rc<[u8]>),
     Result(usize),
+    Task(usize),
 }
 impl Value {
+    pub(crate) fn text(text: Rc<str>) -> Self {
+        // Text limits are far below the range of the count.
+        let scalars = if text.is_ascii() {
+            text.len()
+        } else {
+            text.chars().count()
+        };
+        Self::Text(text, scalars as u32)
+    }
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Unit => "unit",
             Self::Int(_) => "integer",
+            Self::Float(_) => "float",
             Self::Bool(_) => "boolean",
-            Self::Text(_) => "text",
+            Self::Text(..) => "text",
             Self::Function(_) | Self::Builtin(_) => "function",
             Self::Module(_) => "module",
             Self::List(_) => "list",
             Self::Map(_) => "map",
             Self::Bytes(_) => "bytes",
             Self::Result(_) => "result",
+            Self::Task(_) => "task",
         }
     }
 }
-pub const BUILTINS: [(&str, usize); 47] = [
+pub const BUILTINS: [(&str, usize); 63] = [
     ("print", 1),
     ("length", 1),
     ("type_of", 1),
@@ -95,25 +114,127 @@ pub const BUILTINS: [(&str, usize); 47] = [
     ("tcp_read", 2),
     ("tcp_write", 2),
     ("tcp_close", 1),
+    ("to_text", 1),
+    ("to_integer", 1),
+    ("float", 1),
+    ("to_float", 1),
+    ("float_truncate", 1),
+    ("float_sqrt", 1),
+    ("float_bits", 1),
+    ("task_spawn", 2),
+    ("task_join", 1),
+    ("task_yield", 0),
+    ("task_cancel", 1),
+    ("task_current", 0),
+    ("task_wait", 0),
+    ("task_wake", 1),
+    ("task_deadline", 1),
+    ("clock_monotonic_ms", 0),
 ];
+const SCOPE_DEPTH_LIMIT: usize = 1024;
+// Released scopes keep a small binding buffer for the next scope.
+const SCOPE_BUFFER_LIMIT: usize = 16;
+// Larger composed text gives its buffer back instead of keeping it uncharged.
+const COMPOSE_BUFFER_LIMIT: usize = 64 * 1024;
 pub enum HostSocket {
     Stream(std::net::TcpStream),
     Listener(std::net::TcpListener),
 }
-struct Binding {
-    value: Value,
-    mutable: bool,
-    exported: bool,
+// A closed slot is used again under a new generation, which is the upper half of
+// the handle, so a handle that was closed stays invalid.
+#[derive(Default)]
+pub(crate) struct SocketSlot {
+    pub(crate) generation: u32,
+    pub(crate) socket: Option<HostSocket>,
+    // Operations no longer block; this happens once tasks are in use.
+    pub(crate) nonblocking: bool,
 }
-struct Environment {
+pub(crate) struct Binding {
+    pub(crate) value: Value,
+    pub(crate) mutable: bool,
+    pub(crate) exported: bool,
+}
+
+// Names are canonical integer IDs. Small scopes scan a short vector, larger
+// ones hash, and module scopes index a dense table shared by every lookup.
+#[derive(Default)]
+enum ScopeIndex {
+    #[default]
+    Scan,
+    Hashed(HashMap<usize, usize>),
+    Dense(Vec<u32>),
+}
+#[derive(Default)]
+pub(crate) struct Scope {
+    pub(crate) entries: Vec<(usize, Binding)>,
+    index: ScopeIndex,
+}
+impl Scope {
+    const SCAN_LIMIT: usize = 12;
+    fn dense(names: usize) -> Self {
+        Self {
+            entries: Vec::new(),
+            index: ScopeIndex::Dense(vec![u32::MAX; names]),
+        }
+    }
+    fn position(&self, name: usize) -> Option<usize> {
+        match &self.index {
+            ScopeIndex::Scan => self.entries.iter().position(|(id, _)| *id == name),
+            ScopeIndex::Hashed(index) => index.get(&name).copied(),
+            ScopeIndex::Dense(index) => match index[name] {
+                u32::MAX => None,
+                position => Some(position as usize),
+            },
+        }
+    }
+    fn insert(&mut self, name: usize, binding: Binding) {
+        let position = self.entries.len();
+        self.entries.push((name, binding));
+        match &mut self.index {
+            ScopeIndex::Scan => {
+                if self.entries.len() > Self::SCAN_LIMIT {
+                    self.index = ScopeIndex::Hashed(
+                        self.entries
+                            .iter()
+                            .enumerate()
+                            .map(|(position, (id, _))| (*id, position))
+                            .collect(),
+                    );
+                }
+            }
+            ScopeIndex::Hashed(index) => {
+                index.insert(name, position);
+            }
+            ScopeIndex::Dense(index) => index[name] = position as u32,
+        }
+    }
+    fn clear(&mut self) {
+        if self.entries.capacity() > SCOPE_BUFFER_LIMIT {
+            *self = Self::default();
+        } else {
+            self.entries.clear();
+            self.index = ScopeIndex::Scan;
+        }
+    }
+    pub(crate) fn get(&self, name: usize) -> Option<&Binding> {
+        self.position(name)
+            .map(|position| &self.entries[position].1)
+    }
+    pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
+        self.entries.iter().map(|(_, binding)| &binding.value)
+    }
+}
+// A zero charge marks a released slot; active scopes always charge at least 96.
+#[derive(Default)]
+pub(crate) struct Environment {
     captured: bool,
-    charged: usize,
-    parent: Option<usize>,
-    bindings: HashMap<String, Binding>,
+    pub(crate) charged: usize,
+    pub(crate) parent: Option<usize>,
+    pub(crate) bindings: Scope,
 }
-struct Closure {
-    function: usize,
-    environment: usize,
+pub(crate) struct Closure {
+    pub(crate) function: usize,
+    pub(crate) environment: usize,
 }
 #[derive(Default)]
 pub struct OrderedMap {
@@ -126,57 +247,107 @@ pub struct ResultValue {
 }
 pub struct Machine<'a> {
     pub program: &'a Program,
-    pub current: Instruction,
+    // Index of the instruction being executed, for diagnostics.
+    pub(crate) at: usize,
+    pub(crate) actions: Rc<[Action]>,
     pub budget: Budget,
-    stack: Vec<Value>,
-    floor: usize,
-    calls: usize,
-    steps: usize,
-    step_limit: usize,
-    call_limit: usize,
+    pub(crate) stack: Vec<Value>,
+    buffer: String,
+    pub(crate) floor: usize,
+    pub(crate) calls: usize,
+    pub(crate) steps: usize,
+    pub(crate) step_limit: usize,
+    pub(crate) call_limit: usize,
+    pub(crate) text_limit: usize,
     pub(crate) collection_limit: usize,
-    environments: Vec<Environment>,
-    closures: Vec<Closure>,
-    free_environments: Vec<usize>,
-    constants: Vec<Option<Rc<str>>>,
+    // Ledger size that triggers the next collection; usize::MAX disables it.
+    pub(crate) collect_at: usize,
+    #[cfg(test)]
+    pub(crate) collect_always: bool,
+    // Suspended callers of the running task; their scopes are not parents of
+    // the active scope.
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) tasks: Scheduler,
+    pub(crate) environments: Vec<Environment>,
+    pub(crate) closures: Vec<Closure>,
+    pub(crate) free_environments: Vec<usize>,
+    pub(crate) free_closures: Vec<usize>,
+    pub(crate) free_lists: Vec<usize>,
+    pub(crate) free_maps: Vec<usize>,
+    pub(crate) free_results: Vec<usize>,
+    pub(crate) constants: Vec<Option<Value>>,
+    pub(crate) names: Vec<usize>,
+    lookup: HashMap<&'a str, usize>,
+    builtin_names: Vec<usize>,
     pub(crate) arguments: Vec<String>,
-    modules: Vec<Option<usize>>,
+    pub(crate) modules: Vec<Option<usize>>,
     states: Vec<u8>,
     pub lists: Vec<Vec<Value>>,
     pub maps: Vec<OrderedMap>,
     pub results: Vec<ResultValue>,
-    pub sockets: Vec<Option<HostSocket>>,
+    pub(crate) sockets: Vec<SocketSlot>,
+    pub(crate) free_sockets: Vec<usize>,
+    // Bytes of standard input that the host library read ahead.
+    pub(crate) input_ahead: usize,
 }
 impl<'a> Machine<'a> {
+    #[cold]
+    #[inline(never)]
     pub fn error(&self, m: impl Into<String>) -> Diagnostic {
-        let i = self.current;
-        let path = &self.program.constants[self.program.modules[i.module].path];
-        Diagnostic::new(path, i.line, i.column, m)
+        let (module, line, column) = match self.program.code.get(self.at) {
+            Some(i) => (i.module, i.line, i.column),
+            None => (0, 1, 1),
+        };
+        let path = &self.program.constants[self.program.modules[module].path];
+        Diagnostic::new(path, line, column, m)
     }
     pub fn charge(&mut self, n: usize) -> Outcome<()> {
-        self.budget.charge(n, &self.error(""))
+        if self.budget.reserve(n) {
+            Ok(())
+        } else {
+            Err(self.error(MEMORY_LIMIT_MESSAGE))
+        }
     }
     pub fn text(&mut self, s: impl AsRef<str>) -> Outcome<Value> {
         let s = s.as_ref();
-        if s.len() > TEXT_LIMIT {
+        if s.len() > self.text_limit {
             return Err(self.error("string length limit exceeded"));
         }
         self.charge(s.len() + 32)?;
-        Ok(Value::Text(Rc::from(s)))
+        Ok(Value::text(Rc::from(s)))
+    }
+    // Build short-lived text in one reused buffer before sharing it.
+
+    pub(crate) fn compose(&mut self, write: impl FnOnce(&mut String)) -> Outcome<Value> {
+        let mut buffer = std::mem::take(&mut self.buffer);
+        buffer.clear();
+        write(&mut buffer);
+        let value = self.text(&buffer);
+        if buffer.capacity() <= COMPOSE_BUFFER_LIMIT {
+            self.buffer = buffer;
+        }
+        value
     }
     pub fn list(&mut self, values: Vec<Value>) -> Outcome<Value> {
         if values.len() > self.collection_limit {
             return Err(self.error("collection size limit exceeded"));
         }
         self.charge(values.len() * std::mem::size_of::<Value>() + 32)?;
-        let id = self.lists.len();
-        self.lists.push(values);
+        let id = place(&mut self.lists, &mut self.free_lists, values);
         Ok(Value::List(id))
+    }
+    pub fn map(&mut self) -> Outcome<Value> {
+        self.charge(96)?;
+        let id = place(&mut self.maps, &mut self.free_maps, OrderedMap::default());
+        Ok(Value::Map(id))
     }
     pub fn result(&mut self, value: Value, error: Option<(Rc<str>, Rc<str>)>) -> Outcome<Value> {
         self.charge(96)?;
-        let id = self.results.len();
-        self.results.push(ResultValue { value, error });
+        let id = place(
+            &mut self.results,
+            &mut self.free_results,
+            ResultValue { value, error },
+        );
         Ok(Value::Result(id))
     }
     pub fn operation_error(&mut self, code: &str, message: &str) -> Outcome<Value> {
@@ -186,36 +357,35 @@ impl<'a> Machine<'a> {
     // Capturing a closure pins its complete ancestor chain. Other lexical
     // environments can release their bindings and reuse their arena slot.
 
-    fn environment(&mut self, parent: Option<usize>) -> Outcome<usize> {
+    pub(crate) fn environment(&mut self, parent: Option<usize>) -> Outcome<usize> {
         self.charge(96)?;
-        let value = Environment {
+        if let Some(id) = self.free_environments.pop() {
+            let environment = &mut self.environments[id];
+            environment.charged = 96;
+            environment.parent = parent;
+            return Ok(id);
+        }
+        self.environments.push(Environment {
             captured: false,
             charged: 96,
             parent,
-            bindings: HashMap::new(),
-        };
-        if let Some(id) = self.free_environments.pop() {
-            self.environments[id] = value;
-            Ok(id)
-        } else {
-            let id = self.environments.len();
-            self.environments.push(value);
-            Ok(id)
-        }
+            bindings: Scope::default(),
+        });
+        Ok(self.environments.len() - 1)
     }
 
-    fn release_environment(&mut self, id: usize) {
+    pub(crate) fn release_environment(&mut self, id: usize) {
         let environment = &mut self.environments[id];
         if !environment.captured && environment.charged != 0 {
             self.budget.release(environment.charged);
             environment.charged = 0;
-            environment.bindings = HashMap::new();
             environment.parent = None;
+            environment.bindings.clear();
             self.free_environments.push(id);
         }
     }
 
-    fn capture_environment(&mut self, mut id: usize) {
+    pub(crate) fn capture_environment(&mut self, mut id: usize) {
         loop {
             if self.environments[id].captured {
                 break;
@@ -228,37 +398,61 @@ impl<'a> Machine<'a> {
         }
     }
 
-    fn constant_text(&mut self, id: usize) -> Outcome<Value> {
+    pub(crate) fn constant_text(&mut self, id: usize) -> Outcome<Value> {
         if let Some(text) = &self.constants[id] {
-            return Ok(Value::Text(text.clone()));
+            return Ok(text.clone());
         }
         let value = self.text(&self.program.constants[id])?;
-        if let Value::Text(text) = &value {
-            self.constants[id] = Some(text.clone());
-        }
+        self.constants[id] = Some(value.clone());
         Ok(value)
     }
 
-    fn find(&self, mut env: usize, name: &str) -> Outcome<Option<usize>> {
-        for _ in 0..1024 {
-            if self.environments[env].bindings.contains_key(name) {
-                return Ok(Some(env));
+    #[inline(never)]
+    pub(crate) fn find(&self, mut env: usize, name: usize) -> Option<(usize, usize)> {
+        for _ in 0..SCOPE_DEPTH_LIMIT {
+            let environment = &self.environments[env];
+            if let Some(position) = environment.bindings.position(name) {
+                return Some((env, position));
             }
+            env = environment.parent?;
+        }
+        None
+    }
+    // Separate a name that does not exist from a chain that was not exhausted.
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn missing(&self, mut env: usize, message: &str) -> Diagnostic {
+        for _ in 0..SCOPE_DEPTH_LIMIT {
             match self.environments[env].parent {
-                Some(p) => env = p,
-                None => return Ok(None),
+                Some(parent) => env = parent,
+                None => return self.error(message),
             }
         }
-        Err(self.error("scope depth limit exceeded"))
+        self.error("scope depth limit exceeded")
     }
-    fn define(&mut self, env: usize, name: &str, value: Value, mutable: bool) -> Outcome<()> {
-        if self.environments[env].bindings.contains_key(name) {
+    fn name_size(&self, name: usize) -> usize {
+        match self.program.constants.get(name) {
+            Some(text) => text.len(),
+            None => 32,
+        }
+    }
+    pub(crate) fn define(
+        &mut self,
+        env: usize,
+        name: usize,
+        value: Value,
+        mutable: bool,
+    ) -> Outcome<()> {
+        if self.environments[env].bindings.position(name).is_some() {
             return Err(self.error("name already defined in this scope"));
         }
-        self.charge(name.len() + 128)?;
-        self.environments[env].charged += name.len() + 128;
-        self.environments[env].bindings.insert(
-            name.into(),
+        let size = self.name_size(name) + 128;
+        self.charge(size)?;
+        let environment = &mut self.environments[env];
+        environment.charged += size;
+        environment.bindings.insert(
+            name,
             Binding {
                 value,
                 mutable,
@@ -267,7 +461,8 @@ impl<'a> Machine<'a> {
         );
         Ok(())
     }
-    fn pop(&mut self) -> Outcome<Value> {
+    #[inline(always)]
+    pub(crate) fn pop(&mut self) -> Outcome<Value> {
         if self.stack.len() <= self.floor {
             return Err(self.error("invalid bytecode: operand stack underflow"));
         }
@@ -275,7 +470,7 @@ impl<'a> Machine<'a> {
             .pop()
             .ok_or_else(|| self.error("invalid bytecode: operand stack underflow"))
     }
-    fn peek(&self) -> Outcome<Value> {
+    pub(crate) fn peek(&self) -> Outcome<Value> {
         if self.stack.len() <= self.floor {
             return Err(self.error("invalid bytecode: operand stack underflow"));
         }
@@ -284,33 +479,37 @@ impl<'a> Machine<'a> {
             .cloned()
             .ok_or_else(|| self.error("invalid bytecode: operand stack underflow"))
     }
-    fn push(&mut self, v: Value) -> Outcome<()> {
+    #[inline(always)]
+    pub(crate) fn push(&mut self, v: Value) -> Outcome<()> {
         if self.stack.len() == 8192 {
             return Err(self.error("operand stack limit exceeded"));
         }
         self.stack.push(v);
         Ok(())
     }
-    fn boolean(&self, v: Value) -> Outcome<bool> {
+    #[inline(always)]
+    pub(crate) fn boolean(&self, v: Value) -> Outcome<bool> {
         if let Value::Bool(b) = v {
             Ok(b)
         } else {
             Err(self.error("condition must be a boolean"))
         }
     }
-    fn binary(&mut self, op: Op, a: Value, b: Value) -> Outcome<Value> {
+    pub(crate) fn binary(&mut self, op: Op, a: Value, b: Value) -> Outcome<Value> {
         if op == Op::Eq || op == Op::Ne {
             // Built-in categories preserve the format-4 equality contract.
             let same = match (&a, &b) {
                 (Value::Unit, Value::Unit) => true,
                 (Value::Int(x), Value::Int(y)) => x == y,
+                (Value::Float(x), Value::Float(y)) => x == y,
                 (Value::Bool(x), Value::Bool(y)) => x == y,
-                (Value::Text(x), Value::Text(y)) => x == y,
+                (Value::Text(x, _), Value::Text(y, _)) => x == y,
                 (Value::Bytes(x), Value::Bytes(y)) => x == y,
                 (Value::Function(x), Value::Function(y))
                 | (Value::List(x), Value::List(y))
                 | (Value::Map(x), Value::Map(y))
                 | (Value::Result(x), Value::Result(y))
+                | (Value::Task(x), Value::Task(y))
                 | (Value::Module(x), Value::Module(y)) => x == y,
                 (Value::Builtin(x), Value::Builtin(y))
                     if builtin_group(*x) == builtin_group(*y) =>
@@ -322,15 +521,22 @@ impl<'a> Machine<'a> {
             return Ok(Value::Bool(if op == Op::Eq { same } else { !same }));
         }
         if op == Op::Add {
-            if let (Value::Text(x), Value::Text(y)) = (&a, &b) {
-                if x.len() + y.len() > TEXT_LIMIT {
+            if let (Value::Text(x, _), Value::Text(y, _)) = (&a, &b) {
+                if x.len() + y.len() > self.text_limit {
                     return Err(self.error("string length limit exceeded"));
                 }
-                return self.text(format!("{x}{y}"));
+                return self.compose(|text| {
+                    text.push_str(x);
+                    text.push_str(y);
+                });
             }
         }
         let (x, y) = match (a, b) {
             (Value::Int(x), Value::Int(y)) => (x, y),
+            (Value::Float(x), Value::Float(y)) => return self.float_binary(op, x, y),
+            (Value::Float(_), Value::Int(_)) | (Value::Int(_), Value::Float(_)) => {
+                return Err(self.error("operator requires two integers or two floats"))
+            }
             _ => return Err(self.error("operator requires integer operands")),
         };
         let value = match op {
@@ -374,8 +580,9 @@ impl<'a> Machine<'a> {
                     let s = match &args[0] {
                         Value::Unit => "unit".into(),
                         Value::Int(n) => n.to_string(),
+                        Value::Float(n) => float_text(*n),
                         Value::Bool(b) => b.to_string(),
-                        Value::Text(s) => s.to_string(),
+                        Value::Text(s, _) => s.to_string(),
                         v => format!("<{}>", v.kind()),
                     };
                     writeln!(io::stdout().lock(), "{s}")
@@ -384,7 +591,7 @@ impl<'a> Machine<'a> {
                 }
                 1 => {
                     let len = match &args[0] {
-                        Value::Text(t) => t.chars().count(),
+                        Value::Text(_, scalars) => *scalars as usize,
                         Value::Bytes(b) => b.len(),
                         Value::List(i) => self.lists[*i].len(),
                         Value::Map(i) => self.maps[*i].index.len(),
@@ -399,284 +606,73 @@ impl<'a> Machine<'a> {
                     _ => Err(self.error("assert requires a boolean")),
                 },
                 4..=16 => self.data_call(id, args),
+                47 => self.to_text(&args[0]),
+                48 => self.to_integer(&args[0]),
+                49..=53 => self.float_call(id, &args[0]),
+                54..=62 => self.task_call(id, args),
                 _ => self.system_call(id, args),
             }
         } else if let Value::Function(id) = target {
-            let closure = &self.closures[id];
-            let f = &self.program.functions[closure.function];
-            if args.len() != f.parameters.len() {
-                return Err(self.error(format!(
-                    "function expects {} arguments, got {}",
-                    f.parameters.len(),
-                    args.len()
-                )));
-            }
-            if self.calls >= self.call_limit {
-                return Err(self.error("function call depth limit exceeded"));
-            }
-            let entry = f.entry;
-            let env = self.environment(Some(closure.environment))?;
-            self.calls += 1;
-            let result = (|| {
-                for (name, arg) in f.parameters.iter().zip(args) {
-                    self.define(env, &self.program.constants[*name], arg.clone(), false)?;
+            let first = self.stack.len() + 1;
+            self.stack.push(target);
+            self.stack.extend_from_slice(args);
+            match self.enter(id, first) {
+                Ok(start) => self.run(start, Resume::Host),
+                Err(error) => {
+                    self.stack.truncate(first - 1);
+                    Err(error)
                 }
-                self.execute(entry, env, true)
-            })();
-            self.calls -= 1;
-            self.release_environment(env);
-            result
+            }
         } else {
             Err(self.error("callee is not a function"))
         }
     }
-    fn execute(&mut self, mut pc: usize, mut env: usize, in_function: bool) -> Outcome<Value> {
-        let initial = env;
-        let saved_floor = self.floor;
-        let base = self.stack.len();
-        self.floor = base;
-        let result = (|| loop {
-            if pc >= self.program.code.len() {
-                return Err(self.error("instruction outside bytecode"));
-            }
-            self.steps += 1;
-            if self.steps > self.step_limit {
-                return Err(self.error("bootstrap instruction budget exceeded"));
-            }
-            let i = self.program.code[pc];
-            pc += 1;
-            self.current = i;
-            let id = i.operand;
-            match i.op {
-                Op::Int => {
-                    let n = self.program.constants[id]
-                        .parse::<i64>()
-                        .map_err(|_| self.error("invalid integer constant"))?;
-                    self.push(Value::Int(n))?;
-                }
-                Op::Text => {
-                    let t = self.constant_text(id)?;
-                    self.push(t)?;
-                }
-                Op::True => self.push(Value::Bool(true))?,
-                Op::False => self.push(Value::Bool(false))?,
-                Op::Unit => self.push(Value::Unit)?,
-                Op::List => {
-                    if id > self.stack.len() - self.floor {
-                        return Err(self.error("invalid bytecode: list operand stack underflow"));
-                    }
-                    let values = self.stack.split_off(self.stack.len() - id);
-                    let v = self.list(values)?;
-                    self.push(v)?;
-                }
-                Op::Index => {
-                    let index = self.pop()?;
-                    let value = self.pop()?;
-                    let out = self.index(value, index)?;
-                    self.push(out)?;
-                }
-                Op::Load => {
-                    let name = &self.program.constants[id];
-                    let e = self
-                        .find(env, name)?
-                        .ok_or_else(|| self.error("undefined name"))?;
-                    let v = self.environments[e].bindings[name].value.clone();
-                    self.push(v)?;
-                }
-                Op::Let | Op::Var => {
-                    let v = self.pop()?;
-                    self.define(env, &self.program.constants[id], v, i.op == Op::Var)?;
-                }
-                Op::Set => {
-                    let name = &self.program.constants[id];
-                    let e = self
-                        .find(env, name)?
-                        .ok_or_else(|| self.error("undefined name"))?;
-                    if !self.environments[e].bindings[name].mutable {
-                        return Err(self.error("cannot assign to immutable binding"));
-                    }
-                    let v = self.peek()?;
-                    self.environments[e]
-                        .bindings
-                        .get_mut(name)
-                        .expect("resolved binding")
-                        .value = v;
-                }
-                Op::Pop => {
-                    self.pop()?;
-                }
-                Op::Enter => env = self.environment(Some(env))?,
-                Op::Leave => {
-                    if env == initial {
-                        return Err(self.error("invalid bytecode: scope underflow"));
-                    }
-                    let old = env;
-                    env = self.environments[env]
-                        .parent
-                        .ok_or_else(|| self.error("invalid bytecode: scope underflow"))?;
-                    self.release_environment(old);
-                }
-                Op::Neg => {
-                    let v = self.pop()?;
-                    let n = if let Value::Int(n) = v {
-                        n
-                    } else {
-                        return Err(self.error("operator requires integer operands"));
-                    };
-                    self.push(Value::Int(
-                        n.checked_neg()
-                            .ok_or_else(|| self.error("integer overflow"))?,
-                    ))?;
-                }
-                Op::Not => {
-                    let v = self.pop()?;
-                    let b = self.boolean(v)?;
-                    self.push(Value::Bool(!b))?;
-                }
-                Op::Boolean => {
-                    self.boolean(self.peek()?)?;
-                }
-                Op::Add
-                | Op::Sub
-                | Op::Mul
-                | Op::Div
-                | Op::Mod
-                | Op::Eq
-                | Op::Ne
-                | Op::Lt
-                | Op::Le
-                | Op::Gt
-                | Op::Ge => {
-                    let b = self.pop()?;
-                    let a = self.pop()?;
-                    let v = self.binary(i.op, a, b)?;
-                    self.push(v)?;
-                }
-                Op::Jump => pc = id,
-                Op::JumpFalse => {
-                    let v = self.pop()?;
-                    if !self.boolean(v)? {
-                        pc = id
-                    }
-                }
-                Op::And | Op::Or => {
-                    let b = self.boolean(self.peek()?)?;
-                    if (i.op == Op::And && !b) || (i.op == Op::Or && b) {
-                        pc = id
-                    } else {
-                        self.pop()?;
-                    }
-                }
-                Op::Function => {
-                    self.capture_environment(env);
-                    self.charge(32)?;
-                    let c = self.closures.len();
-                    self.closures.push(Closure {
-                        function: id,
-                        environment: env,
-                    });
-                    self.define(
-                        env,
-                        &self.program.constants[self.program.functions[id].name],
-                        Value::Function(c),
-                        false,
-                    )?;
-                }
-                Op::Call => {
-                    if id >= self.stack.len() - self.floor {
-                        return Err(self.error("invalid bytecode: operand stack underflow"));
-                    }
-                    let args = self.stack.split_off(self.stack.len() - id);
-                    let target = self.pop()?;
-                    let out = self.call(target, &args)?;
-                    self.current = i;
-                    self.push(out)?;
-                }
-                Op::Return => {
-                    if !in_function {
-                        return Err(self.error("invalid bytecode: return outside function"));
-                    }
-                    let v = self.pop()?;
-                    return Ok(v);
-                }
-                Op::Halt => {
-                    if in_function || self.stack.len() != base || env != initial {
-                        return Err(self.error("invalid bytecode: unbalanced termination"));
-                    }
-                    return Ok(Value::Unit);
-                }
-                Op::Import => {
-                    self.load_module(id)?;
-                    self.current = i;
-                    self.push(Value::Module(id))?;
-                }
-                Op::Member => {
-                    let v = self.pop()?;
-                    let m = if let Value::Module(m) = v {
-                        m
-                    } else {
-                        return Err(self.error("member access requires a module"));
-                    };
-                    let name = &self.program.constants[id];
-                    let e =
-                        self.modules[m].ok_or_else(|| self.error("module is not initialized"))?;
-                    let b = self.environments[e]
-                        .bindings
-                        .get(name)
-                        .filter(|b| b.exported)
-                        .ok_or_else(|| {
-                            self.error("module member is not exported or does not exist")
-                        })?;
-                    self.push(b.value.clone())?;
-                }
-                Op::Export => {
-                    if in_function || self.modules[i.module] != Some(env) {
-                        return Err(self.error("invalid bytecode: export outside module scope"));
-                    }
-                    let name = &self.program.constants[id];
-                    let e = self
-                        .find(env, name)?
-                        .ok_or_else(|| self.error("cannot export an undefined name"))?;
-                    self.environments[e]
-                        .bindings
-                        .get_mut(name)
-                        .expect("resolved binding")
-                        .exported = true;
-                }
-            }
-        })();
-
-        // Restore the caller boundary on success and failure, including early
-        // returns from nested scopes. Captured environments remain available.
-
-        while env != initial {
-            let old = env;
-            match self.environments[old].parent {
-                Some(parent) => env = parent,
-                None => break,
-            }
-            self.release_environment(old);
-        }
-        self.stack.truncate(base);
-        self.floor = saved_floor;
-        result
-    }
-    fn load_module(&mut self, m: usize) -> Outcome<usize> {
-        if self.states[m] == 1 {
-            return Err(self.error("cyclic module initialization"));
-        }
-        if self.states[m] == 2 {
-            return self.modules[m].ok_or_else(|| self.error("module is not initialized"));
+    /// Prepare a module to run, or return nothing when it has already run.
+    #[inline(never)]
+    pub(crate) fn begin_module(&mut self, m: usize) -> Outcome<Option<Position>> {
+        match self.states[m] {
+            0 => {}
+            1 => return Err(self.error("cyclic module initialization")),
+            _ => return Ok(None),
         }
         self.states[m] = 1;
         let global = self.environment(None)?;
+        self.environments[global].bindings =
+            Scope::dense(self.program.constants.len() + BUILTINS.len());
         self.modules[m] = Some(global);
-        for (id, (name, _)) in BUILTINS.iter().enumerate() {
-            self.define(global, name, Value::Builtin(id), false)?;
+        for id in 0..BUILTINS.len() {
+            self.define(global, self.builtin_names[id], Value::Builtin(id), false)?;
         }
-        self.execute(self.program.modules[m].entry, global, false)?;
+        Ok(Some(Position {
+            pc: self.program.modules[m].entry,
+            env: global,
+            initial: global,
+        }))
+    }
+    pub(crate) fn finish_module(&mut self, m: usize) {
         self.states[m] = 2;
-        Ok(global)
+    }
+    pub(crate) fn load_module(&mut self, m: usize) -> Outcome<usize> {
+        if let Some(start) = self.begin_module(m)? {
+            self.run(start, Resume::Load(m))?;
+        }
+        self.modules[m].ok_or_else(|| self.error("module is not initialized"))
+    }
+    fn global(&self, module: usize, name: &str) -> Option<Value> {
+        let name = *self.lookup.get(name)?;
+        self.environments[module]
+            .bindings
+            .get(name)
+            .map(|binding| binding.value.clone())
+    }
+}
+pub(crate) fn place<T>(arena: &mut Vec<T>, free: &mut Vec<usize>, value: T) -> usize {
+    if let Some(id) = free.pop() {
+        arena[id] = value;
+        id
+    } else {
+        arena.push(value);
+        arena.len() - 1
     }
 }
 fn builtin_group(id: usize) -> usize {
@@ -688,28 +684,55 @@ fn builtin_group(id: usize) -> usize {
         5
     }
 }
+// Loaded bytecode may repeat a constant; equal text must share one name ID.
+// Returns the lookup table, then the IDs of all constants and of all builtins.
+pub(crate) fn name_ids(p: &Program) -> (HashMap<&str, usize>, Vec<usize>, Vec<usize>) {
+    let mut lookup: HashMap<&str, usize> = HashMap::with_capacity(p.constants.len());
+    let names = p
+        .constants
+        .iter()
+        .enumerate()
+        .map(|(id, text)| *lookup.entry(text).or_insert(id))
+        .collect::<Vec<_>>();
+    let builtin_names = BUILTINS
+        .iter()
+        .enumerate()
+        .map(|(id, (name, _))| *lookup.entry(name).or_insert(p.constants.len() + id))
+        .collect::<Vec<_>>();
+    (lookup, names, builtin_names)
+}
 pub(crate) fn machine(p: &Program) -> Machine<'_> {
+    let (lookup, names, builtin_names) = name_ids(p);
     Machine {
         program: p,
-        current: Instruction {
-            op: Op::Halt,
-            operand: 0,
-            line: 1,
-            column: 1,
-            module: 0,
-        },
+        at: usize::MAX,
+        actions: decode(p, &names, &builtin_names),
         budget: Budget::default(),
         stack: Vec::new(),
+        buffer: String::new(),
         floor: 0,
         calls: 0,
         steps: 0,
         step_limit: 1_000_000,
         call_limit: 128,
-        collection_limit: COLLECTION_LIMIT,
+        text_limit: EMBEDDED_TEXT_LIMIT,
+        collection_limit: EMBEDDED_COLLECTION_LIMIT,
+        collect_at: usize::MAX,
+        #[cfg(test)]
+        collect_always: false,
+        frames: Vec::new(),
+        tasks: Scheduler::default(),
         environments: Vec::new(),
         closures: Vec::new(),
         free_environments: Vec::new(),
+        free_closures: Vec::new(),
+        free_lists: Vec::new(),
+        free_maps: Vec::new(),
+        free_results: Vec::new(),
         constants: vec![None; p.constants.len()],
+        names,
+        lookup,
+        builtin_names,
         arguments: Vec::new(),
         modules: vec![None; p.modules.len()],
         states: vec![0; p.modules.len()],
@@ -717,11 +740,45 @@ pub(crate) fn machine(p: &Program) -> Machine<'_> {
         maps: Vec::new(),
         results: Vec::new(),
         sockets: Vec::new(),
+        free_sockets: Vec::new(),
+        input_ahead: 0,
     }
 }
 
-// Compiler generation uses a finite, isolated budget. Application execution
-// retains the ordinary constructor and resource limits above.
+// Embedded compiler requests keep the finite, uncollected profiles above and
+// below, so compilation stays deterministic. Applications run without an
+// instruction ceiling and reclaim storage; hosts may impose explicit limits.
+
+const APPLICATION_MEMORY_MIB: usize = 1024;
+const APPLICATION_CALL_LIMIT: usize = 2048;
+
+fn host_limit(name: &str) -> Result<Option<usize>, String> {
+    match std::env::var(name) {
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Ok(text) => match text.parse::<usize>() {
+            Ok(value) if value > 0 => Ok(Some(value)),
+            _ => Err(format!("{name} must be a positive integer")),
+        },
+        Err(_) => Err(format!("{name} must be a positive integer")),
+    }
+}
+
+fn application_machine(p: &Program) -> Outcome<Machine<'_>> {
+    let mut m = machine(p);
+    let steps = host_limit("KELORIN_STEP_LIMIT").map_err(|e| m.error(e))?;
+    let memory = host_limit("KELORIN_MEMORY_LIMIT_MIB")
+        .map_err(|e| m.error(e))?
+        .unwrap_or(APPLICATION_MEMORY_MIB)
+        .checked_mul(1024 * 1024)
+        .ok_or_else(|| m.error("KELORIN_MEMORY_LIMIT_MIB is too large"))?;
+    m.step_limit = steps.unwrap_or(usize::MAX);
+    m.call_limit = APPLICATION_CALL_LIMIT;
+    m.text_limit = APPLICATION_TEXT_LIMIT;
+    m.collection_limit = APPLICATION_COLLECTION_LIMIT;
+    m.budget = Budget::with_limit(memory);
+    m.enable_collection();
+    Ok(m)
+}
 
 pub(crate) fn compiler_machine(p: &Program) -> Machine<'_> {
     let mut value = machine(p);
@@ -734,10 +791,7 @@ pub(crate) fn compiler_machine(p: &Program) -> Machine<'_> {
 
 pub(crate) fn entry_function(m: &mut Machine<'_>, name: &str) -> Outcome<Value> {
     let global = m.load_module(0)?;
-    m.environments[global]
-        .bindings
-        .get(name)
-        .map(|b| b.value.clone())
+    m.global(global, name)
         .ok_or_else(|| m.error("compiler entry function is missing"))
 }
 
@@ -746,7 +800,7 @@ pub fn run(p: &Program) -> Outcome<()> {
 }
 
 pub fn run_with_arguments(p: &Program, arguments: &[String]) -> Outcome<()> {
-    let mut m = machine(p);
+    let mut m = application_machine(p)?;
     if arguments.len() > 256
         || arguments.iter().any(|a| a.len() > 4096 || a.contains('\0'))
         || arguments.iter().map(String::len).sum::<usize>() > 65536
@@ -755,11 +809,8 @@ pub fn run_with_arguments(p: &Program, arguments: &[String]) -> Outcome<()> {
     }
     m.arguments = arguments.to_vec();
     let global = m.load_module(0)?;
-    if let Some(b) = m.environments[global].bindings.get("main") {
-        if let Value::Function(_) = b.value {
-            let target = b.value.clone();
-            m.call(target, &[])?;
-        }
+    if let Some(target @ Value::Function(_)) = m.global(global, "main") {
+        m.call(target, &[])?;
     }
     io::stdout().flush().map_err(|_| m.error("output failed"))?;
     Ok(())

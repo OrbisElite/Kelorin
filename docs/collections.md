@@ -3,8 +3,8 @@
 © Orbis Elite, Inc.
 
 Compiler 0.2.0 introduces list and map values, indexing, thirteen data built-ins,
-and seven reusable algorithms written in Kelorin. This is a bounded development
-library, not a complete application platform. Source execution and saved-bytecode
+and reusable algorithms written in Kelorin. The [standard library](standard-library.md)
+reference covers every module and its limits. Source execution and saved-bytecode
 execution use the same implementation.
 
 ## Lists and reference identity
@@ -28,7 +28,7 @@ in `[0, length(list))`; negative indices never wrap. A literal contains at most
 immutable. Passing, returning, exporting, or assigning a collection shares the
 same object. Equality compares identity, not deep contents. Two separately
 created empty lists are not equal. Self-references are allowed and remain bounded
-by the arena allocation policy. `print` uses `<list>` or `<map>` rather than
+by the memory limit. `print` uses `<list>` or `<map>` rather than
 recursively traversing possibly cyclic values.
 
 `value[index]` reads a list item, a text scalar, or a map entry. Postfix operations
@@ -91,21 +91,23 @@ not normalize, case-fold, parse structured formats, or split grapheme clusters.
 
 ## Resource and memory policy
 
-A list or map may hold at most 65,536 items/entries. A text value remains limited
-to 65,536 UTF-8 bytes. The Rust engine applies a cumulative 128 MiB allocation-work budget; it is not
-an RSS cap. Lists and maps retain arena identity. Map enumeration preserves
+A list or map may hold at most 16,777,216 items/entries, and a text value at most
+64 MiB of UTF-8. Applications have a 1 GiB default memory limit that can stop a
+program before it reaches these ceilings. Embedded compiler requests keep 65,536
+for both. Unreachable collections are reclaimed, including cycles. Map enumeration preserves
 insertion order while removed-entry slots can be compacted. Shared immutable
 text can be released when no longer referenced. The exact resource-exhaustion
 point differs from the C reference. See `bootstrap-migration.md`.
 
 Native built-ins perform bounded loops, but the VM instruction counter does not
 charge each native iteration separately. These limits are not a hostile-code
-sandbox or a long-running-service guarantee. Collection cycles are not serialized:
+sandbox. Collection cycles are not serialized:
 bytecode stores the instructions that create runtime values.
 
 ## Library modules written in Kelorin
 
-`library/collections.kn` exports:
+`library/collections.kn` also sorts, searches, and provides queues and sets; see the
+[standard library](standard-library.md) reference. Its callback functions are:
 
 - `copy_values(list)`: shallow copy of the outer list.
 - `map_values(list, transform)`: apply a one-argument function to each item.
@@ -118,10 +120,9 @@ Appending to or replacing items in the original list during a callback does not
 change the sequence being traversed. Nested references remain shared. Empty fold
 returns the initial accumulator. Empty map/filter return a new empty list.
 
-`library/text.kn` exports `split_nonempty(text, separator)`,
-`starts_with(text, prefix)`, and `ends_with(text, suffix)`. The first removes empty
-parts from `text_split`; the latter two use scalar slices and exact comparison.
-Empty prefixes and suffixes match. An overlong prefix or suffix does not match.
+`library/text.kn` searches, splits, trims, pads, and classifies text. Its `split`
+matches `text_split` and also works in native programs. Empty prefixes and suffixes
+match; an overlong prefix or suffix does not.
 There is no automatic library search path yet: use relative imports.
 
 These modules use assertions for input contract checks. Callback arity and return

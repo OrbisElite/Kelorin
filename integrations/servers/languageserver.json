@@ -1,0 +1,10 @@
+{
+  "languageserver": {
+    "kelorin": {
+      "command": "kelorin",
+      "args": ["lsp"],
+      "filetypes": ["kelorin"],
+      "rootPatterns": ["kelorin.project", ".git/"]
+    }
+  }
+}

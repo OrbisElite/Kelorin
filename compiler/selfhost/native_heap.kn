@@ -1,0 +1,478 @@
+// ==========================================================================
+// KELORIN / Native heap
+//
+// File     : compiler/selfhost/native_heap.kn
+// Purpose  : Reserve address space and allocate cells, spans, and value boxes.
+// Contract : Collection runs only inside allocation; cells never move.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+// One reservation holds the blocks, two bitmaps, and a block table. Pages take
+// memory only when touched, so the heap grows on demand up to its limit.
+//
+// A block is 32 KiB. It is free, holds cells of one class, or belongs to a span
+// for a larger object. Each 16-byte granule has one bit in both bitmaps. The
+// cell map records allocated cells; the collector builds the next one.
+//
+// A table entry is a code and a link. Codes 1 to 41 are cell classes linked by
+// next block plus one, 64 starts a span with its length, and 65 continues the
+// span that starts at its link.
+//
+// Allocation takes cells between a cursor and an end, which together form one
+// run of free cells. A refill finds the next run, collecting first when enough
+// storage has been handed out since the previous collection.
+
+let registers = ["%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "%rbp", "%r8",
+    "%r9", "%r10", "%r11", "%r12", "%r13", "%r14", "%r15"];
+
+// Every register is preserved, and saved words are roots while collecting.
+
+fn save() {
+    var text = "";
+    var i = 0;
+    while (i < length(registers)) { text = text + "    pushq " + registers[i] + "\n"; i = i + 1; }
+    return text + text_join([
+        "    movq %rsp, %rbp",
+        "    movq Lkn_heap_base(%rip), %rbx",
+        "    movq Lkn_heap_cells(%rip), %r12",
+        "    movq Lkn_heap_marks(%rip), %r13",
+        "    movq Lkn_heap_table(%rip), %r14"
+    ], "\n");
+}
+
+fn restore() {
+    var text = "    movq %rbp, %rsp";
+    var i = length(registers);
+    while (i > 0) { i = i - 1; text = text + "\n    popq " + registers[i]; }
+    return text + "\n    ret";
+}
+
+// Record fields: cursor, end, cell bytes, kind, next granule, last granule,
+// next block plus one, and the granules that whole cells cover in a block.
+
+fn record(s, granules, kind) {
+    let covered = 2048 / granules * granules;
+    out.emit(s, "    .quad 0, 0, " + out.decimal(granules * 16) + ", " + out.decimal(kind)
+        + ", 0, 0, 0, " + out.decimal(covered));
+}
+
+// Untyped cells grow by one granule to 128 bytes, then in four steps for each
+// doubling to 16 KiB. The other classes hold values the collector can trace.
+
+fn classes(s) {
+    out.emit(s, "Lkn_classes:");
+    var granules = 1;
+    while (granules <= 8) { record(s, granules, 0); granules = granules + 1; }
+    var step = 2;
+    while (step <= 128) {
+        granules = 5;
+        while (granules <= 8) { record(s, granules * step, 0); granules = granules + 1; }
+        step = step * 2;
+    }
+    out.emit(s, "Lkn_class_box:");
+    record(s, 1, 1);
+    out.emit(s, "Lkn_class_list:");
+    record(s, 2, 2);
+    out.emit(s, "Lkn_class_map:");
+    record(s, 3, 3);
+    out.emit(s, "Lkn_class_result:");
+    record(s, 2, 4);
+    out.emit(s, "Lkn_class_task:");
+    record(s, 12, 5);
+}
+
+fn allocation(s) {
+    out.emit(s, text_join([
+        ".text",
+        "Lkn_allocate:",
+        "    addq $15, %rdi",
+        "    jc Lkn_memory",
+        "    shrq $4, %rdi",
+        "    leaq -1(%rdi), %rdx",
+        "    cmpq $8, %rdi",
+        "    ja Lkn_allocate_scaled",
+        "Lkn_allocate_class:",
+        "    shlq $6, %rdx",
+        "    leaq Lkn_classes(%rip), %rcx",
+        "    addq %rcx, %rdx",
+        "Lkn_allocate_cell:",
+        "    movq (%rdx), %rax",
+        "    movq 16(%rdx), %rcx",
+        "    addq %rax, %rcx",
+        "    cmpq 8(%rdx), %rcx",
+        "    ja Lkn_allocate_refill",
+        "    movq %rcx, (%rdx)",
+        "    ret",
+        "Lkn_allocate_refill:",
+        "    call Lkn_heap_refill",
+        "    jmp Lkn_allocate_cell",
+        "Lkn_allocate_scaled:",
+        "    cmpq $1024, %rdi",
+        "    ja Lkn_heap_span",
+        "    bsrq %rdx, %rax",
+        "    leaq -2(%rax), %rcx",
+        "    shrq %cl, %rdx",
+        "    leaq -8(%rdx,%rax,4), %rdx",
+        "    jmp Lkn_allocate_class",
+        "",
+        "Lkn_box:",
+        "    movq Lkn_class_box(%rip), %rax",
+        "    leaq 16(%rax), %rcx",
+        "    cmpq Lkn_class_box+8(%rip), %rcx",
+        "    ja Lkn_box_refill",
+        "    movq %rcx, Lkn_class_box(%rip)",
+        "    movq %rsi, (%rax)",
+        "    movq %rdi, 8(%rax)",
+        "    ret",
+        "Lkn_box_refill:",
+        "    leaq Lkn_class_box(%rip), %rdx",
+        "    call Lkn_heap_refill",
+        "    jmp Lkn_box",
+        "",
+        "Lkn_list_new:",
+        "    leaq Lkn_class_list(%rip), %rdx",
+        "    call Lkn_allocate_cell",
+        "    movq $0, (%rax)",
+        "    movq $0, 8(%rax)",
+        "    movq $0, 16(%rax)",
+        "    ret",
+        "",
+        "Lkn_map_new:",
+        "    leaq Lkn_class_map(%rip), %rdx",
+        "    call Lkn_allocate_cell",
+        "    movq $0, (%rax)",
+        "    movq $0, 8(%rax)",
+        "    movq $0, 16(%rax)",
+        "    movq $0, 32(%rax)",
+        "    ret"
+    ], "\n"));
+}
+
+// Refill the class in rdx with at least one free cell. The word below rbp tells
+// whether this request already collected; a second collection cannot help.
+
+fn refill(s) {
+    out.emit(s, "\nLkn_heap_refill:\n" + save());
+    out.emit(s, text_join([
+        "    movq %rdx, %r15",
+        "    pushq $0",
+        "    cmpq $0, Lkn_heap_stress(%rip)",
+        "    jne Lkn_refill_collect",
+        "    cmpq $0, Lkn_heap_credit(%rip)",
+        "    jg Lkn_refill_search",
+        "Lkn_refill_collect:",
+        "    movq $1, -8(%rbp)",
+        "    call Lkn_collect",
+        "Lkn_refill_search:",
+        "    movq 32(%r15), %rcx",
+        "    movq 16(%r15), %r8",
+        "    shrq $4, %r8",
+        "Lkn_refill_cell:",
+        "    leaq (%rcx,%r8), %r9",
+        "    cmpq 40(%r15), %r9",
+        "    ja Lkn_refill_block",
+        "    movq %rcx, %rax",
+        "    shrq $6, %rax",
+        "    movq (%r12,%rax,8), %rax",
+        "    btq %rcx, %rax",
+        "    jnc Lkn_refill_extend",
+        "    movq %r9, %rcx",
+        "    jmp Lkn_refill_cell",
+        "Lkn_refill_extend:",
+        "    leaq (%r9,%r8), %r10",
+        "    cmpq 40(%r15), %r10",
+        "    ja Lkn_refill_take",
+        "    movq %r9, %rax",
+        "    shrq $6, %rax",
+        "    movq (%r12,%rax,8), %rax",
+        "    btq %r9, %rax",
+        "    jc Lkn_refill_take",
+        "    movq %r10, %r9",
+        "    jmp Lkn_refill_extend",
+        "Lkn_refill_take:",
+        "    cmpq $0, Lkn_heap_stress(%rip)",
+        "    je Lkn_refill_install",
+        "    leaq (%rcx,%r8), %r9",
+        "Lkn_refill_install:",
+        "    movq %r9, 32(%r15)",
+        "    movq %r9, %rax",
+        "    subq %rcx, %rax",
+        "    shlq $4, %rax",
+        "    subq %rax, Lkn_heap_credit(%rip)",
+        "    movq %rcx, %rax",
+        "    shlq $4, %rax",
+        "    addq %rbx, %rax",
+        "    movq %rax, (%r15)",
+        "    movq %r9, %rax",
+        "    shlq $4, %rax",
+        "    addq %rbx, %rax",
+        "    movq %rax, 8(%r15)",
+        "Lkn_refill_record:",
+        "    testb $63, %cl",
+        "    jnz Lkn_refill_record_one",
+        "    leaq 64(%rcx), %rax",
+        "    cmpq %r9, %rax",
+        "    ja Lkn_refill_record_one",
+        "    movq %rcx, %rdx",
+        "    shrq $6, %rdx",
+        "    movq $-1, (%r12,%rdx,8)",
+        "    movq %rax, %rcx",
+        "    jmp Lkn_refill_record_next",
+        "Lkn_refill_record_one:",
+        "    movq %rcx, %rdx",
+        "    shrq $6, %rdx",
+        "    movq (%r12,%rdx,8), %rax",
+        "    btsq %rcx, %rax",
+        "    movq %rax, (%r12,%rdx,8)",
+        "    incq %rcx",
+        "Lkn_refill_record_next:",
+        "    cmpq %r9, %rcx",
+        "    jb Lkn_refill_record"
+    ], "\n") + "\n" + restore());
+    out.emit(s, text_join([
+        "Lkn_refill_block:",
+        "    movq 48(%r15), %rax",
+        "    testq %rax, %rax",
+        "    jz Lkn_refill_fresh",
+        "    decq %rax",
+        "    movl 4(%r14,%rax,8), %ecx",
+        "    movq %rcx, 48(%r15)",
+        "    shlq $11, %rax",
+        "    movq %rax, 32(%r15)",
+        "    addq 56(%r15), %rax",
+        "    movq %rax, 40(%r15)",
+        "    jmp Lkn_refill_search",
+        "Lkn_refill_fresh:",
+        "    movq $1, %rdi",
+        "    leaq Lkn_heap_single(%rip), %rdx",
+        "    call Lkn_heap_find",
+        "    testq %rax, %rax",
+        "    js Lkn_refill_full",
+        "    incq Lkn_heap_used(%rip)",
+        "    leaq Lkn_classes(%rip), %rcx",
+        "    movq %r15, %rdx",
+        "    subq %rcx, %rdx",
+        "    shrq $6, %rdx",
+        "    incq %rdx",
+        "    movq %rdx, (%r14,%rax,8)",
+        "    movq %rax, %rcx",
+        "    shlq $11, %rcx",
+        "    movq %rcx, %r9",
+        "    addq 56(%r15), %r9",
+        "    movq %r9, 40(%r15)",
+        "    movq 16(%r15), %r8",
+        "    shrq $4, %r8",
+        "    jmp Lkn_refill_take",
+        "Lkn_refill_full:",
+        "    movq $1, %rdi",
+        "    call Lkn_heap_relieve",
+        "    jmp Lkn_refill_search"
+    ], "\n"));
+}
+
+// Collect for a request of rdi blocks that did not fit. Requiring a little free
+// space afterwards avoids collecting again for almost every later request.
+
+fn relief(s) {
+    out.emit(s, text_join([
+        "",
+        "Lkn_heap_relieve:",
+        "    cmpq $0, -8(%rbp)",
+        "    jne Lkn_memory",
+        "    movq $1, -8(%rbp)",
+        "    pushq %rdi",
+        "    call Lkn_collect",
+        "    popq %rdi",
+        "    movq Lkn_heap_limit(%rip), %rax",
+        "    movq %rax, %rcx",
+        "    shrq $6, %rcx",
+        "    subq %rcx, %rax",
+        "    subq Lkn_heap_used(%rip), %rax",
+        "    jb Lkn_memory",
+        "    cmpq %rdi, %rax",
+        "    jb Lkn_memory",
+        "    ret"
+    ], "\n"));
+}
+
+// Find rdi adjacent free blocks from the cursor at rdx; a negative result means
+// that none fit. No block becomes free between collections, so a cursor never
+// has to look back.
+
+fn search(s) {
+    out.emit(s, text_join([
+        "",
+        "Lkn_heap_find:",
+        "    movq Lkn_heap_used(%rip), %rax",
+        "    addq %rdi, %rax",
+        "    cmpq Lkn_heap_limit(%rip), %rax",
+        "    ja Lkn_find_none",
+        "    movq (%rdx), %rsi",
+        "Lkn_find_start:",
+        "    xorl %ecx, %ecx",
+        "Lkn_find_next:",
+        "    leaq (%rsi,%rcx), %rax",
+        "    cmpq Lkn_heap_top(%rip), %rax",
+        "    jae Lkn_find_grow",
+        "    movl (%r14,%rax,8), %r8d",
+        "    testl %r8d, %r8d",
+        "    jnz Lkn_find_occupied",
+        "    incq %rcx",
+        "    cmpq %rdi, %rcx",
+        "    jb Lkn_find_next",
+        "Lkn_find_done:",
+        "    movq %rsi, %rax",
+        "    addq %rdi, %rsi",
+        "    movq %rsi, (%rdx)",
+        "    ret",
+        "Lkn_find_occupied:",
+        "    leaq 1(%rax), %rsi",
+        "    cmpl $64, %r8d",
+        "    jne Lkn_find_start",
+        "    movl 4(%r14,%rax,8), %esi",
+        "    addq %rax, %rsi",
+        "    jmp Lkn_find_start",
+        "Lkn_find_grow:",
+        "    leaq (%rsi,%rdi), %rax",
+        "    cmpq Lkn_heap_reserve(%rip), %rax",
+        "    ja Lkn_find_none",
+        "    movq %rax, Lkn_heap_top(%rip)",
+        "    shlq $15, %rax",
+        "    movq %rax, Lkn_heap_size(%rip)",
+        "    jmp Lkn_find_done",
+        "Lkn_find_none:",
+        "    movq $-1, %rax",
+        "    ret"
+    ], "\n"));
+}
+
+// Objects above 16 KiB take whole blocks. The granule count arrives in rdi.
+
+fn spans(s) {
+    out.emit(s, "\nLkn_heap_span:\n" + save());
+    out.emit(s, text_join([
+        "    leaq 2047(%rdi), %r15",
+        "    shrq $11, %r15",
+        "    pushq $0",
+        "    cmpq $0, Lkn_heap_stress(%rip)",
+        "    jne Lkn_span_collect",
+        "    movq %r15, %rax",
+        "    shlq $15, %rax",
+        "    cmpq Lkn_heap_credit(%rip), %rax",
+        "    jle Lkn_span_search",
+        "Lkn_span_collect:",
+        "    movq $1, -8(%rbp)",
+        "    call Lkn_collect",
+        "Lkn_span_search:",
+        "    movq %r15, %rdi",
+        "    leaq Lkn_heap_wide(%rip), %rdx",
+        "    call Lkn_heap_find",
+        "    testq %rax, %rax",
+        "    jns Lkn_span_found",
+        "    movq %r15, %rdi",
+        "    call Lkn_heap_relieve",
+        "    jmp Lkn_span_search",
+        "Lkn_span_found:",
+        "    addq %r15, Lkn_heap_used(%rip)",
+        "    movq %r15, %rcx",
+        "    shlq $15, %rcx",
+        "    subq %rcx, Lkn_heap_credit(%rip)",
+        "    movl $64, (%r14,%rax,8)",
+        "    movl %r15d, 4(%r14,%rax,8)",
+        "    movq %rax, %rcx",
+        "Lkn_span_continue:",
+        "    decq %r15",
+        "    jz Lkn_span_ready",
+        "    incq %rcx",
+        "    movl $65, (%r14,%rcx,8)",
+        "    movl %eax, 4(%r14,%rcx,8)",
+        "    jmp Lkn_span_continue",
+        "Lkn_span_ready:",
+        "    shlq $15, %rax",
+        "    addq %rbx, %rax",
+        "    movq %rax, 112(%rbp)"
+    ], "\n") + "\n" + restore());
+}
+
+// The reservation is four times the limit so that spans still find adjacent
+// blocks. A host that refuses it receives smaller requests. The count of
+// limit blocks arrives in rdi.
+
+fn reservation(s) {
+    var flags = "16418";
+    if (s["prefix"] == "_") { flags = "4162"; }
+    out.emit(s, text_join([
+        "",
+        "Lkn_heap_open:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $16, %rsp",
+        "    movq %rdi, Lkn_heap_limit(%rip)",
+        "    shlq $2, %rdi",
+        "    movq %rdi, -8(%rbp)",
+        "Lkn_heap_open_try:",
+        "    imulq $33288, -8(%rbp), %rsi",
+        "    addq $32768, %rsi",
+        "    xorl %edi, %edi",
+        "    movl $3, %edx",
+        "    movl $" + flags + ", %ecx",
+        "    movq $-1, %r8",
+        "    xorl %r9d, %r9d",
+        "    call " + s["prefix"] + "mmap",
+        "    cmpq $-1, %rax",
+        "    jne Lkn_heap_open_ready",
+        "    shrq $1, -8(%rbp)",
+        "    cmpq $32, -8(%rbp)",
+        "    jb Lkn_memory",
+        "    jmp Lkn_heap_open_try",
+        "Lkn_heap_open_ready:",
+        "    addq $32767, %rax",
+        "    andq $-32768, %rax",
+        "    movq %rax, Lkn_heap_base(%rip)",
+        "    movq -8(%rbp), %rcx",
+        "    movq %rcx, Lkn_heap_reserve(%rip)",
+        "    cmpq Lkn_heap_limit(%rip), %rcx",
+        "    jae Lkn_heap_open_place",
+        "    movq %rcx, Lkn_heap_limit(%rip)",
+        "Lkn_heap_open_place:",
+        "    movq %rcx, %rdx",
+        "    shlq $15, %rdx",
+        "    addq %rdx, %rax",
+        "    movq %rax, Lkn_heap_cells(%rip)",
+        "    shlq $8, %rcx",
+        "    addq %rcx, %rax",
+        "    movq %rax, Lkn_heap_marks(%rip)",
+        "    addq %rcx, %rax",
+        "    movq %rax, Lkn_heap_table(%rip)",
+        "    leave",
+        "    ret"
+    ], "\n"));
+}
+
+// Lkn_heap_stress stays zero in every emitted program. Tests set it in the
+// assembly text to collect at each allocation.
+
+fn storage(s) {
+    out.emit(s, ".data\n.p2align 3");
+    let names = ["base", "size", "top", "reserve", "used", "limit", "cells", "marks",
+        "table", "single", "wide", "stress"];
+    var i = 0;
+    while (i < length(names)) { out.emit(s, "Lkn_heap_" + names[i] + ": .quad 0"); i = i + 1; }
+    let step = out.decimal(s["heap_step"]);
+    out.emit(s, "Lkn_stack_base: .quad 0\nLkn_heap_step: .quad " + step
+        + "\nLkn_heap_credit: .quad " + step);
+    classes(s);
+}
+
+export fn emit(s) {
+    allocation(s);
+    refill(s);
+    relief(s);
+    search(s);
+    spans(s);
+    reservation(s);
+    storage(s);
+}

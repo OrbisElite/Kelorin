@@ -1,48 +1,94 @@
 {
   "Main function": {
     "prefix": "main",
-    "body": [
-      "fn main() {",
-      "    ${0}",
-      "}"
-    ],
+    "body": ["fn main() {", "    ${0}", "}"],
     "description": "Program entry point"
   },
   "Function": {
     "prefix": "fn",
-    "body": [
-      "fn ${1:name}(${2}) {",
-      "    ${0}",
-      "}"
-    ],
+    "body": ["fn ${1:name}(${2}) {", "    ${0}", "}"],
     "description": "Named function"
   },
-  "Print": {
-    "prefix": "print",
-    "body": [
-      "print(${1:value});"
-    ],
-    "description": "Print a value"
-  },
-  "List": {
-    "prefix": "list",
-    "body": [
-      "let ${1:values} = [${0}];"
-    ],
-    "description": "Create a list"
-  },
-  "Map": {
-    "prefix": "map",
-    "body": [
-      "let ${1:entries} = map();"
-    ],
-    "description": "Create a text-key map"
+  "Exported function": {
+    "prefix": "export",
+    "body": ["export fn ${1:name}(${2}) {", "    ${0}", "}"],
+    "description": "Function that importing files can call"
   },
   "Import": {
     "prefix": "import",
+    "body": ["import \"${1:module}.kn\" as ${2:module};"],
+    "description": "Import a file relative to this one"
+  },
+  "Immutable binding": {
+    "prefix": "let",
+    "body": ["let ${1:name} = ${2:0};"],
+    "description": "Binding that cannot be reassigned"
+  },
+  "Mutable binding": {
+    "prefix": "var",
+    "body": ["var ${1:name} = ${2:0};"],
+    "description": "Binding that can be reassigned"
+  },
+  "If": {
+    "prefix": "if",
+    "body": ["if (${1:true}) {", "    ${0}", "}"],
+    "description": "Run a block when a condition is true"
+  },
+  "If else": {
+    "prefix": "ifelse",
+    "body": ["if (${1:true}) {", "    ${2}", "} else {", "    ${0}", "}"],
+    "description": "Choose between two blocks"
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": ["while (${1:true}) {", "    ${0}", "}"],
+    "description": "Repeat while a condition is true"
+  },
+  "Counting loop": {
+    "prefix": "for",
     "body": [
-      "import \"${1:module.kn}\" as ${2:module};"
+      "for (var ${1:index} = 0; ${1:index} < ${2:10}; ${1:index} = ${1:index} + 1) {",
+      "    ${0}",
+      "}"
     ],
-    "description": "Import a relative Kelorin module"
+    "description": "Repeat a block with a counter"
+  },
+  "List loop": {
+    "prefix": "foreach",
+    "body": [
+      "for (var ${1:index} = 0; ${1:index} < length(${2:items}); ${1:index} = ${1:index} + 1) {",
+      "    let ${3:item} = ${2:items}[${1:index}];",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Visit every item of a list"
+  },
+  "Print": {
+    "prefix": "print",
+    "body": ["print(${1:value});"],
+    "description": "Write a value and a newline"
+  },
+  "List": {
+    "prefix": "list",
+    "body": ["let ${1:values} = [${0}];"],
+    "description": "Create a list"
+  },
+  "Map literal": {
+    "prefix": "map",
+    "body": ["let ${1:entries} = {\"${2:key}\": ${3:0}};"],
+    "description": "Create a map with text keys"
+  },
+  "Handle a result": {
+    "prefix": "result",
+    "body": [
+      "let ${1:outcome} = ${2:file_read_text(\"input.txt\")};",
+      "if (result_is_ok(${1:outcome})) {",
+      "    let ${3:value} = result_value(${1:outcome});",
+      "    ${0}",
+      "} else {",
+      "    print(result_message(${1:outcome}));",
+      "}"
+    ],
+    "description": "Use the value of a result or report its error"
   }
 }

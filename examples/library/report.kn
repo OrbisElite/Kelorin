@@ -1,0 +1,54 @@
+// ==========================================================================
+// KELORIN / Sales report
+//
+// File     : examples/library/report.kn
+// Purpose  : Turn a CSV file into an aligned report and a CSV summary.
+// Contract : The optional argument is the path of a sales file.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../library/collections.kn" as collections;
+import "../../library/csv.kn" as csv;
+import "../../library/text.kn" as text;
+
+fn required(value) {
+    if (!result_is_ok(value)) {
+        stderr_write_bytes(bytes_from_text(result_message(value) + "\n"));
+        assert(false);
+    }
+    return result_value(value);
+}
+
+fn money(cents) { return to_text(cents / 100) + "." + text.pad_start(to_text(cents % 100), 2, "0"); }
+
+fn best_first(left, right) { return right[2] - left[2]; }
+
+fn main() {
+    var path = "sales.csv";
+    if (length(process_arguments()) > 0) { path = process_arguments()[0]; }
+    let records = required(csv.records(required(csv.parse(required(file_read_text(path))))));
+    let totals = {};
+    for (var index = 0; index < length(records); index = index + 1) {
+        let record = records[index];
+        let region = record["region"];
+        if (!map_has(totals, region)) { map_set(totals, region, [region, 0, 0]); }
+        let units = required(to_integer(record["units"]));
+        let row = totals[region];
+        list_set(row, 1, row[1] + units);
+        list_set(row, 2, row[2] + units * required(to_integer(record["cents"])));
+    }
+    let rows = [];
+    let regions = map_keys(totals);
+    for (var index = 0; index < length(regions); index = index + 1) { list_append(rows, totals[regions[index]]); }
+    let sorted = collections.sort_by(rows, best_first);
+    let output = [["region", "units", "revenue"]];
+    print(text.pad_end("REGION", 10, " ") + text.pad_start("UNITS", 8, " ") + text.pad_start("REVENUE", 12, " "));
+    for (var index = 0; index < length(sorted); index = index + 1) {
+        let row = sorted[index];
+        print(text.pad_end(row[0], 10, " ") + text.pad_start(to_text(row[1]), 8, " ") + text.pad_start(money(row[2]), 12, " "));
+        list_append(output, [row[0], row[1], money(row[2])]);
+    }
+    print("");
+    print(text.trim_end(csv.write(output)));
+}

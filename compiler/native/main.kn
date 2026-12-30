@@ -53,7 +53,7 @@ fn load_graph(source) {
         let source = required(file_read_text(path));
         let size = length(bytes_from_text(source));
         total = total + size;
-        if (size > 32768 || total > 262144) {
+        if (size > 32768 || total > 524288) {
             print("Native graph source limit exceeded."); assert(false);
         }
         let inspected = modules.inspect(source, path);

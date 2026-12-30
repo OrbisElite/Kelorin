@@ -4,6 +4,8 @@
 #
 # File     : tests/compatibility.sh
 # Purpose  : Compare the Rust engine with the preserved C reference.
+# Contract : The library uses syntax newer than the reference, so the corpus
+#            runs in a copy that holds the library of that time.
 # Scope    : Independent, general-purpose Kelorin development.
 #
 # © Orbis Elite, Inc.
@@ -15,6 +17,10 @@ active="$root/build/kelorin"
 reference="$root/build/kelorin-reference"
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT HUP INT TERM
+tree="$work/tree"
+mkdir "$tree"
+cp -R "$root/tests" "$root/examples" "$root/compiler" "$tree/"
+cp -R "$root/bootstrap/library" "$tree/library"
 count=0
 compare() {
  count=$((count+1))
@@ -26,7 +32,7 @@ compare() {
  "$reference" execute "$work/active-$count.kbc" > "$work/reference.out"
  cmp "$work/active.out" "$work/reference.out"
 }
-for source in "$root"/examples/*.kn "$root"/examples/modules/main.kn "$root"/examples/data/main.kn "$root"/examples/semantics/main.kn "$root"/examples/ir/main.kn "$root"/examples/compiler/main.kn; do
+for source in "$tree"/examples/*.kn "$tree"/examples/modules/main.kn "$tree"/examples/data/main.kn "$tree"/examples/semantics/main.kn "$tree"/examples/ir/main.kn "$tree"/examples/compiler/main.kn; do
  compare "$source"
 done
 cat > "$work/closures.kn" <<'SOURCE'
@@ -66,6 +72,6 @@ fi
 WRAPPER
 chmod +x "$work/compiler"
 for suite in conformance modules data library io selfhost semantics ir backend; do
- KELORIN_TEST_EXECUTABLE="$work/compiler" sh "$root/tests/$suite.sh"
+ KELORIN_TEST_EXECUTABLE="$work/compiler" sh "$tree/tests/$suite.sh"
 done
 printf 'PASS: %s successful corpus compilations match the C reference byte-for-byte\n' "$(wc -l < "$work/compilations" | tr -d ' ')"

@@ -1,0 +1,78 @@
+================================================================================
+Literals
+================================================================================
+
+let a = [1, 2.5e-3, 2e10, true, "a\n\"//\""]; // note
+let b = {"key": 1, name: {}};
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (binding
+    name: (identifier)
+    value: (list
+      (integer)
+      (float)
+      (float)
+      (boolean)
+      (string
+        (string_content)
+        (escape_sequence)
+        (escape_sequence)
+        (string_content)
+        (escape_sequence))))
+  (comment)
+  (binding
+    name: (identifier)
+    value: (map
+      (entry key: (string (string_content)) value: (integer))
+      (entry key: (identifier) value: (map)))))
+
+================================================================================
+Precedence
+================================================================================
+
+a || b && c == d < e + f * -g.h[0](1);
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (identifier)
+        right: (binary_expression
+          left: (identifier)
+          right: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (binary_expression
+                left: (identifier)
+                right: (unary_expression
+                  operand: (call_expression
+                    function: (index_expression
+                      object: (member_expression
+                        object: (identifier)
+                        member: (member_identifier))
+                      index: (integer))
+                    arguments: (arguments (integer))))))))))))
+
+================================================================================
+Assignment groups to the right
+================================================================================
+
+a = b = 1 - 2 - 3;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (assignment
+      name: (identifier)
+      value: (assignment
+        name: (identifier)
+        value: (binary_expression
+          left: (binary_expression left: (integer) right: (integer))
+          right: (integer))))))

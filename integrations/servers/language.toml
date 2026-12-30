@@ -1,0 +1,28 @@
+# ==========================================================================
+# KELORIN / Language server configuration (TOML)
+#
+# File     : integrations/servers/language.toml
+# Purpose  : Declare the language, its server, and its grammar to editors
+#            that keep a table of languages.
+# Use      : Append to the editor's language file and replace the grammar
+#            path. Then let the editor build its grammars.
+#
+# © Orbis Elite, Inc.
+# ==========================================================================
+
+[language-server.kelorin]
+command = "kelorin"
+args = ["lsp"]
+
+[[language]]
+name = "kelorin"
+scope = "source.kelorin"
+file-types = ["kn"]
+roots = ["kelorin.project"]
+comment-token = "//"
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["kelorin"]
+
+[[grammar]]
+name = "kelorin"
+source = { path = "/absolute/path/to/Kelorin/integrations/tree" }
