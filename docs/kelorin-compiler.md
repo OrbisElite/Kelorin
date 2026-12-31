@@ -169,17 +169,18 @@ parity remains pending because retained-node spans may precede operator location
 
 | Resource | Ceiling |
 | --- | --- |
-| Source per module | 32 KiB UTF-8 |
-| Aggregate source | 512 KiB UTF-8 |
-| Modules | 32 including entry |
+| Source per module | 64 KiB UTF-8 |
+| Aggregate source | 1 MiB UTF-8 |
+| Modules | 64 including entry |
 | Canonical path | 4,096 UTF-8 bytes |
-| Per-module parser | 8,192 tokens, 4,096 nodes, 64 grammar entries |
-| Per-module IR | 128 bodies, 8,192 instructions; existing stack/scope limits apply |
-| Linked instructions | 32,768 before container terminator |
-| Linked functions | 1,024 |
-| Executable output | 1 MiB |
+| Per-module parser | 16,384 tokens, 8,192 nodes, 64 grammar entries |
+| Per-module IR | 256 bodies, 16,384 instructions; existing stack/scope limits apply |
+| Linked instructions | 65,536 before container terminator |
+| Linked functions | 2,048 |
+| Executable output | 2 MiB |
 | Data transfer | 48 levels, 2,097,152 charged nodes, 64 MiB charged data per direction |
-| VM invocation | 50,000,000 steps and 512 MiB accounted allocation |
+| VM invocation | 100,000,000 steps and 512 MiB accounted allocation |
+| Compiler VM text | 1 MiB, so a module just over 64 KiB can be rejected |
 
 These are ceilings, not guarantees that every input below one ceiling completes.
 Combined parsing, validation, linking, and emission can exhaust another budget

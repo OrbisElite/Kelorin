@@ -118,7 +118,13 @@ impl Machine<'_> {
         }
         match self.trust.context(trust) {
             Ok(context) => self.start_handshake(handle, slot, &context, Some(host)),
-            Err(fault) => self.tls_error(fault),
+            Err(fault) => {
+                // A connection that asked for TLS must not continue in plain text.
+                if fault == Fault::Unavailable {
+                    self.sockets[slot].layer = Layer::Unusable;
+                }
+                self.tls_error(fault)
+            }
         }
     }
 

@@ -102,6 +102,7 @@ test: all build/runtime-tests
 	sh tests/identity.sh
 	sh tests/format.sh
 	sh tests/lock-integrity.sh
+	sh tests/packages.sh
 	sh tests/publish-recovery.sh
 	sh tests/diagnostics-aggregate.sh
 	sh tests/check.sh

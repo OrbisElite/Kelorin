@@ -2,13 +2,14 @@
 
 © Orbis Elite, Inc.
 
-Status: format only. No public registry client ships in this release.
+Status: offline lock and local-mirror client. No public network registry ships
+in this release.
 
 ## Purpose
 
 Record exact local dependencies for reproducible offline builds. A lockfile does
-not download packages; it pins paths and content digests that already exist on
-disk or on an internal mirror.
+not contact a network registry. It pins paths and content digests that already
+exist on disk or on an internal mirror.
 
 ## File name
 
@@ -19,7 +20,7 @@ disk or on an internal mirror.
 ```json
 {
   "lockVersion": 1,
-  "project": "examples/project",
+  "project": ".",
   "packages": [
     {
       "name": "results",
@@ -37,18 +38,28 @@ disk or on an internal mirror.
 | `project` | Relative project directory or `.` |
 | `packages[].name` | Logical package name |
 | `packages[].version` | Declared version string |
-| `packages[].path` | Repo-relative path to the pinned source |
+| `packages[].path` | Project-relative path to the pinned `.kn` source |
 | `packages[].digest` | `sha256-` + lowercase hex of file bytes |
 
 ## Rules
 
-1. Paths are relative to the repository root and must stay inside the tree.
+1. Paths are relative to the directory that contains `kelorin.lock`. They must
+   be `.kn` files, must not contain `.` or `..` segments, and must stay inside
+   the project.
 2. Digests are mandatory for every package entry.
-3. Network resolution, publishing, and automatic updates remain future work.
-4. `kelorin project check|run|test|build` verifies digests when `kelorin.lock`
+3. `kelorin project check|run|test|build` verifies digests when `kelorin.lock`
    is present in the project directory; mismatch is a hard failure.
+4. `kelorin project lock directory` rewrites every digest from the files already
+   named in that lock. It does not download packages or add names.
+5. `kelorin package verify directory` requires `kelorin.lock` and checks every
+   digest.
+6. `kelorin package install directory mirror` restores a missing or mismatched
+   file from `mirror/<path>` only when the mirror bytes match the lock digest.
+   A mismatch leaves the project file unchanged. The client does not use the
+   network.
 
 ## Example
 
 See `examples/kelorin.lock` for a checked-in illustration that pins the thin
-`library/results.kn` helper used by sample projects.
+`library/results.kn` helper. That sample path is repository-relative; a project
+lock used by `kelorin package` must name paths from its own project directory.

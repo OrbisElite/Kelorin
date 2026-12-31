@@ -792,9 +792,12 @@ fn application_machine(p: &Program) -> Outcome<Machine<'_>> {
 
 pub(crate) fn compiler_machine(p: &Program) -> Machine<'_> {
     let mut value = machine(p);
-    value.step_limit = 50_000_000;
+    value.step_limit = 100_000_000;
     value.call_limit = 256;
     value.collection_limit = 1_048_576;
+    // One module may be 64 KiB. The compiler VM must hold a slightly larger
+    // probe so the lexer can reject it instead of failing during transfer.
+    value.text_limit = 1_048_576;
     value.budget = Budget::compiler();
     value
 }

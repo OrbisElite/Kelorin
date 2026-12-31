@@ -169,7 +169,7 @@ export fn service_graph(units, edges, target) {
 
 fn graph_mode(units, edges, target, compiler) {
     if (compiler) {
-        return graph_limits(units, edges, target, 8388608, 50000000, true);
+        return graph_limits(units, edges, target, 8388608, 100000000, true);
     }
     return graph_limits(units, edges, target, 1048576, 0, false);
 }

@@ -53,7 +53,7 @@ fn load_graph(source) {
         let source = required(file_read_text(path));
         let size = length(bytes_from_text(source));
         total = total + size;
-        if (size > 32768 || total > 524288) {
+        if (size > 65536 || total > 1048576) {
             print("Native graph source limit exceeded."); assert(false);
         }
         let inspected = modules.inspect(source, path);
@@ -71,7 +71,7 @@ fn load_graph(source) {
             }
             let identity = required(path_canonical(parent(path) + relative));
             if (!map_has(identities, identity)) {
-                if (length(paths) >= 32) { print("Native graph exceeds 32 modules."); assert(false); }
+                if (length(paths) >= 64) { print("Native graph exceeds 64 modules."); assert(false); }
                 map_set(identities, identity, length(paths));
                 list_append(paths, identity);
             }

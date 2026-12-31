@@ -16,13 +16,13 @@ var expanded = false;
 
 export fn enable() { expanded = true; }
 
-export fn source() { if (expanded) { return 32768; } return 16384; }
-export fn tokens() { if (expanded) { return 8192; } return 2048; }
-export fn nodes() { if (expanded) { return 4096; } return 512; }
-export fn instructions() { if (expanded) { return 8192; } return 512; }
-export fn bodies() { if (expanded) { return 128; } return 32; }
-export fn modules() { if (expanded) { return 32; } return 16; }
-export fn linked() { if (expanded) { return 32768; } return 2048; }
-export fn functions() { if (expanded) { return 1024; } return 256; }
-export fn output() { if (expanded) { return 1048576; } return 65536; }
+export fn source() { if (expanded) { return 65536; } return 16384; }
+export fn tokens() { if (expanded) { return 16384; } return 2048; }
+export fn nodes() { if (expanded) { return 8192; } return 512; }
+export fn instructions() { if (expanded) { return 16384; } return 512; }
+export fn bodies() { if (expanded) { return 256; } return 32; }
+export fn modules() { if (expanded) { return 64; } return 16; }
+export fn linked() { if (expanded) { return 65536; } return 2048; }
+export fn functions() { if (expanded) { return 2048; } return 256; }
+export fn output() { if (expanded) { return 2097152; } return 65536; }
 export fn nesting() { if (expanded) { return 64; } return 32; }

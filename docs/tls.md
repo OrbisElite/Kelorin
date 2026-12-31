@@ -77,9 +77,10 @@ encrypted connection, and `tcp_close` releases everything. The rules are:
 - **Verification is always on.** The chain, the validity period, the purpose, and the host
   name are checked during the handshake, before any data of the program is sent. No option
   turns this off. Only names in the subject alternative names count.
-- **No fallback.** Once a handshake has begun, or a connection came from a listener with an
-  identity, the handle never carries plain text again. Reading or writing before the
-  handshake is complete, or after it failed, returns `tls_unusable`.
+- **No fallback.** Once a handshake has begun, a connection has asked for TLS and the
+  library was not usable, or a connection came from a listener with an identity, the
+  handle never carries plain text again. Reading or writing before the handshake is
+  complete, or after it failed, returns `tls_unusable`.
 - **The end is authenticated.** `tcp_read` returns empty bytes only after the peer announced
   the end. A connection that just stops returns `tls_truncated`.
 - `tcp_close` alone sends no announcement, so the peer sees a truncated connection. Call

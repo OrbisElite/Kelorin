@@ -32,6 +32,7 @@ mod lsp_wire;
 mod native;
 mod navigate;
 mod outline;
+mod package;
 mod program;
 mod project;
 mod runtime;
@@ -46,7 +47,7 @@ use std::{
     io::Write,
     path::Path,
 };
-const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin check program.kn\n  kelorin compile program.kn -o program.kbc\n  kelorin execute program.kbc [-- arguments...]\n  kelorin format program.kn [--check]\n  kelorin native check program.kn\n  kelorin native build program.kn -o program\n  kelorin native emit program.kn --target=x86_64-macos -o program.s\n  kelorin lsp\n  kelorin identity [--json]\n  kelorin init directory\n  kelorin selfhost verify compiler/selfhost\n  kelorin selfhost native compiler/native/main.kn -o kelorin-native\n  kelorin selfhost build compiler/selfhost -o compiler.kbc\n  kelorin project run|check|test directory\n  kelorin project build directory -o program.kbc\n  kelorin project native directory -o program\nPrefix source/project commands with --compiler=kelorin to select the bounded .kn compiler.\nUse --compiler-bytecode=compiler.kbc to select a saved compiler generation.\nUse --diagnostic-format=json for machine-readable failures.\nProject commands use the selected directory as their working directory.";
+const USAGE:&str="Kelorin\n  kelorin run program.kn [-- arguments...]\n  kelorin check program.kn\n  kelorin compile program.kn -o program.kbc\n  kelorin execute program.kbc [-- arguments...]\n  kelorin format program.kn [--check]\n  kelorin native check program.kn\n  kelorin native build program.kn -o program\n  kelorin native emit program.kn --target=x86_64-macos -o program.s\n  kelorin lsp\n  kelorin identity [--json]\n  kelorin init directory\n  kelorin selfhost verify compiler/selfhost\n  kelorin selfhost native compiler/native/main.kn -o kelorin-native\n  kelorin selfhost build compiler/selfhost -o compiler.kbc\n  kelorin project run|check|test|lock directory\n  kelorin project build directory -o program.kbc\n  kelorin project native directory -o program\n  kelorin package verify directory\n  kelorin package install directory mirror\nPrefix source/project commands with --compiler=kelorin to select the bounded .kn compiler.\nUse --compiler-bytecode=compiler.kbc to select a saved compiler generation.\nUse --diagnostic-format=json for machine-readable failures.\nProject commands use the selected directory as their working directory.";
 
 fn write_bytecode_atomic(path: &Path, bytes: &[u8], at: &str) -> Outcome<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
@@ -140,7 +141,7 @@ fn inspect(source: &str, compiler: &Compiler) -> Outcome<Vec<Diagnostic>> {
 // Both project programs may import the same modules; report each finding once.
 fn inspect_project(directory: &str, compiler: &Compiler) -> Outcome<Vec<Diagnostic>> {
     let (entry, test) = project::open(directory)?;
-    project::verify_lock_if_present()?;
+    project::verify_lock_if_present(directory)?;
     let mut seen = HashSet::new();
     let mut findings = Vec::new();
     for source in [entry, test] {
@@ -200,7 +201,7 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
             if a == "project" && action == "native" && flag == "-o" =>
         {
             let (entry, _) = project::open(directory)?;
-            project::verify_lock_if_present()?;
+            project::verify_lock_if_present(directory)?;
             native::process(
                 Path::new(&entry),
                 Path::new(out),
@@ -273,9 +274,14 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
         [a, flag, path] if a == "format" && flag == "--check" => {
             format::format_file(Path::new(path), true).map(|_| ())
         }
+        [a, action, directory] if a == "project" && action == "lock" => project::refresh_lock(directory),
+        [a, action, directory] if a == "package" && action == "verify" => package::verify(directory),
+        [a, action, directory, mirror] if a == "package" && action == "install" => {
+            package::install(directory, mirror)
+        }
         [a, action, directory] if a == "project" => {
             let (entry, test) = project::open(directory)?;
-            project::verify_lock_if_present()?;
+            project::verify_lock_if_present(directory)?;
             process(
                 if action == "test" { &test } else { &entry },
                 None,
@@ -287,7 +293,7 @@ fn dispatch(args: &[String], compiler: &Compiler) -> Outcome<()> {
             if a == "project" && action == "build" && flag == "-o" =>
         {
             let (entry, _) = project::open(directory)?;
-            project::verify_lock_if_present()?;
+            project::verify_lock_if_present(directory)?;
             process(&entry, Some(out), false, compiler)
         }
         _ => Err(Diagnostic::new("kelorin", 1, 1, "invalid command")),
@@ -371,9 +377,11 @@ fn main() {
         [a, action, flag, option] => {
             (a == "compile" && flag == "-o")
                 || (a == "native" && action == "check" && option.starts_with("--target="))
+                || (a == "package" && action == "install")
         }
         [a, action, _] => {
-            (a == "project" && matches!(action.as_str(), "run" | "check" | "test"))
+            (a == "project" && matches!(action.as_str(), "run" | "check" | "test" | "lock"))
+                || (a == "package" && action == "verify")
                 || (a == "selfhost" && action == "verify")
                 || (a == "native" && action == "check")
         }

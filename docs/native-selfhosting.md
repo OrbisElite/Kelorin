@@ -80,9 +80,9 @@ bytecode runner or incremental daemon.
 | --- | --- | --- |
 | Assembly output | 1 MiB | 8 MiB |
 | Heap blocks in use | 1 GiB, or `KELORIN_MEMORY_LIMIT_MIB` | 1 GiB |
-| Runtime visits | Unlimited, or `KELORIN_STEP_LIMIT` | 50,000,000 |
-| Modules / functions / globals | 32 / 1,024 / 128 | Same |
-| Source per module / total | 32 KiB / 512 KiB | Same |
+| Runtime visits | Unlimited, or `KELORIN_STEP_LIMIT` | 100,000,000 |
+| Modules / functions / globals | 64 / 2,048 / 128 | Same |
+| Source per module / total | 64 KiB / 1 MiB | Same |
 | Active calls / local slots | 2,048 / 128 | Same |
 | Text or bytes / collection entries | 64 MiB / 16,777,216 | Same |
 

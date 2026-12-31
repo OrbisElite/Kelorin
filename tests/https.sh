@@ -63,7 +63,11 @@ for path in $paths; do
     count=100
     if [ "$path" = stressed ]; then limit=6000; visits=100; prompt=4; count=10; fi
     (start serve "$files" "$port" "$limit") > "$work/output" & service=$!
-    python3 "$data/visitors.py" "$files" "$port" "$limit" "$service" "$visits" "$prompt" "$count"
+    if ! python3 "$data/visitors.py" "$files" "$port" "$limit" "$service" "$visits" "$prompt" "$count"; then
+        printf 'https service output:\n'
+        cat "$work/output" || true
+        exit 1
+    fi
     wait "$service"
     service=
     printf 'missing chain: not_found\nmissing key: not_found\nother key: tls_invalid_identity\nstopped: invalid_handle\n' | diff -u - "$work/output"

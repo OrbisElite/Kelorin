@@ -14,7 +14,7 @@ value reclaimable once nothing else refers to it.
 | --- | --- | --- | --- |
 | Ordinary | 1 GiB, or `KELORIN_MEMORY_LIMIT_MIB` | Unlimited, or `KELORIN_STEP_LIMIT` | (default) |
 | Service | Same as ordinary | Same as ordinary | `--service` |
-| Compiler | 1 GiB, fixed | 50,000,000, fixed | `--compiler` |
+| Compiler | 1 GiB, fixed | 100,000,000, fixed | `--compiler` |
 
 A service differs from an ordinary program only in how much assembly it may
 contain. Compiler executables ignore both variables, so the environment cannot

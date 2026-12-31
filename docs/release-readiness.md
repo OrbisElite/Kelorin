@@ -24,7 +24,7 @@ release gate is green.
 | Targets | Linux and Intel Mac native execution; both assembly targets | Further architectures and backends |
 | Distribution | Source + binary package scripts; checksum; install/upgrade/rollback drill | Signed binaries when Orbis Elite signing identity is configured |
 | Desktop/editor | Editor package 0.7.0; Cocoa UTI adapters; hygiene formatter | Interactive icon/preview acceptance on every supported host |
-| Ecosystem | LSP + format + lock verify; registry kit gated on usage | Registry client; full formatter; debugger; upstream detection |
+| Ecosystem | LSP + format + lock verify + local mirror install; registry kit gated on usage | Network registry client; full formatter; debugger; upstream detection |
 | Robotics/humanoids | Intended application domain | Hardware, timing, fault handling and system-level safety evidence |
 
 The Rust bootstrap remains available for seed recovery and bytecode execution.

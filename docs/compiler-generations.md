@@ -120,18 +120,18 @@ the next invocation.
 
 | Resource | Inspection | Building and generation |
 | --- | ---: | ---: |
-| Source bytes per module | 16 KiB | 32 KiB |
-| Aggregate source bytes | 64 KiB | 512 KiB |
-| Modules | 16 | 32 |
-| Tokens per module | 2,048 | 8,192 |
-| Retained nodes per module | 512 | 4,096 |
+| Source bytes per module | 16 KiB | 64 KiB |
+| Aggregate source bytes | 64 KiB | 1 MiB |
+| Modules | 16 | 64 |
+| Tokens per module | 2,048 | 16,384 |
+| Retained nodes per module | 512 | 8,192 |
 | Recursive grammar entries | 32 | 64 |
-| IR bodies per module | 32 | 128 |
-| IR instructions per module | 512 | 8,192 |
-| Linked instructions before final terminator | 2,048 | 32,768 |
-| Linked functions | 256 | 1,024 |
-| Executable bytecode | 64 KiB | 1 MiB |
-| VM instructions per invocation | 1,000,000 | 50,000,000 |
+| IR bodies per module | 32 | 256 |
+| IR instructions per module | 512 | 16,384 |
+| Linked instructions before final terminator | 2,048 | 65,536 |
+| Linked functions | 256 | 2,048 |
+| Executable bytecode | 64 KiB | 2 MiB |
+| VM instructions per invocation | 1,000,000 | 100,000,000 |
 | VM call depth | 128 | 256 |
 | VM collection elements | 65,536 | 1,048,576 |
 | Charged VM allocation budget | 128 MiB | 512 MiB |

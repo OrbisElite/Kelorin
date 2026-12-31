@@ -25,8 +25,9 @@ payload=$(find "$stage" -mindepth 1 -maxdepth 1 -type d | head -1)
 test -n "$payload"
 prefix="$stage/prefix"
 mkdir -p "$prefix/bin"
-# Prefer binary payload; otherwise build engine from source tree payload.
-if test -x "$payload/bin/kelorin"; then
+# A source archive also ships bin/kelorin, but that file is only a launcher.
+# Use a packaged engine when the payload contains a real executable.
+if test -x "$payload/bin/kelorin" && ! grep -q '^#!' "$payload/bin/kelorin"; then
   cp "$payload/bin/kelorin" "$prefix/bin/kelorin"
 else
   (

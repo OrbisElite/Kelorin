@@ -66,4 +66,35 @@ PY
 )
 passed require_lock_mismatch_fails
 
+(
+  cd "$work/proj"
+  printf 'export fn greeting() { return "Halo"; }\nfn main() { print(greeting()); }\n' > main.kn
+  "$compiler" project lock . > /dev/null
+  KELORIN_REQUIRE_LOCK=1 "$compiler" project check . > /dev/null
+  python3 - <<PY
+import hashlib, pathlib
+root = pathlib.Path("$work/proj")
+digest = hashlib.sha256((root / "main.kn").read_bytes()).hexdigest()
+text = (root / "kelorin.lock").read_text()
+if "sha256-" + digest not in text or "sha256-dead" in text:
+    raise SystemExit("lock refresh did not rewrite the package digest")
+PY
+)
+passed lock_refresh_rewrites_digest
+
+python3 - <<PY
+import hashlib, pathlib
+root = pathlib.Path("$work/proj")
+digest = hashlib.sha256((root / "main.kn").read_bytes()).hexdigest()
+(root / "kelorin.lock").write_text(
+    '{\n  "lockVersion": "1",\n  "packages": [{"digest": "sha256-stale", "path": "main.kn"}]\n}\n'
+)
+PY
+(
+  cd "$work/proj"
+  "$compiler" project lock . > /dev/null
+  KELORIN_REQUIRE_LOCK=1 "$compiler" project check . > /dev/null
+)
+passed lock_refresh_accepts_digest_before_path
+
 printf 'Lock integrity acceptance passed (%s checks).\n' "$count"

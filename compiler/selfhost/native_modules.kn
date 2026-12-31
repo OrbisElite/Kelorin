@@ -38,8 +38,8 @@ export fn plan(s, units, edges) {
     let schedule = [];
     let identities = map();
     var global_count = 0;
-    if (length(units) == 0 || length(units) > 32 || length(edges) != length(units)) {
-        out.fail(s, s["nodes"][s["root"]], "Native graph requires 1 through 32 modules and matching edges.");
+    if (length(units) == 0 || length(units) > 64 || length(edges) != length(units)) {
+        out.fail(s, s["nodes"][s["root"]], "Native graph requires 1 through 64 modules and matching edges.");
         return;
     }
     var index = 0;

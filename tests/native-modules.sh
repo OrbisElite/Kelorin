@@ -80,22 +80,22 @@ passed canonical_alias_deduplication
 
 mkdir "$work/limits"
 i=0
-while [ "$i" -lt 32 ]; do
+while [ "$i" -lt 64 ]; do
     next=$((i + 1))
     if [ "$i" -eq 0 ]; then
         printf 'import "module1.kn" as next; fn main() { print(next.value()); }\n' > "$work/limits/module0.kn"
-    elif [ "$i" -lt 31 ]; then
+    elif [ "$i" -lt 63 ]; then
         printf 'import "module%s.kn" as next; export fn value() { return next.value(); }\n' "$next" > "$work/limits/module$i.kn"
     else
-        printf 'export fn value() { return 31; }\n' > "$work/limits/module$i.kn"
+        printf 'export fn value() { return 63; }\n' > "$work/limits/module$i.kn"
     fi
     i=$next
 done
 "$compiler" native check "$work/limits/module0.kn" --target=x86_64-linux > /dev/null
 passed exact_module_capacity
-printf 'import "module32.kn" as next; export fn value() { return next.value(); }\n' > "$work/limits/module31.kn"
-printf 'export fn value() { return 32; }\n' > "$work/limits/module32.kn"
-reject 'exceeds 32 modules' "$compiler" native check "$work/limits/module0.kn" --target=x86_64-linux
+printf 'import "module64.kn" as next; export fn value() { return next.value(); }\n' > "$work/limits/module63.kn"
+printf 'export fn value() { return 64; }\n' > "$work/limits/module64.kn"
+reject 'exceeds 64 modules' "$compiler" native check "$work/limits/module0.kn" --target=x86_64-linux
 
 case "$(uname -s):$(uname -m)" in
     Linux:x86_64|Darwin:x86_64) ;;

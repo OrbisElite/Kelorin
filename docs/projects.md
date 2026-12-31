@@ -19,6 +19,8 @@ From the Kelorin distribution root, select a new directory:
 ```
 
 `init` creates exactly three files: `kelorin.project`, `main.kn`, and `tests.kn`.
+After a project lists files in `kelorin.lock`, `kelorin project lock` refreshes
+digests and `kelorin package verify` checks them. See [package lock](package-lock.md).
 The source entry exports a greeting and prints it from `main`. The test entry
 imports that public function, asserts its result, and prints `Project tests passed`.
 Developers may freely edit or remove generated explanatory comments.

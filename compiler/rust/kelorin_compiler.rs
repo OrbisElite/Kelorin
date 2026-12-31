@@ -179,9 +179,9 @@ pub fn compile(entry: &Path) -> Outcome<Compilation> {
 // Building always uses the expanded profile of capacity.kn. Inspection requests
 // keep the ordinary profile.
 
-const MODULE_SOURCE_LIMIT: usize = 32_768;
-const TOTAL_SOURCE_LIMIT: usize = 524_288;
-const MODULE_LIMIT: usize = 32;
+const MODULE_SOURCE_LIMIT: usize = 65_536;
+const TOTAL_SOURCE_LIMIT: usize = 1_048_576;
+const MODULE_LIMIT: usize = 64;
 
 fn discover(entry: &Path, compiler: &Program) -> Outcome<(Compilation, Snapshot)> {
     let resolved = std::fs::canonicalize(entry).map_err(|e| {
@@ -425,7 +425,7 @@ mod generation_acceptance {
         assert!(report_error(&again, "capacity.kn")
             .message
             .contains("node_limit"));
-        let oversized = [Data::Text(" ".repeat(32769)), Data::Text("large.kn".into())];
+        let oversized = [Data::Text(" ".repeat(65537)), Data::Text("large.kn".into())];
         let report = invoke(compiler, "lower", &oversized, true).unwrap();
         assert!(report_error(&report, "large.kn")
             .message
@@ -536,8 +536,8 @@ pub fn native_assembly_mode(
             let target_id = if let Some(id) = identities.get(&target_path) {
                 *id
             } else {
-                if paths.len() >= 32 {
-                    return Err(failure(&name, "native graph exceeds 32 modules"));
+                if paths.len() >= MODULE_LIMIT {
+                    return Err(failure(&name, "native graph exceeds 64 modules"));
                 }
                 let id = paths.len();
                 identities.insert(target_path.clone(), id);

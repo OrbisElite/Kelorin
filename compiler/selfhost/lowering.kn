@@ -247,7 +247,7 @@ fn statement(state, jobs, nodes, id, body) {
         let paths = state["import_paths"];
         let imports = state["module"]["imports"];
         if (!map_has(paths, node["path"])) {
-            if (length(imports) >= 32) { ir.fail(state, "ir_import_limit", "Lowering exceeds 32 imports.", node); }
+            if (length(imports) >= 64) { ir.fail(state, "ir_import_limit", "Lowering exceeds 64 imports.", node); }
             else { map_set(paths, node["path"], length(imports)); list_append(imports, node["path"]); }
         }
         if (!state["failed"]) {

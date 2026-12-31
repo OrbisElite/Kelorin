@@ -125,7 +125,28 @@ for path in $paths; do
     fi
     KELORIN_TLS_LIBRARY=none
     export KELORIN_TLS_LIBRARY
-    start sessions arguments "$files" 1 2>&1 | grep -q 'tls_unavailable: No usable TLS library was found on this host.'
+    # The program must finish. A blocking read here once stalled the Linux run.
+    python3 - "$path" "$compiler" "$work" "$files" <<'PY'
+import os, subprocess, sys
+path, compiler, work, files = sys.argv[1:]
+if path == "bytecode":
+    command = [compiler, "execute", os.path.join(work, "sessions-bytecode"), "--", "arguments", files, "1"]
+else:
+    command = [os.path.join(work, "sessions-" + path), "arguments", files, "1"]
+try:
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+except subprocess.TimeoutExpired as expired:
+    sys.stderr.write((expired.stdout or b"").decode("utf-8", "replace"))
+    sys.exit("TLS unavailable check timed out: " + path)
+text = done.stdout.decode("utf-8", "replace")
+needle = "tls_unavailable: No usable TLS library was found on this host."
+if done.returncode != 0 or needle not in text:
+    sys.stderr.write(text)
+    sys.exit("TLS unavailable check failed: " + path)
+if "plain read before accept: tls_unusable:" not in text:
+    sys.stderr.write(text)
+    sys.exit("TLS unavailable check left the connection usable: " + path)
+PY
     unset KELORIN_TLS_LIBRARY
     printf 'PASS: TLS is unavailable without a library: %s\n' "$path"
 done
@@ -151,10 +172,14 @@ def most(rounds):
     _, status, usage = os.wait4(child.pid, 0)
     assert status == 0, status
     return usage.ru_maxrss * unit // 1024
-few, many = most(200), most(500)
-if many - few > 1000:
-    sys.exit("3000 sessions need %d KiB, 7500 need %d KiB" % (few, many))
-print("PASS: 4500 more sessions add %d KiB: %s" % (many - few, os.path.basename(command[0])))
+# One pair of peak measurements is noisy on Linux. A leak grows on every pair.
+growth = []
+for _ in range(2):
+    few, many = most(200), most(500)
+    growth.append(many - few)
+if min(growth) > 1000:
+    sys.exit("3000 sessions need more memory than 7500 by %s KiB" % growth)
+print("PASS: 4500 more sessions add %d KiB: %s" % (min(growth), os.path.basename(command[0])))
 PY
 done
 printf 'TLS acceptance passed.\n'

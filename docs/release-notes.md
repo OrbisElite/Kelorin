@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- A connection that asks for TLS and finds no usable library becomes unusable.
+  It never continues in plain text. See [TLS and HTTPS](tls.md).
+- `kelorin project lock directory` rewrites digests already named in
+  `kelorin.lock`. `kelorin package verify` and `kelorin package install` check a
+  lock and restore pinned files from a local mirror. No network registry is
+  included. See [package lock](package-lock.md).
 - VM applications no longer stop at one million instructions. `KELORIN_STEP_LIMIT`
   restores a ceiling when a host needs one.
 - Added a tracing collector for VM applications. Unreachable values, including
@@ -33,8 +39,10 @@
 - The VM decodes bytecode once, resolves variable positions before running, and
   no longer allocates for calls or for blocks without declarations. Results and
   diagnostics are unchanged.
-- `--compiler=kelorin` accepts programs of up to 32 modules, 32 KiB per module and
-  512 KiB in total, the same capacity the compiler uses to build itself.
+- `--compiler=kelorin` accepts programs of up to 64 modules, 64 KiB per module and
+  1 MiB in total, the same capacity the compiler uses to build itself. The
+  compiler VM can hold 1 MiB of text so a module just over that ceiling is
+  rejected by the lexer.
 - The pinned toolchain is 1.101.0.
 - The language server adds completion, hover text, call help, symbols, and
   navigation across modules. It resolves imports from the location of the document,

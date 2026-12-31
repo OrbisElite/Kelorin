@@ -108,17 +108,17 @@ passed project_commands
 
 mkdir "$work/graph"
 i=0
-while [ "$i" -lt 32 ]; do
+while [ "$i" -lt 64 ]; do
     next=$((i+1))
     printf 'import "m%s.kn" as next;\n' "$next" > "$work/graph/m$i.kn"
     i=$next
 done
-printf '' > "$work/graph/m32.kn"
+printf '' > "$work/graph/m64.kn"
 rejected 'module limit exceeded' check "$work/graph/m0.kn"
-printf '' > "$work/graph/m31.kn"
+printf '' > "$work/graph/m63.kn"
 "$compiler" --compiler=kelorin check "$work/graph/m0.kn"
-passed thirty_two_module_boundary
-awk 'BEGIN { for (i=0;i<33000;i++) printf " "; }' > "$work/large.kn"
+passed sixty_four_module_boundary
+awk 'BEGIN { for (i=0;i<66000;i++) printf " "; }' > "$work/large.kn"
 rejected 'source limit exceeded' check "$work/large.kn"
 ln -s "$work/first.kbc" "$work/output-link.kbc"
 rejected 'output already exists' compile "$root/examples/compiler/main.kn" -o "$work/output-link.kbc"
@@ -135,7 +135,7 @@ mkdir "$work/aggregate"
 i=0
 while [ "$i" -lt 18 ]; do
     next=$((i+1))
-    awk 'BEGIN { for (i=0;i<29500;i++) printf " "; }' > "$work/aggregate/m$i.kn"
+    awk 'BEGIN { for (i=0;i<60000;i++) printf " "; }' > "$work/aggregate/m$i.kn"
     if [ "$i" -lt 17 ]; then printf 'import "m%s.kn" as next;\n' "$next" >> "$work/aggregate/m$i.kn"; fi
     i=$next
 done

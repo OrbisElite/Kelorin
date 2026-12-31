@@ -301,7 +301,10 @@ fn operations(s) {
     "Lkn_tls_connect_host:\n    movb (%rsi), %al; subb $33, %al; cmpb $94, %al; jae Lkn_tls_bad_host; incq %rsi; decq %rcx; jnz Lkn_tls_connect_host",
     opened() + "; jnz Lkn_tls_not_plain",
     "    movq -8(%rbp), %rdi; call Lkn_tls_find; testq %rax, %rax; jnz Lkn_tls_not_plain",
-    "    call Lkn_tls_load; cmpq $1, %rax; jne Lkn_tls_unavailable",
+    "    call Lkn_tls_load; cmpq $1, %rax; je Lkn_tls_connect_ready",
+    // A connection that asked for TLS must not continue in plain text.
+    "    movq -8(%rbp), %rdi; call Lkn_tls_record; jmp Lkn_tls_unavailable",
+    "Lkn_tls_connect_ready:",
     tls.own("trust", ["-24(%rbp)"]) + "; testq %rax, %rax; js Lkn_tls_failed; movq %rax, -32(%rbp)",
     "    movq $1, Lkn_tasks_active(%rip)",
     tls.own("record", ["-8(%rbp)"]) + "; testq %rax, %rax; jz Lkn_tcp_io; movq %rax, -40(%rbp)",
