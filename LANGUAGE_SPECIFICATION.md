@@ -144,14 +144,15 @@ and resource limits remain fatal diagnostics. The normative contracts are in
 
 ## Native file and argument services in 0.13.0
 
-The builtin inventory now contains 63 entries. `process_arguments()` returns a
+The builtin inventory now contains 67 entries. `process_arguments()` returns a
 fresh list excluding the executable name. `file_write_parts(path, parts)` publishes
 the exact concatenation of text fragments to a new destination, bounded to 64 MiB.
 `path_canonical(path)` resolves an existing path into a result containing canonical
 text. Source and bytecode commands accept application arguments after `--`.
 Host services also include `env_get`, stdio byte I/O, `clock_now_ms`, `sleep_ms`,
 and TCP byte
-builtins. Cooperative tasks and deadlines are specified in
+builtins. Encrypted connections are specified in [TLS and HTTPS](docs/tls.md).
+Cooperative tasks and deadlines are specified in
 [Tasks and Timeouts](docs/concurrency.md).
 
 Native profile 3 additionally implements regular-file reads and staged text/byte

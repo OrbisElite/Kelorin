@@ -22,10 +22,10 @@ import "native_maps.kn" as maps;
 import "native_values.kn" as values;
 import "native_floats.kn" as floats;
 import "native_results.kn" as results;
-import "native_collections.kn" as collections;
 import "native_files.kn" as files;
 import "native_host.kn" as host;
 import "native_tasks.kn" as tasks;
+import "native_tls.kn" as tls;
 
 // The program ignores signal 13, so writing to a closed connection or pipe is an
 // ordinary failure of that write, as it is in the bytecode runtime.
@@ -220,7 +220,7 @@ fn emit_functions(s) {
     var id = 0;
     while (id < length(s["used"])) { list_append(emitted, s["used"][id]); id = id + 1; }
     let kept = map();
-    let state = ["lines", "data", "text_pool", "sites", "site_count", "current_site", "label", "size", "frame_bytes"];
+    let state = ["lines", "data", "text_pool", "sites", "site_count", "current_site", "label", "size", "frame_bytes", "tls"];
     var i = 0;
     while (i < length(state)) { map_set(kept, state[i], s[state[i]]); i = i + 1; }
     id = 0;
@@ -265,6 +265,7 @@ fn graph_limits(units, edges, target, assembly_limit, step_limit, compiler) {
     map_set(s, "site_count", 0);
     map_set(s, "current_site", 0);
     map_set(s, "module_index", 0);
+    map_set(s, "tls", false);
     map_set(s, "label", 0);
     map_set(s, "size", 0);
     map_set(s, "deepest", 0);
@@ -321,10 +322,10 @@ fn graph_limits(units, edges, target, assembly_limit, step_limit, compiler) {
         values.emit(s);
         floats.emit(s);
         results.emit(s);
-        collections.emit(s);
         files.emit(s);
         host.emit(s);
         tasks.emit(s);
+        if (s["tls"]) { tls.emit(s); }
         var steps = s["step_limit"];
         // The counter is unsigned, so all bits set is the largest budget.
         if (steps == 0) { steps = -1; }

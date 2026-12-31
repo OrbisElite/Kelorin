@@ -1,6 +1,6 @@
 #!/bin/sh
 # © Orbis Elite, Inc.
-# Licensed under the Kelorin Proprietary Software License, version 1.0.
+# Licensed under Apache-2.0 OR MIT. See LICENSE.
 
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

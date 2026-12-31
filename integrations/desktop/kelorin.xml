@@ -92,6 +92,10 @@
       <item>task_wake</item>
       <item>task_deadline</item>
       <item>clock_monotonic_ms</item>
+      <item>tls_connect</item>
+      <item>tls_identity</item>
+      <item>tls_accept</item>
+      <item>tls_finish</item>
       <!-- kelorin:end -->
     </list>
     <contexts>

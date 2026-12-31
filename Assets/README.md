@@ -76,8 +76,8 @@ English is the default language for Kelorin package documentation, interfaces,
 descriptive metadata, and integration examples. Any future translation should
 be explicitly identified while preserving an English reference edition.
 
-The extensionless `LICENSE` is preserved from the existing project and is not
-expanded by this package. Read `Guidelines/Usage.md` for identity-use boundaries.
+`LICENSE` states the terms for this artwork. The Kelorin software licenses do not
+apply to it. Read `Guidelines/Usage.md` for identity-use boundaries.
 Asset delivery does not install `.kn` associations, register a language with a
 public catalog, or publish an editor extension.
 

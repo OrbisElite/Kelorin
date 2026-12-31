@@ -34,9 +34,9 @@ separates Kelorin from them, and none has been written yet.
 
 ## Licence of the samples
 
-The samples are copies of files covered by the project `LICENSE`, which is
-proprietary. The registry redistributes samples, so the owner must first allow
-these five files under a licence that permits it, or supply other files.
+The samples are copies of Kelorin source files. Kelorin itself is licensed under
+MIT or Apache 2.0, but the owner should still state the licence of these five
+files explicitly, or supply other files.
 The public grammar repository already carries earlier copies of the compiler's
 `lexer.kn` and `parser.kn` beside an MIT licence. Whether that was intended
 should be settled at the same time.

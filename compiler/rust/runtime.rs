@@ -15,6 +15,7 @@ use crate::{
     execute::{decode, Action, Frame, Position, Resume},
     program::*,
     tasks::Scheduler,
+    tls::{Layer, Trust},
 };
 use std::{
     collections::HashMap,
@@ -66,7 +67,7 @@ impl Value {
         }
     }
 }
-pub const BUILTINS: [(&str, usize); 63] = [
+pub const BUILTINS: [(&str, usize); 67] = [
     ("print", 1),
     ("length", 1),
     ("type_of", 1),
@@ -130,6 +131,10 @@ pub const BUILTINS: [(&str, usize); 63] = [
     ("task_wake", 1),
     ("task_deadline", 1),
     ("clock_monotonic_ms", 0),
+    ("tls_connect", 3),
+    ("tls_identity", 3),
+    ("tls_accept", 1),
+    ("tls_finish", 1),
 ];
 const SCOPE_DEPTH_LIMIT: usize = 1024;
 // Released scopes keep a small binding buffer for the next scope.
@@ -145,6 +150,8 @@ pub enum HostSocket {
 #[derive(Default)]
 pub(crate) struct SocketSlot {
     pub(crate) generation: u32,
+    // It ends before the socket, which it uses.
+    pub(crate) layer: Layer,
     pub(crate) socket: Option<HostSocket>,
     // Operations no longer block; this happens once tasks are in use.
     pub(crate) nonblocking: bool,
@@ -287,6 +294,7 @@ pub struct Machine<'a> {
     pub results: Vec<ResultValue>,
     pub(crate) sockets: Vec<SocketSlot>,
     pub(crate) free_sockets: Vec<usize>,
+    pub(crate) trust: Trust,
     // Bytes of standard input that the host library read ahead.
     pub(crate) input_ahead: usize,
 }
@@ -610,6 +618,7 @@ impl<'a> Machine<'a> {
                 48 => self.to_integer(&args[0]),
                 49..=53 => self.float_call(id, &args[0]),
                 54..=62 => self.task_call(id, args),
+                63..=66 => self.tls_call(id, args),
                 _ => self.system_call(id, args),
             }
         } else if let Value::Function(id) = target {
@@ -741,6 +750,7 @@ pub(crate) fn machine(p: &Program) -> Machine<'_> {
         results: Vec::new(),
         sockets: Vec::new(),
         free_sockets: Vec::new(),
+        trust: Trust::default(),
         input_ahead: 0,
     }
 }

@@ -6,7 +6,8 @@
 
 Compiler 0.13.0 retains the default bootstrap and virtual machine in Rust, using only its standard
 library. `compiler/rust/main.rs` denies unsafe code in the crate; the only
-exception is `compiler/rust/host_wait.rs`, which waits for sockets. The
+exceptions are `compiler/rust/host_wait.rs`, which waits for sockets, and
+`compiler/rust/host_tls.rs`, which calls the TLS library of the host. The
 engine is independent of application-specific infrastructure and hosted services.
 
 | File | Responsibility |

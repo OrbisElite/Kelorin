@@ -57,7 +57,7 @@ awk -v folder="$work/doc" '
     file != "" { print > file }
 ' "$reference"
 examples=$(cd "$work/doc" && ls example*.kn | sed 's/\.kn$//')
-test "$(printf '%s\n' "$examples" | wc -l)" -eq 11
+test "$(printf '%s\n' "$examples" | wc -l)" -eq 12
 
 for path in $paths; do
     for program in $programs failing http; do build "$path" "$data/$program.kn" "$work/$program-$path"; done

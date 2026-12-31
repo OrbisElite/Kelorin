@@ -55,7 +55,7 @@ Host filesystem, process, clock, and network access should be isolated behind ex
 - `examples/` — runnable language examples
 - `Assets/Source/` — current `.kn` document icons and labeled desktop formats
 - `integrations/` — shared file type, editor, operating system, and language server metadata; running language-server support remains unfinished
-- `LICENSE` — proprietary worldwide developer-use and distribution terms
+- `LICENSE` — dual license under MIT or Apache 2.0, with the texts in `LICENSE-MIT` and `LICENSE-APACHE`
 - `NOTICE` — copyright and attribution notice
 
 The repository root is the independent home for the language, its documentation, and its release lifecycle.

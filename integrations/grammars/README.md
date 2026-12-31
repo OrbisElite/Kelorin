@@ -3,8 +3,8 @@
 © Orbis Elite, Inc.
 
 MIT-licensed grammar for Kelorin source files (`.kn`), scope
-`source.kelorin`. The licence covers this folder only. It grants no rights to
-the Kelorin compiler or runtime beyond the project `LICENSE`.
+`source.kelorin`. The licence covers this folder only. The compiler and runtime have their own
+licenses, MIT or Apache 2.0, named in the project `LICENSE`.
 
 `kelorin.tmLanguage.json` is the only grammar edited by hand. After a change to
 it, to the builtins, or to the snippets, update every copy:

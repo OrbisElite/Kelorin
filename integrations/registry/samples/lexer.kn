@@ -45,6 +45,19 @@ fn classify() {
 
 let classes = classify();
 
+// The bytes that end a run of ordinary characters in a string.
+
+fn boundaries() {
+    let table = [];
+    while (length(table) < 256) { list_append(table, false); }
+    let ends = [10, 13, 34, 92];
+    var index = 0;
+    while (index < length(ends)) { list_set(table, ends[index], true); index = index + 1; }
+    return table;
+}
+
+let ends = boundaries();
+
 // Decoded string values are separate from their original source byte spans.
 
 fn token(kind, text, line, column) {
@@ -158,40 +171,46 @@ fn failure(code, message) { return result_error(code, message); }
 fn literal(state, line, column) {
     let source = state["source"];
     let size = length(source);
-    let contents = [];
+    let pieces = [];
     var position = state["position"] + 1;
-    while (position < size && source[position] != 34) {
-        var value = source[position];
-        if (value == 10 || value == 13) {
-            move(state, position);
-            advance(state);
-            return failure("line_break", "String contains an unescaped line break.");
-        }
-        position = position + 1;
-        if (value == 92) {
+    var open = true;
+    while (open) {
+        let start = position;
+        while (position < size && !ends[source[position]]) { position = position + 1; }
+        if (position > start) { list_append(pieces, decoded(state, start, position)); }
+        if (position >= size || source[position] == 34) { open = false; }
+        else {
+            let value = source[position];
+            if (value != 92) {
+                move(state, position);
+                advance(state);
+                return failure("line_break", "String contains an unescaped line break.");
+            }
+            position = position + 1;
             if (position >= size) {
                 move(state, position);
                 return failure("escape", "Unterminated escape sequence.");
             }
-            value = source[position];
-            if (value == 110) { value = 10; }
-            else if (value == 114) { value = 13; }
-            else if (value == 116) { value = 9; }
-            else if (value != 92 && value != 34) {
+            let marker = source[position];
+            if (marker == 110) { list_append(pieces, "\n"); }
+            else if (marker == 114) { list_append(pieces, "\r"); }
+            else if (marker == 116) { list_append(pieces, "\t"); }
+            else if (marker == 34) { list_append(pieces, "\""); }
+            else if (marker == 92) { list_append(pieces, "\\"); }
+            else {
                 move(state, position);
                 advance(state);
                 return failure("escape", "Unknown string escape.");
             }
             position = position + 1;
         }
-        list_append(contents, value);
     }
     if (position >= size) {
         move(state, position);
         return failure("string", "Unterminated string.");
     }
     move(state, position + 1);
-    return result_ok(token("text", result_value(bytes_to_text(bytes(contents))), line, column));
+    return result_ok(token("text", text_join(pieces, ""), line, column));
 }
 
 fn scan(state) {
@@ -202,7 +221,9 @@ fn scan(state) {
     map_set(state, "start_offset", start);
     map_set(state, "start_line", line);
     map_set(state, "start_column", column);
-    let first = peek(state, 0);
+    let source = state["source"];
+    var first = 0;
+    if (start < length(source)) { first = source[start]; }
     if (first == 0) { return result_ok(token("end", "", line, column)); }
     let class = classes[first];
     if (class == 1) {
@@ -213,7 +234,8 @@ fn scan(state) {
     }
     if (class == 2) { return result_ok(number(state, line, column)); }
     if (first == 34) { return literal(state, line, column); }
-    let next = peek(state, 1);
+    var next = 0;
+    if (start + 1 < length(source)) { next = source[start + 1]; }
     var width = 1;
     if ((next == 61 && (first == 61 || first == 33 || first == 60 || first == 62)) ||
         (next == first && (first == 38 || first == 124))) { width = 2; }

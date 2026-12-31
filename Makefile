@@ -95,6 +95,8 @@ test: all build/runtime-tests
 	sh tests/tasks-collector.sh
 	sh tests/tasks-network.sh
 	sh tests/http-tasks.sh
+	sh tests/tls.sh
+	sh tests/https.sh
 	sh tests/lsp.sh
 	sh tests/navigate.sh
 	sh tests/identity.sh
@@ -144,6 +146,8 @@ test-native: engine
 	sh tests/tasks-collector.sh
 	sh tests/tasks-network.sh
 	sh tests/http-tasks.sh
+	sh tests/tls.sh
+	sh tests/https.sh
 
 test-desktop:
 	sh tests/desktop-workflow.sh

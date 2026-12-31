@@ -77,12 +77,12 @@ checks and their scope; it is not a certification of every host application.
 
 ## License and attribution
 
-The included extensionless `LICENSE` is preserved from the existing Kelorin
-project. This package adds no new legal grant or trademark endorsement. The
+`LICENSE` states the terms for this artwork. This package adds no trademark
+endorsement. The
 source-file artwork and its relevant metadata are identified in the inventory
 as interoperability artwork under the existing source-recognition terms; other
 brand assets remain identity materials subject to the project's brand terms.
-The existing license retains its draft review status. Do not describe this
+Do not describe this
 package as a registered trademark certificate or an approved platform listing.
 
 Retain © Orbis Elite, Inc. in accompanying documentation or metadata where

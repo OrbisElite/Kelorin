@@ -2,10 +2,11 @@
 // KELORIN / HTTP
 //
 // File     : library/http.kn
-// Purpose  : Send plain HTTP/1.1 requests and serve many connections at once.
-// Contract : There is NO encryption. https URLs return tls_unsupported, and
-//            traffic can be read or changed by the network. Each connection is
-//            a task on one shared thread, and every phase has a time limit.
+// Purpose  : Send HTTP/1.1 requests and serve many connections at once.
+// Contract : https URLs use TLS with a checked certificate and never fall back.
+//            http URLs have NO encryption: the network can read and change
+//            them. Each connection is a task on one shared thread, and every
+//            phase has a time limit.
 //
 // © Orbis Elite, Inc.
 // ==========================================================================
@@ -14,15 +15,17 @@ import "http_message.kn" as wire;
 import "net.kn" as net;
 import "task.kn" as tasks;
 import "text.kn" as text;
+import "tls.kn" as tls;
 
 // Return the limits as a new map. Lower or raise them for the _with functions;
 // body_bytes may be at most 67108864. Times are milliseconds, and 0 removes a
-// time limit. A missing key keeps its default.
+// time limit. trust_file names a PEM file with authorities that a client accepts
+// in addition to those of the host. A missing key keeps its default.
 
 export fn default_limits() {
     return {"head_bytes": 16384, "header_count": 100, "body_bytes": 1048576,
-        "connections": 128, "requests": 1, "idle_ms": 5000, "head_ms": 10000,
-        "body_ms": 30000, "write_ms": 30000, "request_ms": 60000};
+        "connections": 128, "requests": 1, "handshake_ms": 10000, "idle_ms": 5000, "head_ms": 10000,
+        "body_ms": 30000, "write_ms": 30000, "request_ms": 60000, "trust_file": ""};
 }
 
 fn check_limits(limits) {
@@ -33,30 +36,33 @@ fn check_limits(limits) {
     assert(checked["header_count"] >= 0 && checked["header_count"] <= 1000);
     assert(checked["body_bytes"] >= 0 && checked["body_bytes"] <= 67108864);
     assert(checked["connections"] > 0 && checked["connections"] <= 9000 && checked["requests"] > 0);
-    let times = ["idle_ms", "head_ms", "body_ms", "write_ms", "request_ms"];
+    assert(type_of(checked["trust_file"]) == "text");
+    let times = ["handshake_ms", "idle_ms", "head_ms", "body_ms", "write_ms", "request_ms"];
     for (var next = 0; next < length(times); next = next + 1) { assert(checked[times[next]] >= 0 && checked[times[next]] <= 86400000); }
     return checked;
 }
 
 fn invalid_url(message) { return result_error("invalid_url", message); }
 
-// Split an http URL into a map with host, port, authority, and target. Codes:
-// tls_unsupported for https, unsupported_scheme, and invalid_url. A URL must be
+// Split a URL into a map with secure, host, port, authority, and target; secure
+// is true for https. Codes: unsupported_scheme and invalid_url. A URL must be
 // visible ASCII; percent-encode everything else first.
 
 export fn parse_url(url) {
     let scheme = text.lower(text_slice(url, 0, smaller(length(url), 8)));
-    if (scheme == "https://") { return result_error("tls_unsupported", "https needs TLS, which this library does not provide."); }
-    if (!text.starts_with(scheme, "http://")) { return result_error("unsupported_scheme", "Only http URLs are supported."); }
+    let secure = scheme == "https://";
+    var port = 80;
+    var prefix = 7;
+    if (secure) { port = 443; prefix = 8; }
+    else if (!text.starts_with(scheme, "http://")) { return result_error("unsupported_scheme", "Only http and https URLs are supported."); }
     if (!wire.is_visible(url)) { return invalid_url("The URL contains a space, control, or non-ASCII character."); }
     let whole = text.split(url, "#")[0];
-    let rest = text_slice(whole, 7, length(whole));
+    let rest = text_slice(whole, prefix, length(whole));
     let end = authority_end(rest);
     var target = text_slice(rest, end, length(rest));
     if (!text.starts_with(target, "/")) { target = "/" + target; }
     let parts = text.split(text_slice(rest, 0, end), ":");
     if (length(parts) > 2 || !is_host(parts[0])) { return invalid_url("The URL needs a host name or IPv4 address, without a user name."); }
-    var port = 80;
     if (length(parts) == 2) {
         let number = to_integer(parts[1]);
         if (!text.is_digit(parts[1]) || length(parts[1]) > 5 || result_value(number) < 1 || result_value(number) > 65535) {
@@ -64,7 +70,7 @@ export fn parse_url(url) {
         }
         port = result_value(number);
     }
-    return result_ok({"host": text.lower(parts[0]), "port": port, "authority": text_join(parts, ":"), "target": target});
+    return result_ok({"secure": secure, "host": text.lower(parts[0]), "port": port, "authority": text_join(parts, ":"), "target": target});
 }
 
 fn smaller(left, right) { if (right < left) { return right; } return left; }
@@ -91,7 +97,7 @@ export fn post(url, content_type, body) { return request("POST", url, {"Content-
 // body is text or bytes. The response is a map with status, reason, version,
 // headers, fields, and body as bytes; any status is a success. Redirects are
 // not followed. The limit request_ms covers the whole exchange. Codes: those of
-// parse_url and tcp_connect, invalid_method, invalid_header, malformed_message,
+// parse_url, tcp_connect, and tls.connect, invalid_method, invalid_header, malformed_message,
 // incomplete_message, head_too_large, body_too_large, unsupported_encoding,
 // timed_out, cancelled, and io_error.
 
@@ -108,25 +114,33 @@ export fn request_with(method, url, headers, body, limits) {
     var head = method + " " + address["target"] + " HTTP/1.1\r\nHost: " + address["authority"] + "\r\nConnection: close\r\n";
     let size = wire.body_length(body);
     if (size > 0 || method == "POST" || method == "PUT" || method == "PATCH") { head = head + "Content-Length: " + to_text(size) + "\r\n"; }
-    // Native programs connect to addresses only, so name the loopback address.
-    var host = address["host"];
-    if (host == "localhost") { host = "127.0.0.1"; }
     let previous = task_deadline(0);
     task_deadline(previous);
     if (checked["request_ms"] > 0) { tasks.limit_time(checked["request_ms"]); }
-    let outcome = exchange(host, address["port"], method, head + result_value(extra) + "\r\n", body, checked);
+    let outcome = exchange(address, method, head + result_value(extra) + "\r\n", body, checked);
     task_deadline(previous);
     return outcome;
 }
 
-fn exchange(host, port, method, head, body, limits) {
-    let connected = net.connect(host, port);
+fn exchange(address, method, head, body, limits) {
+    // The servers of this library listen on IPv4, so skip the lookup.
+    var host = address["host"];
+    if (host == "localhost") { host = "127.0.0.1"; }
+    let connected = net.connect(host, address["port"]);
     if (!result_is_ok(connected)) { return connected; }
     let handle = result_value(connected);
+    if (address["secure"]) {
+        let secured = tls.secure(handle, address["host"], limits["trust_file"]);
+        if (!result_is_ok(secured)) { net.close(handle); return secured; }
+    }
     var outcome = wire.write_message(handle, head, body);
     if (result_is_ok(outcome)) { outcome = wire.read_response(wire.reader(handle, bytes([]), limits), method); }
-    net.close(handle);
+    hang_up(handle, address["secure"]);
     return outcome;
+}
+
+fn hang_up(handle, secure) {
+    if (secure) { tls.close(handle); } else { net.close(handle); }
 }
 
 // Return a header by its case-insensitive name, or the fallback text.
@@ -148,6 +162,11 @@ export fn parse_response(data, method) { return wire.read_response(wire.reader(-
 // Listen on every network interface of the host, not only on loopback.
 
 export fn listen(port) { return net.listen(port); }
+
+// Listen for https with a certificate chain and a private key in PEM files; see
+// tls.listen. Pass the listener to serve as usual.
+
+export fn listen_tls(port, certificate_file, key_file) { return tls.listen(port, certificate_file, key_file); }
 
 // Build a response for a handler to return. The body is text or bytes. Add more
 // headers to its "headers" map.
@@ -237,6 +256,12 @@ fn connection(work) {
 // Problems with one connection end that connection only.
 
 fn answer(handle, handler, context, limits) {
+    // Only a connection that came without an identity may continue as plain text.
+    if (limits["handshake_ms"] > 0) { tasks.limit_time(limits["handshake_ms"]); }
+    let started = tls.handshake(handle);
+    task_deadline(0);
+    let secure = result_is_ok(started);
+    if (!secure && result_code(started) != "tls_no_identity") { net.close(handle); return; }
     let source = wire.reader(handle, bytes([]), limits);
     var left = limits["requests"];
     while (left > 0) {
@@ -259,7 +284,7 @@ fn answer(handle, handler, context, limits) {
             if (status > 0) { write_response(handle, text_response(status, result_message(received) + "\n"), true); }
         }
     }
-    net.close(handle);
+    hang_up(handle, secure);
 }
 
 fn limit_write(limits) {

@@ -124,10 +124,13 @@ pub fn process_mode(
         } else {
             command.args(["-Wl,--build-id=none"]);
         }
+        command.arg(&assembly).arg("-o").arg(&executable);
+        // Older hosts keep the dynamic loader functions, which only programs with
+        // TLS call, outside the C library.
+        if target == "x86_64-linux" && text.contains("dlopen") {
+            command.args(["-Wl,--as-needed", "-ldl"]);
+        }
         let result = command
-            .arg(&assembly)
-            .arg("-o")
-            .arg(&executable)
             .status()
             .map_err(|e| error(output, format!("cannot start native assembler/linker: {e}")))?;
         if !result.success() {

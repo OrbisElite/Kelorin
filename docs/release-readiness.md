@@ -31,7 +31,7 @@ The Rust bootstrap remains available for seed recovery and bytecode execution.
 Native compilation after the seed does not require its VM, but system assemblers,
 linkers, loaders and OS interfaces remain required. No universal icon registration,
 performance superiority, formal correctness, real-time deadline or zero-defect claim
-is made. `LICENSE` retains its separate review status.
+is made. The license is MIT or Apache 2.0, at the user's option.
 
 ## Before publication
 

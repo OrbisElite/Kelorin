@@ -28,7 +28,7 @@ The grammar maps:
 | `if` / `while` / `return` | keyword.control |
 | Strings | string.quoted |
 | Numbers / `true` / `false` | constant |
-| Builtins (63) | support.function.builtin |
+| Builtins (67) | support.function.builtin |
 | Calls / definitions | entity.name.function |
 | Comments | comment.line |
 

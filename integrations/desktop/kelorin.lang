@@ -141,6 +141,10 @@
           <keyword>task_wake</keyword>
           <keyword>task_deadline</keyword>
           <keyword>clock_monotonic_ms</keyword>
+          <keyword>tls_connect</keyword>
+          <keyword>tls_identity</keyword>
+          <keyword>tls_accept</keyword>
+          <keyword>tls_finish</keyword>
           <!-- kelorin:end -->
         </context>
       </include>

@@ -9,7 +9,8 @@ parsing, module resolution, bytecode storage, execution, data operations, file
 access, and local project commands are implemented in `compiler/rust/`. The
 engine uses the Rust standard library and has no external crate dependencies.
 `#![deny(unsafe_code)]` rejects unsafe blocks and declarations in this crate, except
-in `compiler/rust/host_wait.rs`, which calls `poll`, `socket`, and `connect`.
+in two files: `compiler/rust/host_wait.rs` calls `poll`, `socket`, and `connect`, and
+`compiler/rust/host_tls.rs` calls the [TLS library of the host](tls.md).
 This restriction does not assert that the host standard library, compiler,
 linker, or operating system contains no unsafe implementation code.
 

@@ -123,6 +123,9 @@ fn hostile(suite, port) {
 
 fn exchange(suite, port) {
     let base = "http://127.0.0.1:" + to_text(port);
+    // A server without TLS never receives the request in plain text.
+    let refusal = result_code(http.get("https://127.0.0.1:" + to_text(port) + "/hello"));
+    test.is_true(suite, "https to a plain server", refusal == "tls_protocol" || refusal == "tls_unavailable");
     let first = http.get(base + "/hello?a=1#part");
     test.is_ok(suite, "get", first);
     test.equal(suite, "get body", result_value(http.body_text(result_value(first))), "hello a=1");
@@ -145,7 +148,9 @@ fn exchange(suite, port) {
 }
 
 fn urls(suite) {
-    test.is_error(suite, "https", http.get("https://example.test/"), "tls_unsupported");
+    let secure = result_value(http.parse_url("HTTPS://Example.test?a=1"));
+    test.equal(suite, "https url", [secure["secure"], secure["host"], secure["port"], secure["target"]], [true, "example.test", 443, "/?a=1"]);
+    test.equal(suite, "http url", result_value(http.parse_url("http://example.test/"))["secure"], false);
     test.is_error(suite, "scheme", http.get("ftp://example.test/"), "unsupported_scheme");
     let bad = ["http://", "http://a b/", "http://user@host/", "http://h:0/", "http://h:99999/", "http://h:x/", "http://h/é", "http://h/\r\nX: 1", "http://[::1]/"];
     for (var i = 0; i < length(bad); i = i + 1) { test.is_error(suite, "url " + bad[i], http.parse_url(bad[i]), "invalid_url"); }

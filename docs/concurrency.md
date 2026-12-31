@@ -54,14 +54,15 @@ in the ready queue runs next. Tasks that wait for the same event continue in the
 in which they started to wait, and timers that end together do so too.
 
 Waiting operations are `task_join`, `task_wait`, `task_yield`, `sleep_ms`,
-`tcp_connect`, `tcp_accept`, `tcp_read`, `tcp_write`, and `stdin_read_bytes`. They
+`tcp_connect`, `tcp_accept`, `tcp_read`, `tcp_write`, `stdin_read_bytes`, and the
+[TLS functions](tls.md) `tls_connect`, `tls_accept`, and `tls_finish`. They
 suspend only the task that calls them. A socket operation that succeeds at once
 normally does not switch, but after 16 of them in a row the other ready tasks run
 first, so one busy connection cannot hold the thread.
 
 These still stop the whole program while they run: file operations, `print` and
-writes to standard output or error, and the name lookup of `tcp_connect` in the
-bytecode runtime. Numeric addresses need no lookup.
+writes to standard output or error, the name lookup of `tcp_connect`, and the
+calculations of a TLS handshake. Numeric addresses need no lookup.
 
 When every task waits, the program sleeps in the host until something happens. It
 does not poll in a loop.
@@ -140,8 +141,8 @@ nonblocking only after a program has used a task function.
 **Bytecode runtime** (`compiler/rust/tasks.rs`). Calls no longer use the host stack:
 each task owns a list of call frames and a value stack, and a switch exchanges them.
 The collector reads those of every task. `host_wait.rs` holds the calls that the host
-library does not offer: `poll`, `socket`, and `connect`. It is the only file in which
-unsafe code is allowed.
+library does not offer: `poll`, `socket`, and `connect`. Unsafe code is
+allowed only there and in `host_tls.rs`, which calls the TLS library of the host.
 
 **Native output** (`compiler/selfhost/native_tasks.kn`). Each task has its own machine
 stack. The compiler knows the largest frame of a program, so it reserves room for 2,048

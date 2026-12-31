@@ -135,9 +135,9 @@ Language surface: [LANGUAGE_SPECIFICATION.md](LANGUAGE_SPECIFICATION.md)
 | Self-hosting | Kelorin-authored compiler core with exact multi-generation bytecode reproduction |
 | Native | Bounded native emission; native compiler seed can rebuild without the bytecode VM |
 | Identity | `.kn` document artwork with exterior Kelorin logo; editor package **0.7.0** |
-| Host I/O | env, stdio bytes, clock/sleep, TCP; thin `library/{env,net,files}.kn` |
+| Host I/O | env, stdio bytes, clock/sleep, TCP, [TLS](docs/tls.md); thin `library/{env,net,files}.kn` |
 | Tasks | Cooperative tasks on one thread, deadlines, cancellation, channels; see [tasks and timeouts](docs/concurrency.md) |
-| Standard library | JSON, CSV, dates, encodings, paths, seeded random, plain HTTP, tasks, tests; see [reference](docs/standard-library.md) |
+| Standard library | JSON, CSV, dates, encodings, paths, seeded random, HTTP and https, tasks, tests; see [reference](docs/standard-library.md) |
 | Editor | Colorful grammar + optional `kelorin lsp` diagnostics via VSIX |
 
 **Five-minute start:** `sh scripts/get-started.sh` then [docs/first-kn.md](docs/first-kn.md).
@@ -259,7 +259,7 @@ Acceptance records: [docs/native-acceptance.md](docs/native-acceptance.md) ·
 
 | Path | Role |
 | --- | --- |
-| `LICENSE` · `NOTICE` | Proprietary license draft and project notices |
+| `LICENSE` · `LICENSE-MIT` · `LICENSE-APACHE` · `NOTICE` | Dual license, license texts, and project notices |
 | `Packages/` | Installable editor language package |
 | `docs/` | Engineering contracts and acceptance evidence |
 
@@ -276,10 +276,11 @@ steward, Orbis Elite, Inc. The MIT grammar for `.kn` recognition is
 published separately at [OrbisElite/kelorin-textmate](https://github.com/OrbisElite/kelorin-textmate).
 Multilingual documentation preview: [site/index.html](site/index.html).
 
-The accompanying [LICENSE](LICENSE) is a project-specific proprietary draft and
-requires qualified legal review before public distribution. [NOTICE](NOTICE)
-records attribution and interoperability materials. Documentation and artwork
-do not grant rights beyond the license terms.
+Kelorin is licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at
+your option; [LICENSE](LICENSE) explains the choice. Programs written in Kelorin
+belong to their authors. [NOTICE](NOTICE) records ownership, attribution, and
+interoperability materials. The name and artwork of Kelorin stay with
+Orbis Elite, Inc.
 
 Reviewed changes should identify the problem, proposed behavior, affected
 contracts, tests, compatibility impact, and provenance.

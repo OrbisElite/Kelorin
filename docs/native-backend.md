@@ -183,18 +183,21 @@ separate existing publication contract.
 | `native_heap.kn` | Address space, cell and block allocation, value boxes |
 | `native_collector.kn` | Marking reachable storage and releasing the rest |
 | `native_data.kn` | Text, bytes, tagged lists |
-| `native_search.kn` | Text containment |
+| `native_search.kn` | Text containment and bounded joining |
 | `native_values.kn` | Tagged values and checked dynamic operations |
 | `native_floats.kn` | Checked binary64 arithmetic, conversion, and text |
 | `native_results.kn` | Result states and UTF-8 decoding |
-| `native_collections.kn` | Ordered key snapshots and bounded text joining |
-| `native_maps.kn` | Text-keyed heterogeneous maps |
+| `native_maps.kn` | Text-keyed heterogeneous maps and ordered key snapshots |
 | `native_files.kn` | File services, canonical paths and process arguments |
+| `native_host.kn` | Environment, standard streams, clocks, and TCP |
+| `native_tasks.kn` | Scheduler, task stacks, timers, and waiting |
+| `native_tls_host.kn` | Loading of the host TLS library, server identities, and trust |
+| `native_tls.kn` | Encrypted connections, their states, and their transfers |
 | `compiler/native/main.kn` | Standalone native source discovery and assembly command |
 | `compiler/rust/kelorin_compiler.rs` | Captured files, canonical discovery, compiler invocation |
 | `compiler/rust/native.rs` | Host process launch and artifact publication |
 
-The active bytecode compiler graph contains 26 `.kn` modules and reproduces
+The active bytecode compiler graph contains 32 `.kn` modules and reproduces
 three identical generations. The separate native driver compiles and reproduces
 itself; details and boundaries are in [native self-hosting](native-selfhosting.md).
 See [acceptance](native-acceptance.md) and [building](building.md).

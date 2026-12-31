@@ -57,7 +57,7 @@
 - Native integer addition and equality no longer allocate when one side is a known
   integer. A binding initialized that way now has a fixed integer type.
 - Added the `json`, `csv`, `encoding`, `path`, `random`, `test`, and `http` library
-  modules. HTTP is plain text only, without encryption.
+  modules. See the next entries for https.
 - Added cooperative tasks, deadlines, and cancellation to the VM and native output:
   `task_spawn`, `task_join`, `task_yield`, `task_cancel`, `task_current`, `task_wait`,
   `task_wake`, `task_deadline`, and `clock_monotonic_ms`. Global bindings with those
@@ -76,6 +76,16 @@
   disconnects no longer ends a native server.
 - HTTP bodies are accepted up to 1 MiB by default and 64 MiB at most; JSON output may
   reach 64 MiB.
+- Added TLS to the VM and native output: `tls_connect`, `tls_identity`, `tls_accept`, and
+  `tls_finish`, and the `tls` library module. Global bindings with those names must be
+  renamed. The TLS library of the host is loaded only when a program uses it. Bytecode
+  remains format 4. A Mac without additional packages has TLS 1.2 clients and no server.
+  See [TLS and HTTPS](tls.md).
+- `http` accepts https URLs and serves https with `http.listen_tls`. Certificate and host
+  name are always checked. The code `tls_unsupported` no longer exists, and the result of
+  `http.parse_url` has the new key `secure`.
+- Native `tcp_connect` finds host names and tries every address, like the VM. A name that
+  does not exist now returns `io_error` instead of `invalid_address`.
 - `files.read_lines` and text splitting through `text.kn` now work in native programs.
 - Added the [standard library](standard-library.md) reference and `examples/library`.
 - `check`, `project check` and the language server report undefined names,

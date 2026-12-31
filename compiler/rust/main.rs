@@ -8,7 +8,7 @@
 //! © Orbis Elite, Inc.
 //! ==========================================================================
 
-// Only host_wait.rs may lift this, for three host calls.
+// Only host_wait.rs and host_tls.rs may lift this, to call functions of the host.
 #![deny(unsafe_code)]
 mod bindings;
 mod builtin_docs;
@@ -19,6 +19,7 @@ mod data;
 mod execute;
 mod format;
 mod frontend;
+mod host_tls;
 mod host_wait;
 mod identity;
 mod io;
@@ -37,6 +38,7 @@ mod runtime;
 mod scopes;
 mod sha256;
 mod tasks;
+mod tls;
 use program::*;
 use std::{
     collections::HashSet,

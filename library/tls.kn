@@ -1,0 +1,101 @@
+// ==========================================================================
+// KELORIN / TLS
+//
+// File     : library/tls.kn
+// Purpose  : Open and accept encrypted TCP connections.
+// Contract : A client always checks the certificate chain and the host name,
+//            and nothing here turns that off. Read and write with net.kn; the
+//            handle of a connection stays the same.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "net.kn" as net;
+import "task.kn" as tasks;
+
+// A closing message waits this long, at most, for a peer that stopped reading.
+
+let closing_ms = 5000;
+
+// Connect and complete the handshake. trust_file names a PEM file with further
+// authorities to accept, or is empty. Codes: those of tcp_connect and
+// file_read_text, tls_untrusted, tls_expired, tls_wrong_host,
+// tls_invalid_certificate, tls_protocol, tls_truncated, tls_unavailable, and
+// tls_invalid_trust.
+
+export fn connect(host, port, trust_file) {
+    let trust = read_trust(trust_file);
+    if (!result_is_ok(trust)) { return trust; }
+    let connected = net.connect(host, port);
+    if (!result_is_ok(connected)) { return connected; }
+    let secured = tls_connect(result_value(connected), host, result_value(trust));
+    if (result_is_ok(secured)) { return connected; }
+    net.close(result_value(connected));
+    return secured;
+}
+
+export fn connect_within(host, port, trust_file, ms) {
+    let previous = tasks.limit_time(ms);
+    let outcome = connect(host, port, trust_file);
+    task_deadline(previous);
+    return outcome;
+}
+
+// Continue an open plain connection with TLS, as its client. The result is the
+// protocol version. After a failure, only close the handle.
+
+export fn secure(handle, host, trust_file) {
+    let trust = read_trust(trust_file);
+    if (!result_is_ok(trust)) { return trust; }
+    return tls_connect(handle, host, result_value(trust));
+}
+
+fn read_trust(path) {
+    if (path == "") { return result_ok(""); }
+    let trust = file_read_text(path);
+    if (result_is_ok(trust) && result_value(trust) == "") { return result_error("tls_invalid_trust", "The trust file is empty."); }
+    return trust;
+}
+
+// Listen on every network interface with a certificate chain and a private key,
+// both PEM files. The certificate of the server comes first in its file.
+// Codes: those of tcp_listen and file_read_text, tls_invalid_identity, and
+// tls_unavailable.
+
+export fn listen(port, certificate_file, key_file) {
+    let certificates = file_read_text(certificate_file);
+    if (!result_is_ok(certificates)) { return certificates; }
+    let key = file_read_text(key_file);
+    if (!result_is_ok(key)) { return key; }
+    let listening = net.listen(port);
+    if (!result_is_ok(listening)) { return listening; }
+    let identity = tls_identity(result_value(listening), result_value(certificates), result_value(key));
+    if (result_is_ok(identity)) { return listening; }
+    net.close(result_value(listening));
+    return identity;
+}
+
+// Complete the handshake of an accepted connection. Call this in the task of the
+// connection, so that a silent client delays nobody else. The result is the
+// protocol version. After a failure, only close the handle.
+
+export fn handshake(handle) { return tls_accept(handle); }
+
+export fn handshake_within(handle, ms) {
+    let previous = tasks.limit_time(ms);
+    let outcome = tls_accept(handle);
+    task_deadline(previous);
+    return outcome;
+}
+
+// Tell the peer that the data is complete, then close. The handle is closed even
+// when the peer could not be told; the result then holds that problem.
+
+export fn close(handle) {
+    let previous = tasks.limit_time(closing_ms);
+    let told = tls_finish(handle);
+    task_deadline(previous);
+    let closed = net.close(handle);
+    if (!result_is_ok(told)) { return told; }
+    return closed;
+}

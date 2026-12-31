@@ -1,0 +1,390 @@
+// ==========================================================================
+// KELORIN / Native encrypted connections
+//
+// File     : compiler/selfhost/native_tls.kn
+// Purpose  : Emit TLS sessions on connections: handshakes, transfers, and the
+//            closing announcement, as waiting operations.
+// Contract : Only programs that can reach a TLS function contain this code. Once
+//            a handshake is due, a connection never carries plain text. Order,
+//            codes, and messages match compiler/rust/tls.rs; see docs/tls.md.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+import "native_tls_host.kn" as tls;
+
+// Lkn_tls_table holds a record for each descriptor that is not plain. Records and
+// all they refer to are host memory, unknown to the collector:
+//
+//     0 session   16 host name    32 fault of the check   48 poll events, or 16 at the end
+//     8 state     24 settings     40 descriptor           56 bytes the framework queued
+//    64 1 while a write must be continued   72 1 when the peer was verified
+//    80 1 for a session of the framework    88 authorities for the framework
+//
+// States: 1 listener with an identity, 2 connection from it, 3 handshake, 4 open,
+// 5 finishing, 6 unusable. A task fetches the record again after every wait.
+//
+// Attempts return a count, 0 at the end, -1 to wait for the events in edx, or the
+// number of a problem.
+
+// The defaults of the framework without triple DES.
+let ciphers = "0xc02c, 0xc02b, 0xc030, 0xc02f, 0xc024, 0xc023, 0xc028, 0xc027, 0xc00a, 0xc009, 0xc014, 0xc013, 0x9d, 0x9c, 0x3d, 0x3c, 0x35, 0x2f";
+
+// Create and release records.
+
+fn records(s, macos) {
+    var framework = "";
+    var authorities = "";
+    if (macos) {
+        framework = "    cmpq $0, 80(%rbx); je Lkn_tls_spoil_library\n" + tls.call("CFRelease", ["(%rbx)"]) + "; jmp Lkn_tls_spoil_settings\nLkn_tls_spoil_library:";
+        authorities = "    cmpq $0, 88(%rbx); je Lkn_tls_spoil_name\n" + tls.call("CFRelease", ["88(%rbx)"]) + "\nLkn_tls_spoil_name:";
+        out.emit(s, ".zerofill __DATA,__bss,Lkn_tls_table,524288,4");
+    } else { out.emit(s, ".bss\n.p2align 4\nLkn_tls_table: .zero 524288\n.text"); }
+    var level = "$1";
+    var option = "$30";
+    // This host keeps the option of a listener to itself, but tells the TCP state.
+    if (macos) { level = "$6"; option = "$262"; }
+    tls.code(s, [
+    "Lkn_tls_find:\n    xorl %eax, %eax; cmpq $65536, %rdi; jae Lkn_tls_found",
+    "    leaq Lkn_tls_table(%rip), %rax; movq (%rax,%rdi,8), %rax\nLkn_tls_found:\n    ret",
+    tls.enter("record", "16"),
+    "    movq %rdi, -8(%rbp); xorl %eax, %eax; cmpq $65536, %rdi; jae Lkn_tls_recorded",
+    tls.system(s, "calloc", ["$1", "$96"]) + "; testq %rax, %rax; jz Lkn_tls_recorded",
+    "    movq -8(%rbp), %rcx; movq %rcx, 40(%rax); movq $6, 8(%rax); leaq Lkn_tls_table(%rip), %rdx; movq %rax, (%rdx,%rcx,8)",
+    "Lkn_tls_recorded:\n    leave; ret",
+    // Release everything except the record itself.
+    tls.open_record("spoil"),
+    "    cmpq $0, (%rbx); je Lkn_tls_spoil_settings",
+    framework,
+    tls.call("SSL_free", ["(%rbx)"]),
+    "Lkn_tls_spoil_settings:\n    cmpq $0, 24(%rbx); je Lkn_tls_spoil_authorities",
+    tls.call("SSL_CTX_free", ["24(%rbx)"]),
+    "Lkn_tls_spoil_authorities:",
+    authorities,
+    tls.system(s, "free", ["16(%rbx)"]),
+    "    xorl %eax, %eax; movq %rax, (%rbx); movq %rax, 16(%rbx); movq %rax, 24(%rbx); movq %rax, 88(%rbx); movq $6, 8(%rbx); jmp Lkn_tls_leave",
+    // Forget a descriptor before it is closed.
+    tls.enter("release", "16"),
+    "    call Lkn_tls_find; movq %rax, -8(%rbp); testq %rax, %rax; jz Lkn_tls_recorded",
+    "    leaq Lkn_tls_table(%rip), %rdx; movq $0, (%rdx,%rdi,8)",
+    tls.own("spoil", ["-8(%rbp)"]),
+    tls.system(s, "free", ["-8(%rbp)"]) + "; leave; ret",
+    // A connection in rsi from a listener in rdi with an identity must use TLS.
+    // The result is zero when that is impossible.
+    tls.enter("inherit", "16"),
+    "    call Lkn_tls_find; movq %rax, -8(%rbp); movl $1, %ecx; testq %rax, %rax; jz Lkn_tls_inherited",
+    "    movq %rsi, %rdi; call Lkn_tls_record; movq %rax, %rcx; testq %rax, %rax; jz Lkn_tls_inherited",
+    "    movq $2, 8(%rax); movq -8(%rbp), %rdx; movq 24(%rdx), %rdi; movq %rdi, 24(%rax)",
+    "    call *Lkn_host_SSL_CTX_up_ref(%rip); movl $1, %ecx\nLkn_tls_inherited:\n    movl %ecx, %eax; leave; ret",
+    // Tell a stream, 0, from a listener, 1, and from anything else, -1.
+    tls.enter("kind", "144"),
+    "    movl $128, -136(%rbp); movl $0, -128(%rbp)",
+    "    movq " + level + ", %rsi; movq " + option + ", %rdx; leaq -128(%rbp), %rcx; leaq -136(%rbp), %r8; call " + s["prefix"] + "getsockopt",
+    "    testl %eax, %eax; js Lkn_tls_kind_done; xorl %eax, %eax; cmpb $1, -128(%rbp); sete %al\nLkn_tls_kind_done:\n    leave; ret"
+    ]);
+}
+
+// Prepare the session of a client in rdi with the trust in rsi. The result is 1, or
+// zero after a failure.
+
+fn clients(s, macos) {
+    var engine = "";
+    var authorities = "";
+    var inet6 = "$10";
+    if (macos) {
+        inet6 = "$30";
+        authorities = "    movq 24(%rsi), %rdi; testq %rdi, %rdi; jz Lkn_tls_client_address; call *Lkn_host_CFRetain(%rip); movq %rax, 88(%rbx)\nLkn_tls_client_address:";
+        list_append(s["data"], ".p2align 2\nLkn_tls_ciphers:\n    .long " + ciphers);
+        engine = text_join([
+        "    cmpq $0, Lkn_tls_engine(%rip); je Lkn_tls_client_library",
+        tls.call("SSLCreateContext", ["$0", "$1", "$0"]) + "; movq %rax, (%rbx); testq %rax, %rax; jz Lkn_tls_leave; movq $1, 80(%rbx)",
+        tls.succeed("SSLSetProtocolVersionMin", ["(%rbx)", "$8"], "client_failed"),
+        tls.succeed("SSLSetEnabledCiphers", ["(%rbx)", "&Lkn_tls_ciphers(%rip)", "$18"], "client_failed"),
+        tls.succeed("SSLSetIOFuncs", ["(%rbx)", "&Lkn_tls_pull(%rip)", "&Lkn_tls_push(%rip)"], "client_failed"),
+        tls.succeed("SSLSetConnection", ["(%rbx)", "%rbx"], "client_failed"),
+        tls.succeed("SSLSetSessionOption", ["(%rbx)", "$0", "$1"], "client_failed") + "; cmpq $0, -24(%rbp); jne Lkn_tls_client_ready",
+        tls.system(s, "strlen", ["16(%rbx)"]),
+        tls.succeed("SSLSetPeerDomainName", ["(%rbx)", "16(%rbx)", "%rax"], "client_failed") + "; jmp Lkn_tls_client_ready",
+        "Lkn_tls_client_library:"
+        ], "\n");
+    }
+    tls.code(s, [
+    tls.open_record("client"),
+    "    movq %rsi, -16(%rbp)",
+    authorities,
+    tls.system(s, "inet_pton", ["$2", "16(%rbx)", "&-48(%rbp)"]) + "; movq $1, -24(%rbp); cmpl $1, %eax; je Lkn_tls_client_named",
+    tls.system(s, "inet_pton", [inet6, "16(%rbx)", "&-48(%rbp)"]) + "; cmpl $1, %eax; je Lkn_tls_client_named; movq $0, -24(%rbp)",
+    "Lkn_tls_client_named:",
+    engine,
+    "    movq -16(%rbp), %rax",
+    tls.call("SSL_new", ["16(%rax)"]) + "; movq %rax, (%rbx); testq %rax, %rax; jz Lkn_tls_leave",
+    tls.demand("SSL_set_fd", ["(%rbx)", "40(%rbx)"], "client_failed"),
+    tls.demand("SSL_set_ex_data", ["(%rbx)", "$0", "%rbx"], "client_failed"),
+    tls.call("SSL_set_connect_state", ["(%rbx)"]),
+    tls.call("SSL_get0_param", ["(%rbx)"]) + "; movq %rax, -32(%rbp)",
+    // Ignore common names, and wildcards that cover only a part of a label.
+    tls.call("X509_VERIFY_PARAM_set_hostflags", ["-32(%rbp)", "$36"]) + "; cmpq $0, -24(%rbp); je Lkn_tls_client_host",
+    tls.demand("X509_VERIFY_PARAM_set1_ip_asc", ["-32(%rbp)", "16(%rbx)"], "client_failed") + "; jmp Lkn_tls_client_ready",
+    "Lkn_tls_client_host:",
+    tls.demand("SSL_ctrl", ["(%rbx)", "$55", "$0", "16(%rbx)"], "client_failed"),
+    tls.demand("X509_VERIFY_PARAM_set1_host", ["-32(%rbp)", "16(%rbx)", "$0"], "client_failed"),
+    "Lkn_tls_client_ready:\n    movl $1, %eax; jmp Lkn_tls_leave",
+    "Lkn_tls_client_failed:\n    xorl %eax, %eax; jmp Lkn_tls_leave"
+    ]);
+}
+
+// One attempt of each operation on the record in rdi. Errors of earlier calls would
+// otherwise explain the next failure, so they are cleared first.
+
+fn attempts(s, macos) {
+    var engines = ["", "", "", ""];
+    var checked = tls.call("SSL_get_verify_result", ["(%rbx)"]) + "; testq %rax, %rax; jnz Lkn_tls_shake_unproven";
+    if (macos) {
+        let names = ["shake", "receive", "send", "end"];
+        for (var index = 0; index < 4; index = index + 1) { list_set(engines, index, "    cmpq $0, 80(%rbx); jne Lkn_tls_framework_" + names[index]); }
+        checked = "    cmpq $0, Lkn_tls_system_trust(%rip); je Lkn_tls_shake_library; cmpq $0, 72(%rbx); je Lkn_tls_shake_unproven; jmp Lkn_tls_shake_chain\nLkn_tls_shake_library:\n"
+        + checked + "\nLkn_tls_shake_chain:";
+    }
+    tls.code(s, [
+    tls.enter("prepare", "0"),
+    tls.call("ERR_clear_error", []),
+    tls.error_number(s) + "; movl $0, (%rax); leave; ret",
+    // Explain the result in eax of a call for the record in rbx.
+    tls.enter("explain", "32"),
+    "    movq %rax, -8(%rbp)",
+    tls.error_number(s) + "; movl (%rax), %eax; movq %rax, -16(%rbp)",
+    tls.call("ERR_peek_error", []) + "; andl $4095, %eax; movq %rax, -24(%rbp)",
+    tls.call("SSL_get_error", ["(%rbx)", "-8(%rbp)"]) + "; movl %eax, %ecx",
+    "    movq $-1, %rax; movl $1, %edx; cmpl $2, %ecx; je Lkn_tls_explained; movl $4, %edx; cmpl $3, %ecx; je Lkn_tls_explained",
+    "    xorl %eax, %eax; cmpl $6, %ecx; je Lkn_tls_explained; cmpl $5, %ecx; jne Lkn_tls_explain_library",
+    "    movq $" + tls.network + ", %rax; cmpl $0, -16(%rbp); jne Lkn_tls_explained; movq $" + tls.truncated + ", %rax; jmp Lkn_tls_explained",
+    "Lkn_tls_explain_library:\n    movq $" + tls.protocol + ", %rax; cmpl $1, %ecx; jne Lkn_tls_explained; cmpq $294, -24(%rbp); jne Lkn_tls_explained; movq $" + tls.truncated + ", %rax",
+    "Lkn_tls_explained:\n    leave; ret",
+    tls.open_record("shake"),
+    engines[0],
+    "    call Lkn_tls_prepare",
+    tls.call("SSL_do_handshake", ["(%rbx)"]) + "; cmpl $1, %eax; jne Lkn_tls_shake_open",
+    "    cmpq $0, 16(%rbx); je Lkn_tls_shake_done",
+    checked,
+    tls.call("SSL_get_peer_cert_chain", ["(%rbx)"]) + "; testq %rax, %rax; jz Lkn_tls_shake_unproven",
+    "Lkn_tls_shake_done:\n    xorl %eax, %eax; jmp Lkn_tls_leave",
+    "Lkn_tls_shake_unproven:\n    movq $" + tls.untrusted + ", %rax; jmp Lkn_tls_leave",
+    "Lkn_tls_shake_open:\n    call Lkn_tls_explain; testq %rax, %rax; jz Lkn_tls_shake_protocol; cmpq $" + tls.protocol + ", %rax; jne Lkn_tls_leave",
+    "    movq 32(%rbx), %rax; testq %rax, %rax; jnz Lkn_tls_leave; cmpq $0, 16(%rbx); je Lkn_tls_shake_protocol",
+    tls.call("SSL_get_verify_result", ["(%rbx)"]) + "; movq %rax, %rcx; testq %rcx, %rcx; jz Lkn_tls_shake_protocol",
+    "    movq $" + tls.expired + ", %rax; cmpl $9, %ecx; je Lkn_tls_leave; cmpl $10, %ecx; je Lkn_tls_leave",
+    "    movq $" + tls.wrong_host + ", %rax; cmpl $62, %ecx; je Lkn_tls_leave; cmpl $64, %ecx; je Lkn_tls_leave",
+    "    movq $" + tls.untrusted + ", %rax; cmpl $2, %ecx; je Lkn_tls_leave; cmpl $27, %ecx; je Lkn_tls_leave",
+    "    subl $18, %ecx; cmpl $3, %ecx; jbe Lkn_tls_leave; movq $" + tls.rejected + ", %rax; jmp Lkn_tls_leave",
+    "Lkn_tls_shake_protocol:\n    movq $" + tls.protocol + ", %rax; jmp Lkn_tls_leave",
+    tls.open_record("receive"),
+    "    movq %rsi, -16(%rbp); movq %rdx, -24(%rbp)",
+    engines[1],
+    "    call Lkn_tls_prepare",
+    tls.call("SSL_read", ["(%rbx)", "-16(%rbp)", "-24(%rbp)"]),
+    "Lkn_tls_counted:\n    movslq %eax, %rax; testq %rax, %rax; jg Lkn_tls_leave; call Lkn_tls_explain; jmp Lkn_tls_leave",
+    tls.open_record("send"),
+    "    movq %rsi, -16(%rbp); movq %rdx, -24(%rbp)",
+    engines[2],
+    "    call Lkn_tls_prepare",
+    tls.call("SSL_write", ["(%rbx)", "-16(%rbp)", "-24(%rbp)"]) + "; jmp Lkn_tls_counted",
+    tls.open_record("end"),
+    engines[3],
+    "    call Lkn_tls_prepare",
+    tls.call("SSL_shutdown", ["(%rbx)"]) + "; testl %eax, %eax; js Lkn_tls_counted; xorl %eax, %eax; jmp Lkn_tls_leave"
+    ]);
+}
+
+// The same attempts through the framework, which moves its bytes with callbacks.
+
+fn framework(s) {
+    tls.code(s, [
+    "Lkn_tls_framework_shake:",
+    tls.call("SSLHandshake", ["(%rbx)"]) + "; testl %eax, %eax; jz Lkn_tls_framework_shaken; cmpl $-9841, %eax; jne Lkn_tls_framework_open",
+    // The handshake stops here for the decision about trust.
+    "    movq $0, -16(%rbp)",
+    tls.call("SSLCopyPeerTrust", ["(%rbx)", "&-16(%rbp)"]) + "; movq %rax, -32(%rbp); movq $" + tls.rejected + ", %rax; cmpq $0, -16(%rbp); je Lkn_tls_leave",
+    tls.own("policy", ["16(%rbx)"]) + "; movq %rax, -24(%rbp); testq %rax, %rax; jz Lkn_tls_framework_refuse",
+    tls.call("SecTrustSetPolicies", ["-16(%rbp)", "%rax"]) + "; orl %eax, -32(%rbp)",
+    tls.call("CFRelease", ["-24(%rbp)"]) + "; cmpl $0, -32(%rbp); jne Lkn_tls_framework_refuse",
+    tls.own("decide", ["-16(%rbp)", "88(%rbx)"]) + "; movq %rax, -32(%rbp)",
+    tls.call("CFRelease", ["-16(%rbp)"]) + "; movq -32(%rbp), %rax; testq %rax, %rax; jnz Lkn_tls_leave; movq $1, 72(%rbx); jmp Lkn_tls_framework_shake",
+    "Lkn_tls_framework_refuse:",
+    tls.call("CFRelease", ["-16(%rbp)"]) + "; movq $" + tls.rejected + ", %rax; jmp Lkn_tls_leave",
+    "Lkn_tls_framework_shaken:\n    movq $0, -16(%rbp)",
+    tls.call("SSLGetNegotiatedProtocolVersion", ["(%rbx)", "&-16(%rbp)"]) + "; movq $" + tls.protocol + ", %rax; cmpl $8, -16(%rbp); jne Lkn_tls_leave",
+    "    cmpq $0, 72(%rbx); je Lkn_tls_shake_unproven; xorl %eax, %eax; jmp Lkn_tls_leave",
+    "Lkn_tls_framework_open:\n    call Lkn_tls_status; testq %rax, %rax; jz Lkn_tls_shake_protocol; jmp Lkn_tls_leave",
+    "Lkn_tls_framework_receive:\n    movq $0, -32(%rbp)",
+    tls.call("SSLRead", ["(%rbx)", "-16(%rbp)", "-24(%rbp)", "&-32(%rbp)"]) + "; cmpq $0, -32(%rbp); je Lkn_tls_framework_result; movq -32(%rbp), %rax; jmp Lkn_tls_leave",
+    // A record that could not be sent stays in the session. Empty writes send the
+    // rest of it, and only then does it count as written.
+    "Lkn_tls_framework_send:\n    movq $0, -32(%rbp); xorl %edx, %edx; cmpq $0, 56(%rbx); jne Lkn_tls_framework_sending",
+    "    movl $16384, %edx; cmpq %rdx, -24(%rbp); cmovbq -24(%rbp), %rdx",
+    "Lkn_tls_framework_sending:\n    movq (%rbx), %rdi; movq -16(%rbp), %rsi; leaq -32(%rbp), %rcx; call *Lkn_host_SSLWrite(%rip)",
+    "    cmpq $0, 56(%rbx); jne Lkn_tls_framework_sent; movq -32(%rbp), %rcx; movq %rcx, 56(%rbx)",
+    "Lkn_tls_framework_sent:\n    testl %eax, %eax; jnz Lkn_tls_framework_result; movq 56(%rbx), %rax; movq $0, 56(%rbx); jmp Lkn_tls_leave",
+    "Lkn_tls_framework_end:",
+    tls.call("SSLClose", ["(%rbx)"]) + "; testl %eax, %eax; jz Lkn_tls_leave",
+    "Lkn_tls_framework_result:\n    call Lkn_tls_status; jmp Lkn_tls_leave",
+    "Lkn_tls_status:\n    movl %eax, %ecx; movq $-1, %rax; movq 48(%rbx), %rdx; cmpl $-9803, %ecx; je Lkn_tls_stated",
+    "    xorl %eax, %eax; cmpl $-9805, %ecx; je Lkn_tls_stated; movq $" + tls.truncated + ", %rax; cmpl $-9816, %ecx; je Lkn_tls_stated",
+    // An end of the stream is reported like a network error.
+    "    cmpl $-9806, %ecx; jne Lkn_tls_status_other; cmpq $16, %rdx; je Lkn_tls_stated; movq $" + tls.network + ", %rax; ret\nLkn_tls_status_other:\n    movq $" + tls.protocol + ", %rax\nLkn_tls_stated:\n    ret",
+    // Move bytes for the record in rdi until the count at rdx is complete.
+    "Lkn_tls_push:\n    movl $4, %ecx; jmp Lkn_tls_move\nLkn_tls_pull:\n    movl $1, %ecx",
+    tls.open_record("move"),
+    "    movq %rsi, -16(%rbp); movq %rdx, -24(%rbp); movq %rcx, -32(%rbp); movq (%rdx), %rax; movq %rax, -40(%rbp)",
+    "Lkn_tls_move_next:\n    xorl %eax, %eax; cmpq $0, -40(%rbp); je Lkn_tls_moved",
+    tls.load(["40(%rbx)", "-16(%rbp)", "-40(%rbp)"]) + "cmpq $4, -32(%rbp); je Lkn_tls_move_out; call _read; jmp Lkn_tls_move_count",
+    "Lkn_tls_move_out:\n    call _write",
+    "Lkn_tls_move_count:\n    testq %rax, %rax; js Lkn_tls_move_failed; jnz Lkn_tls_move_more; movq $16, 48(%rbx); movl $-9816, %eax; jmp Lkn_tls_moved",
+    "Lkn_tls_move_more:\n    addq %rax, -16(%rbp); subq %rax, -40(%rbp); jmp Lkn_tls_move_next",
+    "Lkn_tls_move_failed:",
+    tls.error_number(s) + "; movl (%rax), %ecx; cmpl $4, %ecx; je Lkn_tls_move_next; movl $-9806, %eax; cmpl $35, %ecx; jne Lkn_tls_moved",
+    "    movq -32(%rbp), %rcx; movq %rcx, 48(%rbx); movl $-9803, %eax",
+    "Lkn_tls_moved:\n    movq -24(%rbp), %rcx; movq -40(%rbp), %rdx; subq %rdx, (%rcx); jmp Lkn_tls_leave"
+    ]);
+}
+
+// Wait after an attempt for the descriptor in a slot, and continue with the reason to
+// stop, if any, in eax.
+
+fn wait(slot, next) {
+    return "    movq " + slot + ", %rdi; movl %edx, %esi; call Lkn_socket_park; movq " + slot + ", %rdi; call Lkn_socket_check; jmp Lkn_tls_" + next;
+}
+
+// Fetch the record of a descriptor that must be in one state.
+
+fn expect(slot, state) {
+    return "    movq " + slot + ", %rdi; call Lkn_tls_find; testq %rax, %rax; jz Lkn_tls_unusable; cmpq $" + state + ", 8(%rax); jne Lkn_tls_unusable";
+}
+
+// Require an open descriptor and leave its kind in eax.
+
+fn opened() {
+    return "    movq %rdi, -8(%rbp); testq %rdi, %rdi; js Lkn_tcp_bad_handle; call Lkn_tls_kind; testl %eax, %eax; js Lkn_tcp_closed";
+}
+
+fn operations(s) {
+    let first = out.text_object(s, "TLSv1.2");
+    let second = out.text_object(s, "TLSv1.3");
+    var version = "";
+    if (s["prefix"] == "_") { version = "    leaq " + first + "(%rip), %rdi; cmpq $0, 80(%rax); jne Lkn_tls_version"; }
+    tls.code(s, [
+    // Reads and writes continue here in the frames of the plain operations.
+    "Lkn_tls_read:\n    movq -16(%rbp), %rdi; call Lkn_socket_begin",
+    "Lkn_tls_read_checked:\n    testl %eax, %eax; jnz Lkn_socket_ended",
+    expect("-16(%rbp)", "4"),
+    "    movq %rax, -32(%rbp); xorl %ecx, %ecx; cmpq $0, -24(%rbp); cmoveq %rcx, %rax; je Lkn_receive_done",
+    tls.own("receive", ["%rax", "&Lkn_read_buffer(%rip)", "-24(%rbp)"]) + "; testq %rax, %rax; jns Lkn_receive_done; cmpq $-1, %rax; jne Lkn_tls_broken",
+    wait("-16(%rbp)", "read_checked"),
+    "Lkn_tls_write:\n    movq $0, -32(%rbp); movq -8(%rbp), %rdi; call Lkn_socket_begin",
+    "Lkn_tls_write_checked:\n    testl %eax, %eax; jnz Lkn_socket_ended",
+    "Lkn_tls_write_next:",
+    expect("-8(%rbp)", "4"),
+    "    movq 64(%rax), %rcx; cmpq %rcx, -32(%rbp); jne Lkn_tls_unusable; cmpq $0, -16(%rbp); je Lkn_tls_done",
+    tls.own("send", ["%rax", "-24(%rbp)", "-16(%rbp)"]) + "; movq %rax, %rcx; movq -8(%rbp), %rdi; call Lkn_tls_find; xchgq %rax, %rcx",
+    "    testq %rax, %rax; jz Lkn_tls_write_ended; js Lkn_tls_write_stopped",
+    "    addq %rax, -24(%rbp); subq %rax, -16(%rbp); movq $0, 64(%rcx); movq $0, -32(%rbp); jmp Lkn_tls_write_next",
+    "Lkn_tls_write_stopped:\n    movq %rcx, -32(%rbp); cmpq $-1, %rax; jne Lkn_tls_broken; movq $1, 64(%rcx); movq $1, -32(%rbp)",
+    wait("-8(%rbp)", "write_checked"),
+    // The peer has ended the session in both directions.
+    "Lkn_tls_write_ended:\n    movq %rcx, -32(%rbp); movq $" + tls.network + ", %rax; jmp Lkn_tls_broken",
+    "Lkn_tls_done:\n    leaq Lkn_unit_value(%rip), %rdi; call Lkn_result_ok; leave; ret",
+    "",
+    tls.enter("connect", "64"),
+    "    movq %rsi, -16(%rbp); movq %rdx, -24(%rbp); movq (%rsi), %rcx; leaq -1(%rcx), %rax; cmpq $253, %rax; jae Lkn_tls_bad_host",
+    // The library would read a leading dot as permission for every subdomain.
+    "    addq $16, %rsi; cmpb $46, (%rsi); je Lkn_tls_bad_host",
+    "Lkn_tls_connect_host:\n    movb (%rsi), %al; subb $33, %al; cmpb $94, %al; jae Lkn_tls_bad_host; incq %rsi; decq %rcx; jnz Lkn_tls_connect_host",
+    opened() + "; jnz Lkn_tls_not_plain",
+    "    movq -8(%rbp), %rdi; call Lkn_tls_find; testq %rax, %rax; jnz Lkn_tls_not_plain",
+    "    call Lkn_tls_load; cmpq $1, %rax; jne Lkn_tls_unavailable",
+    tls.own("trust", ["-24(%rbp)"]) + "; testq %rax, %rax; js Lkn_tls_failed; movq %rax, -32(%rbp)",
+    "    movq $1, Lkn_tasks_active(%rip)",
+    tls.own("record", ["-8(%rbp)"]) + "; testq %rax, %rax; jz Lkn_tcp_io; movq %rax, -40(%rbp)",
+    "    movq -16(%rbp), %rax; movq (%rax), %rdi; incq %rdi; call " + s["prefix"] + "malloc; testq %rax, %rax; jz Lkn_tcp_io",
+    "    movq -40(%rbp), %rdx; movq %rax, 16(%rdx); movq %rax, %rdi; movq -16(%rbp), %rsi; movq (%rsi), %rcx; addq $16, %rsi; rep movsb; movb $0, (%rdi)",
+    tls.own("client", ["-40(%rbp)", "-32(%rbp)"]),
+    "Lkn_tls_connect_prepared:\n    testl %eax, %eax; jz Lkn_tls_unprepared; movq -40(%rbp), %rax; movq $3, 8(%rax)",
+    "    movq -8(%rbp), %rdi; call Lkn_socket_begin",
+    "Lkn_tls_handshake_checked:\n    testl %eax, %eax; jnz Lkn_socket_ended",
+    expect("-8(%rbp)", "3"),
+    "    movq %rax, -32(%rbp); movq %rax, %rdi; call Lkn_tls_shake; testq %rax, %rax; jz Lkn_tls_handshake_done; cmpq $-1, %rax; jne Lkn_tls_broken",
+    wait("-8(%rbp)", "handshake_checked"),
+    "Lkn_tls_handshake_done:\n    movq -32(%rbp), %rax; movq $4, 8(%rax)",
+    version,
+    "    movq (%rax), %rdi; call *Lkn_host_SSL_get_version(%rip); leaq " + first + "(%rip), %rdi; cmpb $51, 6(%rax); jne Lkn_tls_version; leaq " + second + "(%rip), %rdi",
+    "Lkn_tls_version:\n    movq $3, %rsi; call Lkn_box; movq %rax, %rdi; call Lkn_result_ok; leave; ret",
+    "Lkn_tls_unprepared:\n    movq -40(%rbp), %rax; movq %rax, -32(%rbp); movq $" + tls.unavailable + ", %rax",
+    // Release the session of the record in the fourth slot and report why.
+    "Lkn_tls_broken:\n    movq -32(%rbp), %rdi; movq %rax, -32(%rbp); call Lkn_tls_spoil; movq -32(%rbp), %rax; jmp Lkn_tls_failed"
+    ]);
+    tls.code(s, [
+    tls.enter("identity", "48"),
+    "    movq %rsi, -16(%rbp); movq %rdx, -24(%rbp)",
+    opened() + "; jz Lkn_tls_not_listener",
+    "    call Lkn_tls_load; cmpq $1, %rax; jne Lkn_tls_unavailable; cmpq $0, Lkn_tls_engine(%rip); jne Lkn_tls_unavailable",
+    tls.own("server", ["-16(%rbp)", "-24(%rbp)"]) + "; testq %rax, %rax; jz Lkn_tls_bad_identity; movq %rax, -32(%rbp)",
+    "    movq -8(%rbp), %rdi; call Lkn_tls_find; testq %rax, %rax; jnz Lkn_tls_identity_known",
+    "    call Lkn_tls_record; testq %rax, %rax; jnz Lkn_tls_identity_known",
+    tls.call("SSL_CTX_free", ["-32(%rbp)"]) + "; jmp Lkn_tcp_io",
+    "Lkn_tls_identity_known:\n    movq $1, 8(%rax); movq 24(%rax), %rdi; movq -32(%rbp), %rcx; movq %rcx, 24(%rax); testq %rdi, %rdi; jz Lkn_tls_done",
+    "    call *Lkn_host_SSL_CTX_free(%rip); jmp Lkn_tls_done",
+    tls.enter("accept", "64"),
+    opened() + "; movl %eax, -16(%rbp)",
+    "    movq -8(%rbp), %rdi; call Lkn_tls_find; testq %rax, %rax; jz Lkn_tls_accept_plain; cmpq $1, 8(%rax); je Lkn_tls_accept_plain",
+    "    cmpq $2, 8(%rax); jne Lkn_tls_unusable; movq %rax, -40(%rbp); movq $6, 8(%rax); movq $1, Lkn_tasks_active(%rip)",
+    tls.call("SSL_new", ["24(%rax)"]) + "; movq -40(%rbp), %rcx; movq %rax, (%rcx); testq %rax, %rax; jz Lkn_tls_unprepared",
+    "    movq 40(%rcx), %rsi; movq %rax, %rdi; call *Lkn_host_SSL_set_fd(%rip); movl %eax, -16(%rbp); movq -40(%rbp), %rax",
+    tls.call("SSL_set_accept_state", ["(%rax)"]) + "; movl -16(%rbp), %eax; jmp Lkn_tls_connect_prepared",
+    "Lkn_tls_accept_plain:\n    cmpl $0, -16(%rbp); je Lkn_tls_no_identity; jmp Lkn_tls_accept_listener",
+    tls.enter("finish", "32"),
+    opened(),
+    "    movq -8(%rbp), %rdi; call Lkn_tls_find; testq %rax, %rax; jz Lkn_tls_not_encrypted; cmpq $1, 8(%rax); je Lkn_tls_not_encrypted",
+    "    cmpq $4, 8(%rax); jne Lkn_tls_unusable; cmpq $0, 64(%rax); jne Lkn_tls_unusable; movq $5, 8(%rax); call Lkn_socket_begin",
+    "Lkn_tls_finish_checked:\n    testl %eax, %eax; jnz Lkn_socket_ended",
+    expect("-8(%rbp)", "5"),
+    "    movq %rax, -32(%rbp); movq %rax, %rdi; call Lkn_tls_end; testq %rax, %rax; jz Lkn_tls_finished; cmpq $-1, %rax; jne Lkn_tls_broken",
+    wait("-8(%rbp)", "finish_checked"),
+    "Lkn_tls_finished:",
+    tls.own("spoil", ["-32(%rbp)"]) + "; jmp Lkn_tls_done"
+    ]);
+}
+
+// Name the problem in rax. The messages are the same as in the bytecode runtime.
+
+fn problems(s) {
+    let names = ["untrusted", "expired", "wrong_host", "rejected", "protocol", "truncated"];
+    let codes = ["tls_untrusted", "tls_expired", "tls_wrong_host", "tls_invalid_certificate", "tls_protocol", "tls_truncated"];
+    let messages = ["The certificate does not lead to a trusted authority.", "The certificate has expired or is not valid yet.",
+    "The certificate is not valid for this host name.", "The certificate was rejected.",
+    "The peer did not complete the TLS protocol.", "The connection ended without a TLS close message."];
+    out.emit(s, "Lkn_tls_failed:");
+    for (var index = 0; index < length(names); index = index + 1) { out.emit(s, "    cmpq $" + out.decimal(-2 - index) + ", %rax; je Lkn_tls_" + names[index]); }
+    out.emit(s, "    cmpq $" + tls.network + ", %rax; je Lkn_tcp_io; cmpq $" + tls.invalid_trust + ", %rax; je Lkn_tls_bad_trust; jmp Lkn_tls_unavailable");
+    for (var next = 0; next < length(names); next = next + 1) { out.failure(s, "tls_" + names[next], codes[next], messages[next]); }
+    out.failure(s, "tls_unavailable", "tls_unavailable", "No usable TLS library was found on this host.");
+    out.failure(s, "tls_unusable", "tls_unusable", "The TLS session is not ready, has failed, or has an unfinished write.");
+    out.failure(s, "tls_no_identity", "tls_no_identity", "The connection has no TLS identity.");
+    out.failure(s, "tls_bad_identity", "tls_invalid_identity", "The certificate chain or private key cannot be used.");
+    out.failure(s, "tls_bad_trust", "tls_invalid_trust", "The trust text contains no usable certificate.");
+    out.failure(s, "tls_bad_host", "invalid_address", "The TLS host name is not valid.");
+    out.failure(s, "tls_not_plain", "invalid_handle", "The handle is not a TCP stream without TLS.");
+    out.failure(s, "tls_not_listener", "invalid_handle", "The handle is not a TCP listener.");
+    out.failure(s, "tls_not_encrypted", "invalid_handle", "The handle is not a TLS connection.");
+    out.failure(s, "tls_accept_listener", "invalid_handle", "tls_accept requires a connected stream handle.");
+}
+
+export fn emit(s) {
+    let macos = s["prefix"] == "_";
+    tls.emit(s, macos);
+    records(s, macos);
+    clients(s, macos);
+    attempts(s, macos);
+    if (macos) { framework(s); }
+    operations(s);
+    problems(s);
+}

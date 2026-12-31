@@ -22,7 +22,45 @@ import "diagnostics.kn" as diagnostics;
 // A slot holds the key hash above an entry number counted from one; zero is
 // free. A lookup leaves the hash, slot mask, slot, and table in r8 to r11.
 
+// Copy the keys into a new list in insertion order.
+
+fn key_list(s) {
+    out.emit(s, text_join([
+        ".text",
+        "Lkn_map_keys:",
+        "    pushq %rbp",
+        "    movq %rsp, %rbp",
+        "    subq $32, %rsp",
+        "    movq %rdi, -8(%rbp)",
+        "    movq $0, -16(%rbp)",
+        "    call Lkn_list_new",
+        "    movq %rax, -24(%rbp)",
+        "Lkn_keys_loop:",
+        "    movq -8(%rbp), %rdx",
+        "    movq -16(%rbp), %rcx",
+        "    cmpq 32(%rdx), %rcx",
+        "    je Lkn_keys_done",
+        "    incq -16(%rbp)",
+        "    shlq $4, %rcx",
+        "    addq 16(%rdx), %rcx",
+        "    movq (%rcx), %rdi",
+        "    testq %rdi, %rdi",
+        "    jz Lkn_keys_loop",
+        "    movq $3, %rsi",
+        "    call Lkn_box",
+        "    movq %rax, %rsi",
+        "    movq -24(%rbp), %rdi",
+        "    call Lkn_list_append",
+        "    jmp Lkn_keys_loop",
+        "Lkn_keys_done:",
+        "    movq -24(%rbp), %rax",
+        "    leave",
+        "    ret"
+    ], "\n"));
+}
+
 export fn emit(s) {
+    key_list(s);
     out.emit(s, ".text");
     out.emit(s, text_join([
         "Lkn_map_hash:",

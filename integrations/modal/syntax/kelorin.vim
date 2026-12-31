@@ -51,6 +51,7 @@ syntax keyword kelorinBuiltin to_integer float to_float float_truncate
 syntax keyword kelorinBuiltin float_sqrt float_bits task_spawn task_join
 syntax keyword kelorinBuiltin task_yield task_cancel task_current task_wait
 syntax keyword kelorinBuiltin task_wake task_deadline clock_monotonic_ms
+syntax keyword kelorinBuiltin tls_connect tls_identity tls_accept tls_finish
 " kelorin:end
 
 syntax match kelorinBadEscape "\\." contained

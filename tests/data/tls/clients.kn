@@ -1,0 +1,107 @@
+// ==========================================================================
+// KELORIN / TLS and https clients
+//
+// File     : tests/data/tls/clients.kn
+// Purpose  : Meet the servers of peers.py and name what each one did wrong.
+// Contract : Arguments are the directory of PEM files, the list of ports, and the
+//            size of a large body in units of 256 bytes.
+//            Output is the same in every execution path and with every host
+//            library.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/http.kn" as http;
+import "../../../library/tls.kn" as tls;
+import "../../../library/text.kn" as text;
+
+fn read_ports(path) {
+    let ports = {};
+    let lines = text.split(result_value(file_read_text(path)), "\n");
+    for (var index = 0; index < length(lines); index = index + 1) {
+        let parts = text.split(lines[index], " ");
+        if (length(parts) == 2) { map_set(ports, parts[0], result_value(to_integer(parts[1]))); }
+    }
+    return ports;
+}
+
+fn outcome(result) {
+    if (result_is_ok(result)) { return "ok"; }
+    return result_code(result) + ": " + result_message(result);
+}
+
+// Time limits must hold, and other failures must not wait for one.
+
+fn timed(label, ms, operation, argument) {
+    let start = clock_monotonic_ms();
+    let result = operation(argument);
+    let passed = clock_monotonic_ms() - start;
+    if (!result_is_ok(result) && result_code(result) == "timed_out") { assert(passed >= ms - 1); }
+    assert(passed < ms + 3000);
+    print(label + ": " + outcome(result));
+    return result;
+}
+
+fn open_session(work) { return tls.connect_within("127.0.0.1", work[0], work[1], work[2]); }
+
+fn connect(ports, name, trust, ms) {
+    let result = timed("connect " + name, ms, open_session, [ports[name], trust, ms]);
+    if (result_is_ok(result)) { assert(result_is_ok(tls.close(result_value(result)))); }
+}
+
+fn send(work) { return http.request_with("GET", work[0], {"X-Test": "secret-request"}, "", work[1]); }
+
+fn fetch(label, url, trust, ms) {
+    let result = timed(label, ms, send, [url, {"trust_file": trust, "request_ms": ms, "body_bytes": 4000000}]);
+    if (result_is_ok(result)) { print(length(result_value(result)["body"])); }
+}
+
+fn site(ports, name, path) { return "https://localhost:" + to_text(ports[name]) + path; }
+
+// The same problems in sessions of one task after another, all at once.
+
+fn visit(work) {
+    let result = http.request_with("GET", work[0], {}, "", {"trust_file": work[1]});
+    if (result_is_ok(result)) { return "ok"; }
+    return result_code(result);
+}
+
+fn together(ports, trust) {
+    let names = ["good", "wrong", "expired", "unknown", "plain", "leave", "deep", "chain"];
+    let visits = [];
+    for (var index = 0; index < 64; index = index + 1) { list_append(visits, task_spawn(visit, [site(ports, names[index % 8], "/length"), trust])); }
+    let counts = {};
+    for (var next = 0; next < 64; next = next + 1) {
+        let code = names[next % 8] + " " + result_value(task_join(visits[next]));
+        if (!map_has(counts, code)) { map_set(counts, code, 0); }
+        map_set(counts, code, counts[code] + 1);
+    }
+    for (var at = 0; at < 8; at = at + 1) { print(map_keys(counts)[at] + " x " + to_text(counts[map_keys(counts)[at]])); }
+}
+
+fn main() {
+    let arguments = process_arguments();
+    let ports = read_ports(arguments[1]);
+    let trust = arguments[0] + "/root.pem";
+    connect(ports, "good", trust, 5000);
+    connect(ports, "good", "", 5000);
+    connect(ports, "good", arguments[0] + "/missing.pem", 5000);
+    connect(ports, "good", arguments[0] + "/good.key", 5000);
+    connect(ports, "chain", trust, 5000);
+    let checked = ["wrong", "nameless", "expired", "future", "self", "unknown", "deep", "purpose", "old", "plain", "refuse", "leave"];
+    for (var index = 0; index < length(checked); index = index + 1) { connect(ports, checked[index], trust, 5000); }
+    connect(ports, "silent", trust, 300);
+    connect(ports, "half", trust, 300);
+
+    let paths = ["/length", "/close", "/cut", "/short", "/short-cut", "/late-cut"];
+    for (var next = 0; next < length(paths); next = next + 1) { fetch("https " + paths[next], site(ports, "good", paths[next]), trust, 10000); }
+    let large = send([site(ports, "good", "/large/" + arguments[2]), {"trust_file": trust, "body_bytes": 4000000}]);
+    print("https /large: " + to_text(length(result_value(large)["body"]) == 256 * result_value(to_integer(arguments[2]))));
+    fetch("https /stall", site(ports, "good", "/stall"), trust, 400);
+    fetch("https silent", site(ports, "silent", "/"), trust, 300);
+    fetch("https without trust", site(ports, "good", "/length"), "", 5000);
+    fetch("https wrong host", "https://127.0.0.1:" + to_text(ports["wrong"]) + "/length", trust, 5000);
+    fetch("https to a plain server", site(ports, "plain", "/length"), trust, 5000);
+    fetch("https to an old server", site(ports, "old", "/length"), trust, 5000);
+    together(ports, trust);
+}

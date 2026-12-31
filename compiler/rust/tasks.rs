@@ -61,6 +61,14 @@ pub(crate) enum Operation {
         handle: i64,
         data: Rc<[u8]>,
         sent: usize,
+        // An encrypted connection accepted a part that it could not send yet.
+        pending: bool,
+    },
+    Handshake {
+        handle: i64,
+    },
+    Finish {
+        handle: i64,
     },
     Connect(Connect),
 }
@@ -84,11 +92,13 @@ impl Operation {
             _ => {}
         }
     }
-    fn handle(&self) -> Option<i64> {
+    pub(crate) fn handle(&self) -> Option<i64> {
         match self {
-            Self::Accept { handle } | Self::Read { handle, .. } | Self::Write { handle, .. } => {
-                Some(*handle)
-            }
+            Self::Accept { handle }
+            | Self::Read { handle, .. }
+            | Self::Write { handle, .. }
+            | Self::Handshake { handle }
+            | Self::Finish { handle } => Some(*handle),
             _ => None,
         }
     }
@@ -124,6 +134,8 @@ pub(crate) struct Task {
     // Position in the waiting order, and the timer that ends the wait.
     ticket: u64,
     timer: Option<i64>,
+    // Whether the wait is for sending rather than receiving.
+    write: bool,
     joiners: Vec<usize>,
     deadline: i64,
     cancelled: bool,
@@ -144,6 +156,8 @@ pub(crate) struct Scheduler {
     pub(crate) current: usize,
     // The running task called an operation that has to wait.
     pub(crate) blocked: bool,
+    // The direction that the last operation has to wait for.
+    pub(crate) write: bool,
     unfinished: usize,
     ready: VecDeque<usize>,
     watching: BTreeMap<u64, usize>,
@@ -160,7 +174,7 @@ impl Scheduler {
     pub(crate) fn in_main(&self) -> bool {
         self.current == MAIN
     }
-    fn activate(&mut self) {
+    pub(crate) fn activate(&mut self) {
         if !self.active() {
             self.list.push(Task::default());
             self.unfinished = 1;
@@ -392,6 +406,7 @@ impl Machine<'_> {
         let tasks = &mut self.tasks;
         tasks.tickets += 1;
         let ticket = tasks.tickets;
+        let write = tasks.write;
         if let Some(moment) = timer {
             tasks.timers.insert((moment, ticket), current);
         }
@@ -405,6 +420,7 @@ impl Machine<'_> {
         task.state = State::Waiting;
         task.ticket = ticket;
         task.timer = timer;
+        task.write = write;
         task.operation = Some(operation);
         tasks.blocked = true;
         Ok(Value::Unit)
@@ -525,7 +541,7 @@ impl Machine<'_> {
             let Some(operation) = &self.tasks.list[*id].operation else {
                 continue;
             };
-            let write = matches!(operation, Operation::Write { .. } | Operation::Connect(_));
+            let write = self.tasks.list[*id].write;
             let key = match operation {
                 Operation::Input { .. } => Some(-1),
                 _ => operation.handle(),

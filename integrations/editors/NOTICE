@@ -3,20 +3,25 @@ PROJECT NOTICES
 
 © Orbis Elite, Inc.
 
-The Kelorin materials in this distribution are governed by the extensionless
-LICENSE file, except for materials carrying separate terms. This notice identifies
-the project and its stewardship; it does not amend the license or create an
-additional grant. The project-specific license retains its legal-review status.
+Kelorin is an independent, general-purpose programming language. Orbis Elite, Inc.
+created it and is its sole owner and steward: it owns the official Kelorin
+project, decides its direction, and publishes every official release.
 
-The file-type descriptors, syntax grammar, language configuration, protocol
-documentation, source-file icons, and integration templates are Interoperability
-Materials. Section 6 of LICENSE sets out the applicable permissions and conditions
-for adding Kelorin support to developer tools and software distributions.
+The Kelorin materials in this distribution are licensed under the Apache License,
+Version 2.0, or the MIT license, at your option, except for materials that carry
+separate terms. LICENSE names the two license files. This notice identifies the
+project and its stewardship; it does not amend the licenses or create an
+additional grant.
 
-Kelorin is an independent, general-purpose programming language for developers,
-organizations, and software projects worldwide. Orbis Elite, Inc. is its creator
-and steward. Use of the name to identify independently developed software does
-not imply project endorsement.
+The Kelorin name, logos, source-file icons, and other artwork belong to
+Orbis Elite, Inc. The licenses do not grant rights to them, except as needed to
+describe the origin of the work. Use of the name to identify independently
+developed software must not imply endorsement by the project.
+
+The file-type descriptors, syntax grammar, language configuration, and protocol
+descriptions may be copied and adapted to add Kelorin support to developer tools
+and software distributions. Their use does not mean that any tool, operating
+system, catalog, or registry has accepted that support.
 
 The current visual identity is supplied in Assets. Its guide and usage reference
 describe the artwork, variants, spacing, and intended applications. Technical

@@ -1264,8 +1264,8 @@
     },
     {
       "path": "Gallery/guide.html",
-      "bytes": 356676,
-      "sha256": "497283f5c84b28d0204b655284c9989c3706b91eec0714c007481ad7ccd7cd63",
+      "bytes": 356596,
+      "sha256": "89e607f31911a248ebf5ab0bcc41a4b91b2dc3f33cfe869494a3ab69e6fdaee5",
       "role": "documentation-or-metadata"
     },
     {
@@ -1300,14 +1300,14 @@
     },
     {
       "path": "Guidelines/Usage.md",
-      "bytes": 4471,
-      "sha256": "9650b1012879ce967bb08a954b4b4a09d00e68b1766a3f3e736d29e973638441",
+      "bytes": 4358,
+      "sha256": "c0dc7e23df7a2f37c6390a3c1e02b126ef51cc79d3146b3f5a8d3082022e4f54",
       "role": "documentation-or-metadata"
     },
     {
       "path": "LICENSE",
-      "bytes": 26014,
-      "sha256": "f2b50d3b02611c3c04711037e17e81f742bf8941894089d64478f0ac84a8a907",
+      "bytes": 722,
+      "sha256": "a7b65f11730d9ec49a24c38cde6b8b0ca90deb19ab2c02c86d1c3c14a8c6ce5a",
       "role": "documentation-or-metadata"
     },
     {
@@ -2422,8 +2422,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 4488,
-      "sha256": "17b817c520033b57608369cd20122ab4e8b3584c4647ad75921b5947a7e06701",
+      "bytes": 4479,
+      "sha256": "95255642fab7ff721f1e8ffbf798d571022ed285b51ac0591cf8ebf39104001f",
       "role": "documentation-or-metadata"
     },
     {

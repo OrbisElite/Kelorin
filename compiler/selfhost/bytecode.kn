@@ -12,14 +12,13 @@ import "capacity.kn" as capacity;
 
 import "linker.kn" as linker;
 
+// Four bytes, the lowest first. Every instruction needs five of these.
+
 fn number(output, value) {
-    var remaining = value;
-    var index = 0;
-    while (index < 4) {
-        list_append(output, remaining % 256);
-        remaining = remaining / 256;
-        index = index + 1;
-    }
+    list_append(output, value % 256);
+    list_append(output, value / 256 % 256);
+    list_append(output, value / 65536 % 256);
+    list_append(output, value / 16777216 % 256);
 }
 
 fn text(output, value) {

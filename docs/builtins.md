@@ -59,7 +59,7 @@ argument and resource errors remain runtime diagnostics.
 
 ## Native file and argument services in 0.13.0
 
-The builtin inventory now contains 63 entries. `process_arguments()` returns a
+The builtin inventory now contains 67 entries. `process_arguments()` returns a
 fresh list excluding the executable name. `file_write_parts(path, parts)` publishes
 the exact concatenation of text fragments to a new destination, bounded to 8 MiB.
 `path_canonical(path)` resolves an existing path into a result containing canonical
@@ -68,7 +68,8 @@ text. Source and bytecode commands accept application arguments after `--`.
 Host surface additions: `env_get`, bounded stdio byte reads/writes, `clock_now_ms`
 (wall-clock Unix epoch milliseconds), `sleep_ms`, and TCP byte services
 (`tcp_connect` / `tcp_listen` / `tcp_accept` / `tcp_read` / `tcp_write` / `tcp_close`).
-Native TCP hosts are IPv4 dotted-quad addresses; the VM also accepts hostnames.
+Hosts are names or addresses. The four TLS functions, `tls_connect`, `tls_identity`,
+`tls_accept`, and `tls_finish`, encrypt an open connection; see [TLS and HTTPS](tls.md).
 They suspend only the task that calls them. The eight task functions and
 `clock_monotonic_ms` are specified in [tasks and timeouts](concurrency.md).
 See [results and files](results-and-files.md) and the `env`, `time`, `net`, and `http`

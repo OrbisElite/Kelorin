@@ -1,0 +1,43 @@
+connect good: ok
+connect good: tls_untrusted: The certificate does not lead to a trusted authority.
+connect good: not_found: The file or a parent directory does not exist.
+connect good: tls_invalid_trust: The trust text contains no usable certificate.
+connect chain: ok
+connect wrong: tls_wrong_host: The certificate is not valid for this host name.
+connect nameless: tls_wrong_host: The certificate is not valid for this host name.
+connect expired: tls_expired: The certificate has expired or is not valid yet.
+connect future: tls_expired: The certificate has expired or is not valid yet.
+connect self: tls_untrusted: The certificate does not lead to a trusted authority.
+connect unknown: tls_untrusted: The certificate does not lead to a trusted authority.
+connect deep: tls_untrusted: The certificate does not lead to a trusted authority.
+connect purpose: tls_invalid_certificate: The certificate was rejected.
+connect old: tls_protocol: The peer did not complete the TLS protocol.
+connect plain: tls_protocol: The peer did not complete the TLS protocol.
+connect refuse: tls_protocol: The peer did not complete the TLS protocol.
+connect leave: tls_truncated: The connection ended without a TLS close message.
+connect silent: timed_out: The TCP operation timed out.
+connect half: timed_out: The TCP operation timed out.
+https /length: ok
+5
+https /close: ok
+11
+https /cut: tls_truncated: The connection ended without a TLS close message.
+https /short: incomplete_message: The connection closed before the message was complete.
+https /short-cut: tls_truncated: The connection ended without a TLS close message.
+https /late-cut: ok
+5
+https /large: true
+https /stall: timed_out: The TCP operation timed out.
+https silent: timed_out: The TCP operation timed out.
+https without trust: tls_untrusted: The certificate does not lead to a trusted authority.
+https wrong host: tls_wrong_host: The certificate is not valid for this host name.
+https to a plain server: tls_protocol: The peer did not complete the TLS protocol.
+https to an old server: tls_protocol: The peer did not complete the TLS protocol.
+good ok x 8
+wrong tls_wrong_host x 8
+expired tls_expired x 8
+unknown tls_untrusted x 8
+plain tls_protocol x 8
+leave tls_truncated x 8
+deep tls_untrusted x 8
+chain ok x 8

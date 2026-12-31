@@ -34,7 +34,8 @@ Do not insert comments into strict JSON, binary resources, checksums, or other
 formats that reject them. Describe those files in adjacent documentation or an
 inventory. Generated assets should identify their source in metadata rather
 than receiving manual edits that are lost on regeneration. LICENSE and NOTICE
-retain their extensionless names and their existing text.
+retain their extensionless names, and the license texts in `LICENSE-MIT` and
+`LICENSE-APACHE` are never edited.
 
 ## Component map
 
@@ -48,6 +49,10 @@ retain their extensionless names and their existing text.
 | `compiler/rust/runtime.rs` | Values, scopes, builtin calls, and module loading |
 | `compiler/rust/project.rs` | Offline project initialization and descriptor validation |
 | `compiler/rust/io.rs` | Results, bytes, and bounded file transfers |
+| `compiler/rust/tasks.rs` | Tasks, deadlines, and waiting operations |
+| `compiler/rust/host_wait.rs` | Host calls for waiting; contains unsafe code |
+| `compiler/rust/tls.rs` | TLS functions, their states, and their error codes |
+| `compiler/rust/host_tls.rs` | Host calls for TLS; contains unsafe code |
 | `compiler/rust/data.rs` | Collections and Unicode text operations |
 | `compiler/selfhost/` | Independently tested compiler foundation written in `.kn` |
 | `bootstrap/` | Optional C compatibility reference |

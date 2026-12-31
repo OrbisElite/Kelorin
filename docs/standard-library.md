@@ -18,7 +18,8 @@ runs every one of them through both bytecode compilers and native output.
 | [path](#path) | Combine and take apart file paths |
 | [random](#random) | Repeatable pseudorandom values |
 | [task](#task) | Time limits, channels, and groups of tasks |
-| [http](#http) | Plain HTTP client and server for many connections |
+| [tls](#tls) | Encrypted connections |
+| [http](#http) | HTTP and https client and server for many connections |
 | [test](#test) | Checks with readable failures |
 | [Smaller modules](#smaller-modules) | `files`, `results`, `math`, `env`, `net` |
 
@@ -404,24 +405,64 @@ channel_closed
 timed_out
 ```
 
+## tls
+
+A connection from this module is an ordinary handle: read and write with `net`. The
+[TLS contract](tls.md) lists versions, error codes, and limits.
+
+| Function | Behavior |
+| --- | --- |
+| `connect(host, port, trust_file)` · `connect_within(host, port, trust_file, ms)` | Connect and check the server; result with a handle. `trust_file` is a PEM file with further authorities, or empty |
+| `secure(handle, host, trust_file)` | Continue an open connection with TLS; result with the version |
+| `listen(port, certificate_file, key_file)` | Listen with a certificate chain and private key in PEM files; result with a listener |
+| `handshake(handle)` · `handshake_within(handle, ms)` | Complete an accepted connection, in its own task; result with the version |
+| `close(handle)` | Announce the end of the data and close |
+
+Always end a complete exchange with `tls.close`. After `net.close` alone, the peer reports a
+truncated connection.
+
+```kn
+import "library/tls.kn" as tls;
+
+// Return the protocol version that a server chose, or why it cannot be trusted.
+
+fn inspect(host, trust_file) {
+    let connected = tls.connect_within(host, 443, trust_file, 10000);
+    if (!result_is_ok(connected)) { return result_code(connected); }
+    tls.close(result_value(connected));
+    return "trusted";
+}
+
+fn main() {
+    print(inspect("example.test", "missing.pem"));
+    print(result_code(tls.listen(8443, "missing.pem", "missing.key")));
+}
+```
+
+```text
+not_found
+not_found
+```
+
 ## http
 
-This module speaks plain HTTP/1.1. It has **no encryption**: an `https` URL returns
-`tls_unsupported`, and the network can read or change everything sent. Put an
-encrypting proxy in front of a service that leaves a trusted network.
+This module speaks HTTP/1.1. An `https` URL uses [TLS](tls.md): the certificate chain and
+the host name are always checked, and a request never continues without encryption. An
+`http` URL has **no encryption**: the network can read and change everything sent.
 
 | Client | Behavior |
 | --- | --- |
 | `get(url)` · `post(url, content_type, body)` | Send a request; result with a response |
 | `request(method, url, headers, body)` | `headers` maps names to texts; `body` is text or bytes |
 | `request_with(method, url, headers, body, limits)` | The same with other limits |
-| `parse_url(url)` | Map with `host`, `port`, `authority`, `target`; result |
+| `parse_url(url)` | Map with `secure`, `host`, `port`, `authority`, `target`; result |
 | `header(message, name, fallback)` · `body_text(message)` | Read a header in any case; decode the body as a result |
 | `parse_request(bytes)` · `parse_response(bytes, method)` | Check a message without a connection |
 
 | Server | Behavior |
 | --- | --- |
 | `listen(port)` | Listen on **every** network interface; result with a listener |
+| `listen_tls(port, certificate_file, key_file)` | The same for https; see [tls](#tls) |
 | `serve(listener, handler, context, count)` | Accept `count` connections, or run without end for 0; return after the last one ended |
 | `serve_with(listener, handler, context, count, limits)` | The same with other limits |
 | `response(status, content_type, body)` · `text_response(status, body)` · `json_response(status, body)` | Build a response; add to its `headers` map if needed |
@@ -435,10 +476,12 @@ encrypting proxy in front of a service that leaves a trusted network.
 | `head_bytes` · `header_count` · `body_bytes` | 16384 · 100 · 1048576 | Size of a message; a body may use at most 64 MiB |
 | `connections` | 128 | Connections served at the same time, at most 9000; others wait in the host |
 | `requests` | 1 | Requests on one connection; more than 1 keeps connections open |
+| `handshake_ms` | 10000 | Server only: time for the TLS handshake |
 | `idle_ms` | 5000 | Time until the first byte of a request |
 | `head_ms` · `body_ms` | 10000 · 30000 | Time for the complete head, and then for the complete body |
 | `write_ms` | 30000 | Time for the complete response |
-| `request_ms` | 60000 | Client only: time for the whole exchange, with connecting |
+| `request_ms` | 60000 | Client only: time for the whole exchange, with connecting and the handshake |
+| `trust_file` | `""` | Client only: PEM file with authorities to accept besides those of the host |
 
 A time limit of 0 removes it. Keys missing from the map keep their default.
 
@@ -459,6 +502,16 @@ Each connection needs a descriptor of the host. Raise `ulimit -n` when `connecti
 comes near that limit. If descriptors run out, the server waits for a connection to
 end and continues.
 
+**https.** Pass a listener from `listen_tls` to `serve`. Each handshake runs in the task of
+its connection. A client that fails it, or sends plain HTTP, is closed without a response.
+To renew a certificate, call `tls_identity` on the open listener. For a server with a
+private authority, clients set `trust_file`:
+
+`http.request_with("GET", url, {}, "", {"trust_file": "authority.pem"})`
+
+A response without a length ends with the connection. Over https, a connection that is cut
+returns `tls_truncated`, never a shorter body.
+
 **Stopping.** Close the listener from a handler or another task: `serve` returns
 `invalid_handle` after the open connections have ended. Close it only while the
 server waits for a connection, not when `connections` is reached. Cancelling the task
@@ -472,9 +525,10 @@ Header names and values that contain line breaks are refused in both directions;
 a handler that returns one causes status 500.
 
 **Not supported.** Redirects, cookies, compression, reuse of connections by the
-client, and IPv6 addresses. Native programs connect only to IPv4 addresses and `localhost`.
+client, IPv6 addresses in URLs, and client certificates. The name `localhost` always means
+127.0.0.1.
 
-Client codes: `tls_unsupported`, `unsupported_scheme`, `invalid_url`,
+Client codes: the [TLS codes](tls.md#error-codes), `unsupported_scheme`, `invalid_url`,
 `invalid_method`, `invalid_header`, `malformed_message`, `incomplete_message`,
 `head_too_large`, `body_too_large`, `unsupported_encoding`, `timed_out`, `cancelled`,
 and the TCP codes such as `connection_refused`, `invalid_address`, and `io_error`.
@@ -500,14 +554,14 @@ fn main() {
     let response = http.dispatch(result_value(request), routes);
     print(response["status"]);
     print(response["body"]);
-    print(result_code(http.get("https://example.test/")));
+    print(result_code(http.get("ftp://example.test/")));
 }
 ```
 
 ```text
 200
 Hello, Kelorin
-tls_unsupported
+unsupported_scheme
 ```
 
 ## test
@@ -565,12 +619,12 @@ all of its functions are used, a module adds roughly:
 
 | Module | KB | Module | KB |
 | --- | --- | --- | --- |
-| `http`, with everything it imports | 384 | `encoding` | 90 |
-| `json` | 196 | `test` | 85 |
+| `http`, with everything it imports | 459 | `encoding` | 90 |
+| `json` | 190 | `test` | 85 |
 | `time` | 149 | `csv` | 77 |
 | `collections` | 98 | `path` | 43 |
-| `text` | 92 | `random` | 33 |
-| `task` | 55 | | |
+| `text` | 96 | `random` | 33 |
+| `tls` | 78 | `task` | 56 |
 
 **Native memory.** Native programs reclaim unreachable values automatically, like the
 bytecode runtime; see [native memory](native-memory.md). A client that disconnects

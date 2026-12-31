@@ -1,0 +1,94 @@
+== arguments 1
+identity without certificates: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity with other text: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity with a damaged chain: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity without key: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity with another key: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity with an encrypted key: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity with a weak key: tls_invalid_identity: The certificate chain or private key cannot be used.
+identity: ok
+identity on a stream: invalid_handle: The handle is not a TCP listener.
+identity without handle: invalid_handle: The TCP handle is not valid.
+accept without identity: tls_no_identity: The connection has no TLS identity.
+accept on a listener: invalid_handle: tls_accept requires a connected stream handle.
+connect on a listener: invalid_handle: The handle is not a TCP stream without TLS.
+connect on an accepted stream: invalid_handle: The handle is not a TCP stream without TLS.
+finish without TLS: invalid_handle: The handle is not a TLS connection.
+empty host: invalid_address: The TLS host name is not valid.
+host with a space: invalid_address: The TLS host name is not valid.
+host with a leading dot: invalid_address: The TLS host name is not valid.
+trust in other text: tls_invalid_trust: The trust text contains no usable certificate.
+trust in a key: tls_invalid_trust: The trust text contains no usable certificate.
+trust with a damaged part: tls_invalid_trust: The trust text contains no usable certificate.
+plain write before accept: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+plain read before accept: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+still plain: ok
+plain client: tls_protocol: The peer did not complete the TLS protocol.
+accept again: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+closed: invalid_handle: The TCP handle is closed.
+closed accept: invalid_handle: The TCP handle is closed.
+closed finish: invalid_handle: The TCP handle is closed.
+== certificates 1
+valid: ok
+address: ok
+other address: tls_wrong_host: The certificate is not valid for this host name.
+no extra trust: tls_untrusted: The certificate does not lead to a trusted authority.
+wrong host: tls_wrong_host: The certificate is not valid for this host name.
+common name only: tls_wrong_host: The certificate is not valid for this host name.
+expired: tls_expired: The certificate has expired or is not valid yet.
+not yet valid: tls_expired: The certificate has expired or is not valid yet.
+self-signed: tls_untrusted: The certificate does not lead to a trusted authority.
+self-signed and trusted: ok
+unknown authority: tls_untrusted: The certificate does not lead to a trusted authority.
+incomplete chain: tls_untrusted: The certificate does not lead to a trusted authority.
+complete chain: ok
+trusted intermediate: ok
+wrong purpose: tls_invalid_certificate: The certificate was rejected.
+several authorities: ok
+wildcard: ok
+deep wildcard: tls_wrong_host: The certificate is not valid for this host name.
+== states 1
+connect twice: invalid_handle: The handle is not a TCP stream without TLS.
+accept twice: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+write: ok
+he
+0
+llo
+empty write: ok
+idle read: timed_out: The TCP operation timed out.
+write after a late read: ok
+again
+finish: ok
+finish again: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+write after finish: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+read after finish: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+0
+0
+finish other end: ok
+write before the cut: ok
+4
+cut: tls_truncated: The connection ended without a TLS close message.
+after the cut: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+== waits 1
+silent client: timed_out: The TCP operation timed out.
+after the time limit: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+second handshake: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+cancelled handshake: cancelled: The operation was cancelled.
+after cancellation: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+closed handshake: invalid_handle: The TCP handle is closed.
+expired handshake: timed_out: The TCP operation timed out.
+cancelled read: cancelled: The operation was cancelled.
+write after a cancelled read: ok
+4
+closed read: invalid_handle: The TCP handle is closed.
+second writer: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+finish during a write: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+cancelled write: cancelled: The operation was cancelled.
+write after cancellation: tls_unusable: The TLS session is not ready, has failed, or has an unfinished write.
+late write: timed_out: The TCP operation timed out.
+== transfers 4000000
+both directions at once: true
+== crowd 60
+120
+== churn 5
+churned

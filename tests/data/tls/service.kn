@@ -1,0 +1,85 @@
+// ==========================================================================
+// KELORIN / https service
+//
+// File     : tests/data/tls/service.kn
+// Purpose  : Serve https with short limits, and meet it with many clients.
+// Contract : Arguments are a role (serve or crowd), a directory of PEM files,
+//            a port, and the limit of a handshake in milliseconds or the number
+//            of clients.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "../../../library/http.kn" as http;
+
+fn hello(request, context) { return http.text_response(200, "hello"); }
+
+fn echo(request, context) { return http.response(200, "application/octet-stream", request["body"]); }
+
+fn stop(request, context) {
+    tcp_close(context["listener"]);
+    return http.text_response(200, "bye");
+}
+
+fn show(label, result) {
+    if (result_is_ok(result)) { print(label + ": ok"); } else { print(label + ": " + result_code(result)); }
+}
+
+fn open(files, port) { return http.listen_tls(port, files + "/good.pem", files + "/good.key"); }
+
+fn service(listener, limits) {
+    let routes = http.router();
+    let context = {"listener": listener};
+    http.route(routes, "GET", "/hello", hello, context);
+    http.route(routes, "POST", "/echo", echo, context);
+    http.route(routes, "GET", "/stop", stop, context);
+    return http.serve_with(listener, http.dispatch, routes, 0, limits);
+}
+
+fn serve(files, port, ms) {
+    show("missing chain", http.listen_tls(port, files + "/missing.pem", files + "/good.key"));
+    show("missing key", http.listen_tls(port, files + "/good.pem", files + "/missing.key"));
+    show("other key", http.listen_tls(port, files + "/good.pem", files + "/wrong.key"));
+    let listener = result_value(open(files, port));
+    show("stopped", service(listener, {"handshake_ms": ms, "idle_ms": ms, "head_ms": ms, "body_bytes": 4000000, "requests": 3, "connections": 200}));
+}
+
+fn run_service(listener) { return result_code(service(listener, {"body_bytes": 200000})); }
+
+fn send(work) {
+    let limits = {"trust_file": work[1]};
+    let sent = http.request_with("POST", work[0] + "/echo", {}, work[2], limits);
+    if (!result_is_ok(sent)) { return result_code(sent); }
+    return result_value(sent)["body"] == bytes_from_text(work[2]);
+}
+
+// Client and server in one program, so that their tasks wait for each other.
+
+fn crowd(files, port, count) {
+    let listener = result_value(open(files, port));
+    let serving = task_spawn(run_service, listener);
+    var body = "0123456789abcdef";
+    while (length(body) < 100000) { body = body + body; }
+    let clients = [];
+    let base = "https://localhost:" + to_text(port);
+    for (var index = 0; index < count; index = index + 1) {
+        list_append(clients, task_spawn(send, [base, files + "/root.pem", text_slice(body, 0, 1 + index * 100000 / count)]));
+    }
+    var equal = 0;
+    for (var next = 0; next < count; next = next + 1) {
+        let answer = result_value(task_join(clients[next]));
+        if (answer == true) { equal = equal + 1; } else { print(answer); }
+    }
+    print(equal);
+    show("no trust", http.get(base + "/hello"));
+    let stopped = http.request_with("GET", base + "/stop", {}, "", {"trust_file": files + "/root.pem"});
+    show("stop", stopped);
+    print(result_value(task_join(serving)));
+}
+
+fn main() {
+    let arguments = process_arguments();
+    let port = result_value(to_integer(arguments[2]));
+    let scale = result_value(to_integer(arguments[3]));
+    if (arguments[0] == "serve") { serve(arguments[1], port, scale); } else { crowd(arguments[1], port, scale); }
+}

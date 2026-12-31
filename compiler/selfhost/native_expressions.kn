@@ -78,6 +78,10 @@ fn signatures() {
     map_set(signatures, "task_wake", [["task"], "unit", "task_wake"]);
     map_set(signatures, "task_deadline", [["integer"], "integer", "task_deadline"]);
     map_set(signatures, "clock_monotonic_ms", [[], "integer", "clock_monotonic_ms"]);
+    map_set(signatures, "tls_connect", [["integer", "text", "text"], "result", "tls_connect"]);
+    map_set(signatures, "tls_identity", [["integer", "text", "text"], "result", "tls_identity"]);
+    map_set(signatures, "tls_accept", [["integer"], "result", "tls_accept"]);
+    map_set(signatures, "tls_finish", [["integer"], "result", "tls_finish"]);
     return signatures;
 }
 
@@ -100,6 +104,8 @@ fn builtin(s, node, name, level) {
     if (name == "length" && types[0] != "value" && types[0] != "text" && types[0] != "bytes" && types[0] != "list" && types[0] != "map") {
         return out.fail(s, node, "Native length requires text, bytes, list, or map.");
     }
+    // The runtime contains TLS only for programs that can reach one of its functions.
+    if (length(name) > 4 && text_slice(name, 0, 4) == "tls_") { map_set(s, "tls", true); }
     let registers = ["%rdi", "%rsi", "%rdx"];
     i = length(args);
     while (i > 0) {

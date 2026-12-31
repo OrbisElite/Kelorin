@@ -23,7 +23,7 @@ temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT HUP INT TERM
 mkdir "$temp/extension"
 cp "$directory/Packaging/extension.vsixmanifest" "$directory/Packaging/[Content_Types].xml" "$temp/"
-for item in package.json extension.js documents.js providers.js server.js kelorin.tmLanguage.json language-configuration.json kelorin-icon-theme.json kelorin-explorer-icon-theme.json snippets.json README.md LICENSE NOTICE Icons; do
+for item in package.json extension.js documents.js providers.js server.js kelorin.tmLanguage.json language-configuration.json kelorin-icon-theme.json kelorin-explorer-icon-theme.json snippets.json README.md LICENSE LICENSE-MIT LICENSE-APACHE NOTICE Icons; do
     cp -R "$directory/$item" "$temp/extension/"
 done
 rm -f "$temp/extension/Icons/.DS_Store"

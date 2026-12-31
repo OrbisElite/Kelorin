@@ -15,6 +15,7 @@ use crate::{
     program::*,
     runtime::{HostSocket, Machine, SocketSlot, Value},
     tasks::{Connect, Operation},
+    tls::Layer,
 };
 use std::{
     env,
@@ -42,7 +43,7 @@ fn write_remaining(stream: &mut TcpStream, data: &[u8], sent: &mut usize) -> io:
 }
 
 impl Machine<'_> {
-    fn bytes_value(&mut self, data: Vec<u8>) -> Outcome<Value> {
+    pub(crate) fn bytes_value(&mut self, data: Vec<u8>) -> Outcome<Value> {
         self.charge(data.len() + 32)?;
         Ok(Value::Bytes(Rc::from(data)))
     }
@@ -217,7 +218,7 @@ impl Machine<'_> {
 
     // Find the slot of an open socket, or explain why there is none.
 
-    fn socket_slot(&self, handle: i64) -> Result<usize, &'static str> {
+    pub(crate) fn socket_slot(&self, handle: i64) -> Result<usize, &'static str> {
         const INVALID: &str = "The TCP handle is not valid.";
         let slot = (handle & i64::from(u32::MAX)) as usize;
         let entry = self.sockets.get(slot).ok_or(INVALID)?;
@@ -255,6 +256,31 @@ impl Machine<'_> {
         Ok(socket)
     }
 
+    // Find the slot of a connection whose data must pass through TLS.
+
+    fn encrypted(&mut self, operation: &Operation) -> Option<usize> {
+        if let Operation::Accept { .. } = operation {
+            return None;
+        }
+        let handle = operation.handle()?;
+        let slot = self.socket_slot(handle).ok()?;
+        if matches!(self.sockets[slot].layer, Layer::Plain | Layer::Identity(_)) {
+            return None;
+        }
+        self.prepare_socket(handle).ok()?;
+        Some(slot)
+    }
+
+    fn accepted_socket(&mut self, listener: i64, stream: TcpStream) -> Outcome<Value> {
+        let slot = self.socket_slot(listener).map_err(|m| self.error(m))?;
+        let layer = self.sockets[slot].layer.accepted();
+        let value = self.allocate_socket(HostSocket::Stream(stream))?;
+        if let Value::Int(handle) = value {
+            self.sockets[(handle & i64::from(u32::MAX)) as usize].layer = layer;
+        }
+        Ok(value)
+    }
+
     fn close_socket(&mut self, handle: i64) -> Outcome<Value> {
         let slot = match self.socket_slot(handle) {
             Ok(slot) => slot,
@@ -262,6 +288,7 @@ impl Machine<'_> {
         };
         self.tasks.socket_closed(handle);
         let entry = &mut self.sockets[slot];
+        entry.layer = Layer::Plain;
         entry.socket = None;
         entry.generation += 1;
         // Handles must stay positive, so an exhausted slot is not used again.
@@ -275,6 +302,10 @@ impl Machine<'_> {
     /// Try an operation on standard input or a socket. Nothing is returned when
     /// it would have to wait, which happens only once tasks are in use.
     pub(crate) fn perform(&mut self, operation: &mut Operation) -> Outcome<Option<Value>> {
+        self.tasks.write = matches!(operation, Operation::Write { .. } | Operation::Connect(_));
+        if let Some(slot) = self.encrypted(operation) {
+            return self.perform_tls(slot, operation);
+        }
         let finished = match operation {
             Operation::Input { max } => return self.read_input(*max),
             Operation::Connect(connect) if self.tasks.active() => {
@@ -293,7 +324,7 @@ impl Machine<'_> {
                     Err(message) => return self.invalid_handle(message),
                 };
                 match accepted {
-                    Ok((stream, _)) => Ok(self.allocate_socket(HostSocket::Stream(stream))?),
+                    Ok((stream, _)) => Ok(self.accepted_socket(*handle, stream)?),
                     Err(error) => Err(error),
                 }
             }
@@ -314,7 +345,9 @@ impl Machine<'_> {
                     Err(error) => Err(error),
                 }
             }
-            Operation::Write { handle, data, sent } => match self.prepare_socket(*handle) {
+            Operation::Write {
+                handle, data, sent, ..
+            } => match self.prepare_socket(*handle) {
                 Ok(HostSocket::Stream(stream)) => {
                     write_remaining(stream, data, sent).map(|()| Value::Unit)
                 }
@@ -323,6 +356,12 @@ impl Machine<'_> {
                 }
                 Err(message) => return self.invalid_handle(message),
             },
+            Operation::Handshake { handle } | Operation::Finish { handle } => {
+                return match self.socket_slot(*handle) {
+                    Err(message) => self.invalid_handle(message),
+                    Ok(_) => Err(self.error("a TLS operation lost its connection")),
+                };
+            }
             _ => return Err(self.error("this operation does not use the host")),
         };
         match finished {
@@ -561,6 +600,7 @@ impl Machine<'_> {
                     handle,
                     data,
                     sent: 0,
+                    pending: false,
                 })
             }
             46 => {

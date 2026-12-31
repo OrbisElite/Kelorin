@@ -60,10 +60,6 @@ const COMPONENTS: &[(&str, &str)] = &[
         include_str!("../selfhost/native_results.kn"),
     ),
     (
-        "native_collections.kn",
-        include_str!("../selfhost/native_collections.kn"),
-    ),
-    (
         "native_files.kn",
         include_str!("../selfhost/native_files.kn"),
     ),
@@ -72,6 +68,11 @@ const COMPONENTS: &[(&str, &str)] = &[
         "native_tasks.kn",
         include_str!("../selfhost/native_tasks.kn"),
     ),
+    (
+        "native_tls_host.kn",
+        include_str!("../selfhost/native_tls_host.kn"),
+    ),
+    ("native_tls.kn", include_str!("../selfhost/native_tls.kn")),
     ("native_maps.kn", include_str!("../selfhost/native_maps.kn")),
     (
         "native_support.kn",

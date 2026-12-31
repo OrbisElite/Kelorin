@@ -14,7 +14,7 @@ version = "0.13.0"
 edition = "2021"
 rust-version = "1.75"
 publish = false
-license-file = "LICENSE"
+license = "MIT OR Apache-2.0"
 description = "The Kelorin compiler and bytecode runtime"
 
 [[bin]]

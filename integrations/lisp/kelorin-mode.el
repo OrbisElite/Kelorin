@@ -51,7 +51,8 @@
     "tcp_read" "tcp_write" "tcp_close" "to_text" "to_integer" "float"
     "to_float" "float_truncate" "float_sqrt" "float_bits" "task_spawn"
     "task_join" "task_yield" "task_cancel" "task_current" "task_wait"
-    "task_wake" "task_deadline" "clock_monotonic_ms"
+    "task_wake" "task_deadline" "clock_monotonic_ms" "tls_connect"
+    "tls_identity" "tls_accept" "tls_finish"
     ;; kelorin:end
     ))
 

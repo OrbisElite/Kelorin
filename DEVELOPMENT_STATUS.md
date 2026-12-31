@@ -4,7 +4,7 @@
 
 ## Current delivery
 
-Compiler **0.13.0**, bytecode **4**, native value profile **3**. The 31 active
+Compiler **0.13.0**, bytecode **4**, native value profile **3**. The 32 active
 `.kn` bytecode-compiler components reproduce exact bytecode generations. The native
 driver in `compiler/native/main.kn` builds from a seed and reproduces native compiler
 executables without the bootstrap VM. It emits assembly from bounded relative
@@ -122,7 +122,7 @@ adapters from the current source and follow the update procedure in
 because a new archive was extracted.
 
 English remains the documentation reference language. LICENSE and NOTICE remain
-extensionless. The license retains its documented legal-review status.
+extensionless. Kelorin is licensed under MIT or Apache 2.0, at the user's option.
 
 ## Document identity and editor package update
 

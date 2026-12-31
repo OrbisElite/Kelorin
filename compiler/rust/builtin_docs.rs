@@ -34,7 +34,7 @@ pub fn find(name: &str) -> Option<&'static BuiltinDoc> {
     BUILTIN_DOCS.iter().find(|item| item.name == name)
 }
 
-pub const BUILTIN_DOCS: [BuiltinDoc; 63] = [
+pub const BUILTIN_DOCS: [BuiltinDoc; 67] = [
     entry(
         "print",
         &["value"],
@@ -412,6 +412,30 @@ pub const BUILTIN_DOCS: [BuiltinDoc; 63] = [
         &[],
         "integer",
         "Read milliseconds from a clock that never goes back. Only differences have a meaning.",
+    ),
+    entry(
+        "tls_connect",
+        &["handle", "host", "trust"],
+        "result",
+        "Encrypt a connected stream as a client and verify that the peer is `host`. `trust` holds additional authorities as PEM text and may be empty. The result holds the protocol version.",
+    ),
+    entry(
+        "tls_identity",
+        &["listener", "certificates", "key"],
+        "result",
+        "Give a listener its certificate chain and private key as PEM text. Its connections must then start with `tls_accept`.",
+    ),
+    entry(
+        "tls_accept",
+        &["handle"],
+        "result",
+        "Encrypt a connection from a listener with an identity. The result holds the protocol version.",
+    ),
+    entry(
+        "tls_finish",
+        &["handle"],
+        "result",
+        "Tell the peer of an encrypted connection that no more data follows. Only `tcp_close` may come next.",
     ),
 ];
 

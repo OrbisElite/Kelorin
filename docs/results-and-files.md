@@ -145,7 +145,7 @@ Bytecode remains format 4, but these APIs require runtime 0.3.0 or newer.
 
 ## Native file and argument services in 0.13.0
 
-The builtin inventory now contains 63 entries. `process_arguments()` returns a
+The builtin inventory now contains 67 entries. `process_arguments()` returns a
 fresh list excluding the executable name. `file_write_parts(path, parts)` publishes
 the exact concatenation of text fragments to a new destination, bounded to 64 MiB.
 `path_canonical(path)` resolves an existing path into a result containing canonical
@@ -156,7 +156,7 @@ Host environment, stdio, clock/sleep, and TCP byte builtins share the same
 returns an integer wall-clock timestamp). One stdin or TCP read returns at most
 1 MiB; call it again for more. They wait in the running task only and can return
 `timed_out` or `cancelled`; see [tasks and timeouts](concurrency.md). Writes accept a complete buffer. Thin wrappers live
-in `library/env.kn` and `library/net.kn`; see the
+in `library/env.kn` and `library/net.kn`; [TLS](tls.md) encrypts a connection. See the
 [standard library](standard-library.md) for dates, HTTP, and other modules.
 
 Native profile 3 additionally implements regular-file reads and staged text/byte

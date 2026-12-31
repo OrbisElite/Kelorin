@@ -1,0 +1,408 @@
+// ==========================================================================
+// KELORIN / Native host TLS library
+//
+// File     : compiler/selfhost/native_tls_host.kn
+// Purpose  : Load the TLS library of the host on first use, and emit server
+//            identities, authorities, and trust decisions on top of it.
+// Contract : Any failure to check a certificate rejects it. Nothing here refers
+//            to storage of the collector.
+// Maintain : host_tls.rs makes the same calls; docs/tls.md explains them.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+import "native_support.kn" as out;
+
+// Routines report a problem as one of these numbers.
+
+export let untrusted = "-2";
+export let expired = "-3";
+export let wrong_host = "-4";
+export let rejected = "-5";
+export let protocol = "-6";
+export let truncated = "-7";
+export let network = "-8";
+export let unavailable = "-9";
+export let invalid_trust = "-11";
+
+let library = "TLS_client_method TLS_server_method SSL_CTX_new SSL_CTX_free SSL_CTX_up_ref SSL_CTX_ctrl SSL_CTX_set_options "
++ "SSL_CTX_get_security_level SSL_CTX_set_security_level SSL_CTX_set_num_tickets SSL_CTX_set_verify "
++ "SSL_CTX_set_cert_verify_callback SSL_CTX_set_default_verify_paths SSL_CTX_get_cert_store SSL_CTX_use_certificate "
++ "SSL_CTX_use_PrivateKey SSL_CTX_check_private_key SSL_new SSL_free SSL_ctrl SSL_set_fd SSL_set_connect_state "
++ "SSL_set_accept_state SSL_set_ex_data SSL_get_ex_data SSL_get_ex_data_X509_STORE_CTX_idx SSL_get0_param "
++ "SSL_do_handshake SSL_read SSL_write SSL_shutdown SSL_get_error SSL_get_version SSL_get_verify_result "
++ "SSL_get_peer_cert_chain ERR_clear_error ERR_peek_error ERR_peek_last_error BIO_new_mem_buf BIO_free "
++ "PEM_read_bio_X509 PEM_read_bio_PrivateKey EVP_PKEY_free X509_free X509_STORE_add_cert X509_STORE_set_flags "
++ "X509_STORE_CTX_get_ex_data X509_STORE_CTX_get0_cert X509_STORE_CTX_get0_untrusted X509_STORE_CTX_set_error "
++ "X509_VERIFY_PARAM_set1_host X509_VERIFY_PARAM_set1_ip_asc X509_VERIFY_PARAM_set_hostflags OPENSSL_sk_num "
++ "OPENSSL_sk_value i2d_X509 ";
+let foundation = "CFRelease CFRetain CFGetTypeID CFDataCreate CFStringCreateWithBytes CFArrayCreateMutable CFArrayAppendValue "
++ "CFArrayGetCount CFArrayGetValueAtIndex CFErrorGetCode kCFTypeArrayCallBacks ";
+let security = "SecCertificateGetTypeID SecCertificateCreateWithData SecItemImport SecPolicyCreateSSL SecTrustCreateWithCertificates "
++ "SecTrustSetPolicies SecTrustSetNetworkFetchAllowed SecTrustSetAnchorCertificates SecTrustSetAnchorCertificatesOnly "
++ "SecTrustEvaluateWithError SSLCreateContext SSLSetProtocolVersionMin SSLSetEnabledCiphers SSLSetIOFuncs SSLSetConnection "
++ "SSLSetPeerDomainName SSLSetSessionOption SSLHandshake SSLCopyPeerTrust SSLGetNegotiatedProtocolVersion SSLRead SSLWrite SSLClose ";
+
+// Join lines of assembly, in which semicolons separate instructions.
+
+export fn code(s, lines) { out.emit(s, text_join(lines, "\n")); }
+
+export fn enter(name, size) { return "Lkn_tls_" + name + ":\n    pushq %rbp; movq %rsp, %rbp; subq $" + size + ", %rsp"; }
+
+// Routines that work on one record keep it in rbx, and leave through Lkn_tls_leave.
+
+export fn open_record(name) { return enter(name, "48") + "\n    movq %rbx, -8(%rbp); movq %rdi, %rbx"; }
+
+// Load arguments, of which "&" marks an address. Sources must not be argument
+// registers that were loaded before.
+
+export fn load(values) {
+    let registers = ["%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"];
+    var text = "    ";
+    for (var index = 0; index < length(values); index = index + 1) {
+        let value = values[index];
+        if (value[0] == "&") { text = text + "leaq " + text_slice(value, 1, length(value)); } else { text = text + "movq " + value; }
+        text = text + ", " + registers[index] + "; ";
+    }
+    return text;
+}
+
+export fn call(name, values) { return load(values) + "call *Lkn_host_" + name + "(%rip)"; }
+
+export fn own(name, values) { return load(values) + "call Lkn_tls_" + name; }
+
+// Call, and leave for another place unless the result is 1.
+
+export fn demand(name, values, other) { return call(name, values) + "; cmpl $1, %eax; jne Lkn_tls_" + other; }
+
+// Call a function of the framework, which returns 0 when it succeeds.
+
+export fn succeed(name, values, other) { return call(name, values) + "; testl %eax, %eax; jnz Lkn_tls_" + other; }
+
+export fn system(s, name, values) { return load(values) + "call " + s["prefix"] + name; }
+
+export fn error_number(s) {
+    if (s["prefix"] == "_") { return "    call ___error"; }
+    return "    call __errno_location";
+}
+
+// Names end with NUL and lists of them with an empty one. A pointer follows for each
+// name of a table.
+
+fn strings(s, label, names) {
+    let parts = [];
+    var part = "";
+    for (var index = 0; index < length(names); index = index + 1) {
+        if (names[index] == " ") { list_append(parts, part); part = ""; } else { part = part + names[index]; }
+    }
+    list_append(s["data"], "Lkn_tls_" + label + ":\n    .asciz \"" + text_join(parts, "\"\n    .asciz \"") + "\"\n    .byte 0");
+    return parts;
+}
+
+fn table(s, label, names) {
+    let parts = strings(s, label + "_names", names);
+    out.emit(s, ".data\n.p2align 3\nLkn_tls_" + label + "_slots:");
+    for (var index = 0; index < length(parts); index = index + 1) { out.emit(s, "Lkn_host_" + parts[index] + ": .quad 0"); }
+    out.emit(s, ".text");
+}
+
+fn next_string(s, slot) { return system(s, "strlen", [slot]) + "; incq %rax; addq %rax, " + slot; }
+
+fn loading(s, macos) {
+    table(s, "library", library);
+    var frameworks = "";
+    var automatic = "    leaq Lkn_tls_files(%rip), %rax; movq %rax, -16(%rbp)";
+    var try = own("open", ["-16(%rbp)"]);
+    var fallback = "";
+    var by_system = "    je Lkn_tls_automatic";
+    if (macos) {
+        table(s, "foundation", foundation);
+        table(s, "security", security);
+        strings(s, "foundation_path", "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation ");
+        strings(s, "security_path", "/System/Library/Frameworks/Security.framework/Security ");
+        // A bare name would also be searched in the current directory.
+        strings(s, "directories", "/usr/local/opt/openssl@3/lib /opt/homebrew/opt/openssl@3/lib /opt/local/libexec/openssl3/lib "
+        + "/usr/local/opt/openssl@1.1/lib /opt/homebrew/opt/openssl@1.1/lib /opt/local/libexec/openssl11/lib ");
+        strings(s, "files", "libssl.3.dylib libssl.1.1.dylib ");
+        frameworks = text_join([
+        system(s, "dlopen", ["&Lkn_tls_foundation_path(%rip)", "$2"]),
+        own("resolve", ["%rax", "&Lkn_tls_foundation_names(%rip)", "&Lkn_tls_foundation_slots(%rip)"]) + "; testl %eax, %eax; jz Lkn_tls_loaded",
+        system(s, "dlopen", ["&Lkn_tls_security_path(%rip)", "$2"]),
+        own("resolve", ["%rax", "&Lkn_tls_security_names(%rip)", "&Lkn_tls_security_slots(%rip)"]) + "; testl %eax, %eax; jz Lkn_tls_loaded"
+        ], "\n");
+        automatic = "    leaq Lkn_tls_directories(%rip), %rax; movq %rax, -16(%rbp)";
+        try = own("directory", ["-16(%rbp)"]);
+        fallback = "Lkn_tls_framework_only:\n    movq $1, Lkn_tls_engine(%rip); movq $1, Lkn_tls_ready(%rip)";
+        by_system = "    je Lkn_tls_framework_only";
+    } else { strings(s, "files", "libssl.so.3 libssl.so.1.1 "); }
+    strings(s, "variable", "KELORIN_TLS_LIBRARY ");
+    strings(s, "none", "none ");
+    strings(s, "system", "system ");
+    strings(s, "join", "%s/%s ");
+    code(s, [
+    ".data\n.p2align 3\nLkn_tls_ready: .quad 0\nLkn_tls_engine: .quad 0\nLkn_tls_system_trust: .quad 1",
+    "Lkn_tls_host_trust: .quad 0, 0, 0, 0, 0\nLkn_tls_own_trust: .quad 0, 0, 0, 0, 0\n.text",
+    // Fill a table from a library. The result is zero when a name is missing.
+    enter("resolve", "32"),
+    "    movq %rdi, -8(%rbp); movq %rsi, -16(%rbp); movq %rdx, -24(%rbp); xorl %eax, %eax; testq %rdi, %rdi; jz Lkn_tls_resolved",
+    "Lkn_tls_resolve_next:",
+    "    movq -16(%rbp), %rcx; movl $1, %eax; cmpb $0, (%rcx); je Lkn_tls_resolved",
+    system(s, "dlsym", ["-8(%rbp)", "-16(%rbp)"]),
+    "    testq %rax, %rax; jz Lkn_tls_resolved",
+    "    movq -24(%rbp), %rcx; movq %rax, (%rcx); addq $8, -24(%rbp)",
+    next_string(s, "-16(%rbp)"),
+    "    jmp Lkn_tls_resolve_next\nLkn_tls_resolved:\n    leave; ret",
+    enter("open", "16"),
+    load(["%rdi", "$2"]) + "call " + s["prefix"] + "dlopen",
+    own("resolve", ["%rax", "&Lkn_tls_library_names(%rip)", "&Lkn_tls_library_slots(%rip)"]),
+    "    leave; ret",
+    // Try the known file names in one directory. The buffer of reads is free here.
+    enter("directory", "32"),
+    "    movq %rdi, -8(%rbp); leaq Lkn_tls_files(%rip), %rax; movq %rax, -16(%rbp)",
+    "Lkn_tls_directory_next:",
+    "    movq -16(%rbp), %rcx; xorl %eax, %eax; cmpb $0, (%rcx); je Lkn_tls_directory_done",
+    load(["&Lkn_read_buffer(%rip)", "$4096", "&Lkn_tls_join(%rip)", "-8(%rbp)", "-16(%rbp)"]) + "xorl %eax, %eax; call " + s["prefix"] + "snprintf",
+    "    cmpl $4096, %eax; jae Lkn_tls_directory_skip",
+    system(s, "access", ["&Lkn_read_buffer(%rip)", "$0"]) + "; testl %eax, %eax; jnz Lkn_tls_directory_skip",
+    own("open", ["&Lkn_read_buffer(%rip)"]) + "; testl %eax, %eax; jnz Lkn_tls_directory_done",
+    "Lkn_tls_directory_skip:",
+    next_string(s, "-16(%rbp)"),
+    "    jmp Lkn_tls_directory_next\nLkn_tls_directory_done:\n    leave; ret",
+    // Choose a library once. The result is 1, or 2 when there is none.
+    enter("load", "32"),
+    "    cmpq $0, Lkn_tls_ready(%rip); jne Lkn_tls_loaded",
+    "    movq $2, Lkn_tls_ready(%rip)",
+    frameworks,
+    system(s, "getenv", ["&Lkn_tls_variable(%rip)"]) + "; movq %rax, -8(%rbp)",
+    "    testq %rax, %rax; jz Lkn_tls_automatic; cmpb $0, (%rax); je Lkn_tls_automatic",
+    system(s, "strcmp", ["-8(%rbp)", "&Lkn_tls_none(%rip)"]) + "; testl %eax, %eax; je Lkn_tls_loaded",
+    system(s, "strcmp", ["-8(%rbp)", "&Lkn_tls_system(%rip)"]) + "; testl %eax, %eax",
+    by_system,
+    "    movq -8(%rbp), %rdi; cmpb $47, (%rdi); jne Lkn_tls_loaded",
+    "    call Lkn_tls_directory; testl %eax, %eax; jz Lkn_tls_loaded; movq $1, Lkn_tls_ready(%rip); jmp Lkn_tls_loaded",
+    "Lkn_tls_automatic:",
+    automatic,
+    "Lkn_tls_automatic_next:",
+    "    movq -16(%rbp), %rcx; cmpb $0, (%rcx); je Lkn_tls_automatic_none",
+    try + "; testl %eax, %eax; jnz Lkn_tls_automatic_found",
+    next_string(s, "-16(%rbp)"),
+    "    jmp Lkn_tls_automatic_next",
+    "Lkn_tls_automatic_found:\n    movq $1, Lkn_tls_ready(%rip); jmp Lkn_tls_loaded",
+    "Lkn_tls_automatic_none:",
+    fallback,
+    "Lkn_tls_loaded:\n    movq Lkn_tls_ready(%rip), %rax; leave; ret"
+    ]);
+}
+
+// Settings for sessions: common rules, certificates, and a server identity.
+
+fn settings(s) {
+    strings(s, "empty", " ");
+    code(s, [
+    enter("settings", "32"),
+    "    movq %rdi, -8(%rbp); testq %rdi, %rdi; jnz Lkn_tls_settings_server",
+    call("TLS_client_method", []) + "; jmp Lkn_tls_settings_method",
+    "Lkn_tls_settings_server:",
+    call("TLS_server_method", []),
+    "Lkn_tls_settings_method:",
+    call("SSL_CTX_new", ["%rax"]) + "; movq %rax, -16(%rbp); testq %rax, %rax; jz Lkn_tls_settings_done",
+    demand("SSL_CTX_ctrl", ["-16(%rbp)", "$123", "$771", "$0"], "settings_failed"),
+    call("SSL_CTX_ctrl", ["-16(%rbp)", "$33", "$23", "$0"]),
+    call("SSL_CTX_ctrl", ["-16(%rbp)", "$44", "$0", "$0"]),
+    call("SSL_CTX_set_options", ["-16(%rbp)", "$1073889280"]),
+    call("SSL_CTX_get_security_level", ["-16(%rbp)"]) + "; cmpl $2, %eax; jge Lkn_tls_settings_level",
+    call("SSL_CTX_set_security_level", ["-16(%rbp)", "$2"]),
+    "Lkn_tls_settings_level:\n    cmpq $0, -8(%rbp); je Lkn_tls_settings_client",
+    call("SSL_CTX_set_options", ["-16(%rbp)", "$4194304"]),
+    call("SSL_CTX_set_num_tickets", ["-16(%rbp)", "$0"]) + "; jmp Lkn_tls_settings_done",
+    "Lkn_tls_settings_client:",
+    call("SSL_CTX_set_verify", ["-16(%rbp)", "$1", "$0"]) + "; jmp Lkn_tls_settings_done",
+    "Lkn_tls_settings_failed:",
+    call("SSL_CTX_free", ["-16(%rbp)"]) + "; movq $0, -16(%rbp)",
+    "Lkn_tls_settings_done:\n    movq -16(%rbp), %rax; leave; ret",
+    // Read PEM text into settings, as a chain, or into a store. The result is the
+    // number of certificates, or zero when one is damaged or none is present.
+    enter("certificates", "64"),
+    "    movq %rsi, -16(%rbp); movq %rdx, -24(%rbp); movq $0, -40(%rbp); movq (%rdi), %rsi; addq $16, %rdi",
+    "    leaq -1(%rsi), %rcx; cmpq $2147483647, %rcx; jae Lkn_tls_certificates_done",
+    "    call *Lkn_host_BIO_new_mem_buf(%rip); movq %rax, -32(%rbp); testq %rax, %rax; jz Lkn_tls_certificates_done",
+    call("ERR_clear_error", []),
+    "Lkn_tls_certificates_next:",
+    call("PEM_read_bio_X509", ["-32(%rbp)", "$0", "$0", "$0"]) + "; movq %rax, -48(%rbp); testq %rax, %rax; jz Lkn_tls_certificates_last",
+    "    cmpq $0, -24(%rbp); je Lkn_tls_certificates_chain",
+    call("X509_STORE_add_cert", ["-24(%rbp)", "-48(%rbp)"]) + "; jmp Lkn_tls_certificates_used",
+    "Lkn_tls_certificates_chain:\n    cmpq $0, -40(%rbp); jne Lkn_tls_certificates_further",
+    call("SSL_CTX_use_certificate", ["-16(%rbp)", "-48(%rbp)"]) + "; jmp Lkn_tls_certificates_used",
+    // The settings take over a further certificate, but only when they accept it.
+    "Lkn_tls_certificates_further:",
+    call("SSL_CTX_ctrl", ["-16(%rbp)", "$89", "$0", "-48(%rbp)"]) + "; cmpl $1, %eax; je Lkn_tls_certificates_count",
+    "Lkn_tls_certificates_used:\n    movq %rax, -56(%rbp)",
+    call("X509_free", ["-48(%rbp)"]) + "; cmpl $1, -56(%rbp); jne Lkn_tls_certificates_failed",
+    "Lkn_tls_certificates_count:\n    incq -40(%rbp); jmp Lkn_tls_certificates_next",
+    "Lkn_tls_certificates_last:",
+    call("ERR_peek_last_error", []) + "; andl $4095, %eax; cmpl $108, %eax; je Lkn_tls_certificates_close",
+    "Lkn_tls_certificates_failed:\n    movq $0, -40(%rbp)\nLkn_tls_certificates_close:",
+    call("BIO_free", ["-32(%rbp)"]),
+    call("ERR_clear_error", []),
+    "Lkn_tls_certificates_done:\n    movq -40(%rbp), %rax; leave; ret",
+    // Settings of a server from the texts of a chain and a key, or zero.
+    enter("server", "32"),
+    "    movq %rdi, -8(%rbp); movq %rsi, -16(%rbp)",
+    own("settings", ["$1"]) + "; movq %rax, -24(%rbp); testq %rax, %rax; jz Lkn_tls_server_none",
+    own("certificates", ["-8(%rbp)", "-24(%rbp)", "$0"]) + "; testq %rax, %rax; jz Lkn_tls_server_failed",
+    "    movq -16(%rbp), %rdi; movq (%rdi), %rsi; addq $16, %rdi; testq %rsi, %rsi; jz Lkn_tls_server_failed",
+    "    call *Lkn_host_BIO_new_mem_buf(%rip); movq %rax, -8(%rbp); testq %rax, %rax; jz Lkn_tls_server_failed",
+    // An empty password makes an encrypted key fail instead of asking for one.
+    call("PEM_read_bio_PrivateKey", ["-8(%rbp)", "$0", "$0", "&Lkn_tls_empty(%rip)"]) + "; movq %rax, -16(%rbp)",
+    call("BIO_free", ["-8(%rbp)"]) + "; cmpq $0, -16(%rbp); je Lkn_tls_server_failed",
+    call("SSL_CTX_use_PrivateKey", ["-24(%rbp)", "-16(%rbp)"]) + "; movq %rax, -8(%rbp)",
+    call("EVP_PKEY_free", ["-16(%rbp)"]) + "; cmpl $1, -8(%rbp); jne Lkn_tls_server_failed",
+    demand("SSL_CTX_check_private_key", ["-24(%rbp)"], "server_failed"),
+    "    movq -24(%rbp), %rax; leave; ret",
+    "Lkn_tls_server_failed:",
+    call("SSL_CTX_free", ["-24(%rbp)"]),
+    call("ERR_clear_error", []),
+    "Lkn_tls_server_none:\n    xorl %eax, %eax; leave; ret"
+    ]);
+}
+
+// Find or build what a client trusts. The authorities of the host and the last others
+// stay available as copy, length, settings, framework authorities, and a mark.
+
+fn trust(s, macos) {
+    var engine = "";
+    var choice = "";
+    var release = "";
+    if (macos) {
+        engine = "    cmpq $0, Lkn_tls_engine(%rip); jne Lkn_tls_trust_system";
+        choice = text_join([
+        "    cmpq $0, Lkn_tls_system_trust(%rip); je Lkn_tls_trust_library",
+        call("SSL_CTX_set_cert_verify_callback", ["-24(%rbp)", "&Lkn_tls_verify(%rip)", "$0"]),
+        "Lkn_tls_trust_system:\n    movq -16(%rbp), %rdi; cmpq $0, (%rdi); je Lkn_tls_trust_keep",
+        "    call Lkn_tls_import; movq %rax, -32(%rbp); movq $" + invalid_trust + ", -40(%rbp)",
+        "    testq %rax, %rax; jz Lkn_tls_trust_failed; jmp Lkn_tls_trust_keep"
+        ], "\n");
+        release = "    cmpq $0, 24(%rbx); je Lkn_tls_trust_free\n" + call("CFRelease", ["24(%rbx)"]) + "\nLkn_tls_trust_free:";
+    }
+    code(s, [
+    enter("trust", "48"),
+    "    movq %rbx, -8(%rbp); movq %rdi, -16(%rbp); movq (%rdi), %rdx",
+    "    leaq Lkn_tls_host_trust(%rip), %rbx; testq %rdx, %rdx; jz Lkn_tls_trust_known; leaq Lkn_tls_own_trust(%rip), %rbx",
+    "Lkn_tls_trust_known:\n    cmpq $0, 32(%rbx); je Lkn_tls_trust_build; cmpq %rdx, 8(%rbx); jne Lkn_tls_trust_build",
+    "    leaq 16(%rdi), %rsi; movq (%rbx), %rdi; call " + s["prefix"] + "memcmp; testl %eax, %eax; jz Lkn_tls_trust_found",
+    "Lkn_tls_trust_build:\n    movq $0, -24(%rbp); movq $0, -32(%rbp)",
+    engine,
+    own("settings", ["$0"]) + "; movq %rax, -24(%rbp); movq $" + unavailable + ", -40(%rbp); testq %rax, %rax; jz Lkn_tls_trust_failed",
+    choice,
+    "Lkn_tls_trust_library:",
+    demand("SSL_CTX_set_default_verify_paths", ["-24(%rbp)"], "trust_failed"),
+    "    movq -16(%rbp), %rax; cmpq $0, (%rax); je Lkn_tls_trust_keep",
+    call("SSL_CTX_get_cert_store", ["-24(%rbp)"]) + "; movq %rax, -40(%rbp)",
+    call("X509_STORE_set_flags", ["-40(%rbp)", "$524288"]),
+    own("certificates", ["-16(%rbp)", "-24(%rbp)", "-40(%rbp)"]) + "; movq $" + invalid_trust + ", -40(%rbp); testq %rax, %rax; jz Lkn_tls_trust_failed",
+    "Lkn_tls_trust_keep:\n    movq -16(%rbp), %rax; movq (%rax), %rdi; incq %rdi; call " + s["prefix"] + "malloc",
+    "    movq %rax, -48(%rbp); movq $" + unavailable + ", -40(%rbp); testq %rax, %rax; jz Lkn_tls_trust_failed",
+    "    cmpq $0, 16(%rbx); je Lkn_tls_trust_unset",
+    call("SSL_CTX_free", ["16(%rbx)"]),
+    "Lkn_tls_trust_unset:",
+    release,
+    system(s, "free", ["(%rbx)"]),
+    "    movq -48(%rbp), %rdi; movq %rdi, (%rbx); movq -16(%rbp), %rsi; movq (%rsi), %rcx; movq %rcx, 8(%rbx); addq $16, %rsi; rep movsb",
+    "    movq -24(%rbp), %rax; movq %rax, 16(%rbx); movq -32(%rbp), %rax; movq %rax, 24(%rbx); movq $1, 32(%rbx)",
+    "Lkn_tls_trust_found:\n    movq %rbx, %rax; jmp Lkn_tls_leave",
+    "Lkn_tls_trust_failed:\n    cmpq $0, -24(%rbp); je Lkn_tls_trust_none",
+    call("SSL_CTX_free", ["-24(%rbp)"]),
+    "Lkn_tls_trust_none:\n    movq -40(%rbp), %rax",
+    "Lkn_tls_leave:\n    movq -8(%rbp), %rbx; leave; ret"
+    ]);
+}
+
+// The system framework: authorities from PEM text, a policy for a host name, and the
+// decision about a chain.
+
+fn decisions(s) {
+    code(s, [
+    enter("import", "48"),
+    "    movq (%rdi), %rdx; leaq 16(%rdi), %rsi; xorl %edi, %edi; call *Lkn_host_CFDataCreate(%rip); movq %rax, -8(%rbp)",
+    "    testq %rax, %rax; jz Lkn_tls_imported; movq $10, -16(%rbp); movq $4, -24(%rbp); movq $0, -32(%rbp)",
+    "    leaq -32(%rbp), %rax; pushq %rax; pushq $0",
+    // No keychain is named, so nothing is stored.
+    call("SecItemImport", ["-8(%rbp)", "$0", "&-16(%rbp)", "&-24(%rbp)", "$0", "$0"]) + "; addq $16, %rsp; movq %rax, -40(%rbp)",
+    call("CFRelease", ["-8(%rbp)"]) + "; xorl %eax, %eax; cmpq $0, -32(%rbp); je Lkn_tls_imported; cmpl $0, -40(%rbp); jne Lkn_tls_import_bad",
+    call("CFArrayGetCount", ["-32(%rbp)"]) + "; movq %rax, -16(%rbp); testq %rax, %rax; jle Lkn_tls_import_bad",
+    call("SecCertificateGetTypeID", []) + "; movq %rax, -40(%rbp); movq $0, -24(%rbp)",
+    "Lkn_tls_import_next:",
+    call("CFArrayGetValueAtIndex", ["-32(%rbp)", "-24(%rbp)"]),
+    call("CFGetTypeID", ["%rax"]) + "; cmpq %rax, -40(%rbp); jne Lkn_tls_import_bad",
+    "    incq -24(%rbp); movq -24(%rbp), %rax; cmpq -16(%rbp), %rax; jl Lkn_tls_import_next",
+    "    movq -32(%rbp), %rax; jmp Lkn_tls_imported\nLkn_tls_import_bad:",
+    call("CFRelease", ["-32(%rbp)"]) + "; xorl %eax, %eax\nLkn_tls_imported:\n    leave; ret",
+    enter("policy", "32"),
+    "    movq %rdi, -8(%rbp); call _strlen",
+    call("CFStringCreateWithBytes", ["$0", "-8(%rbp)", "%rax", "$134217984", "$0"]) + "; movq %rax, -16(%rbp); testq %rax, %rax; jz Lkn_tls_policy_done",
+    call("SecPolicyCreateSSL", ["$1", "-16(%rbp)"]) + "; movq %rax, -24(%rbp)",
+    call("CFRelease", ["-16(%rbp)"]) + "; movq -24(%rbp), %rax\nLkn_tls_policy_done:\n    leave; ret",
+    // Decide about a trust object in rdi with further authorities in rsi.
+    enter("decide", "32"),
+    "    movq %rdi, -8(%rbp); movq %rsi, -16(%rbp); movq $" + rejected + ", -32(%rbp)",
+    succeed("SecTrustSetNetworkFetchAllowed", ["-8(%rbp)", "$0"], "decided") + "; cmpq $0, -16(%rbp); je Lkn_tls_evaluate",
+    succeed("SecTrustSetAnchorCertificates", ["-8(%rbp)", "-16(%rbp)"], "decided"),
+    succeed("SecTrustSetAnchorCertificatesOnly", ["-8(%rbp)", "$0"], "decided"),
+    "Lkn_tls_evaluate:\n    movq $0, -24(%rbp)",
+    call("SecTrustEvaluateWithError", ["-8(%rbp)", "&-24(%rbp)"]) + "; movb %al, -16(%rbp); movq $0, -8(%rbp); cmpq $0, -24(%rbp); je Lkn_tls_evaluated",
+    call("CFErrorGetCode", ["-24(%rbp)"]) + "; movq %rax, -8(%rbp)",
+    call("CFRelease", ["-24(%rbp)"]),
+    "Lkn_tls_evaluated:\n    movq -8(%rbp), %rcx; movq $0, -32(%rbp); cmpb $0, -16(%rbp); jne Lkn_tls_decided",
+    "    movq $" + expired + ", -32(%rbp); cmpq $-67818, %rcx; je Lkn_tls_decided; cmpq $-67819, %rcx; je Lkn_tls_decided",
+    "    movq $" + wrong_host + ", -32(%rbp); cmpq $-67602, %rcx; je Lkn_tls_decided",
+    "    movq $" + untrusted + ", -32(%rbp); cmpq $-67843, %rcx; je Lkn_tls_decided; cmpq $-25318, %rcx; je Lkn_tls_decided",
+    "    movq $" + rejected + ", -32(%rbp)\nLkn_tls_decided:\n    movq -32(%rbp), %rax; leave; ret"
+    ]);
+}
+
+// The library calls this with the chain it received. Copy the certificates, that of
+// the server first, and let the system decide. The record is attached to the session.
+
+fn verification(s) {
+    code(s, [
+    enter("verify", "96"),
+    "    movq %rbx, -8(%rbp); movq %rdi, -16(%rbp); movq $" + rejected + ", -24(%rbp)",
+    call("SSL_get_ex_data_X509_STORE_CTX_idx", []) + "; movslq %eax, %rax",
+    call("X509_STORE_CTX_get_ex_data", ["-16(%rbp)", "%rax"]) + "; testq %rax, %rax; jz Lkn_tls_verify_refuse",
+    call("SSL_get_ex_data", ["%rax", "$0"]) + "; testq %rax, %rax; jz Lkn_tls_verify_refuse; movq %rax, %rbx",
+    call("CFArrayCreateMutable", ["$0", "$0", "Lkn_host_kCFTypeArrayCallBacks(%rip)"]) + "; movq %rax, -32(%rbp); testq %rax, %rax; jz Lkn_tls_verified",
+    call("X509_STORE_CTX_get0_untrusted", ["-16(%rbp)"]) + "; movq %rax, -40(%rbp)",
+    call("OPENSSL_sk_num", ["-40(%rbp)"]) + "; movslq %eax, %rax; movq %rax, -48(%rbp); movq $-1, -56(%rbp)",
+    call("X509_STORE_CTX_get0_cert", ["-16(%rbp)"]),
+    "Lkn_tls_verify_copy:\n    movq %rax, -64(%rbp)",
+    call("i2d_X509", ["-64(%rbp)", "$0"]) + "; movslq %eax, %rdi; movq %rdi, -72(%rbp); testq %rdi, %rdi; jle Lkn_tls_verified",
+    "    call _malloc; movq %rax, -80(%rbp); movq %rax, -88(%rbp); testq %rax, %rax; jz Lkn_tls_verified",
+    call("i2d_X509", ["-64(%rbp)", "&-88(%rbp)"]),
+    call("CFDataCreate", ["$0", "-80(%rbp)", "-72(%rbp)"]) + "; movq %rax, -88(%rbp)",
+    system(s, "free", ["-80(%rbp)"]) + "; cmpq $0, -88(%rbp); je Lkn_tls_verified",
+    call("SecCertificateCreateWithData", ["$0", "-88(%rbp)"]) + "; movq %rax, -80(%rbp)",
+    call("CFRelease", ["-88(%rbp)"]) + "; cmpq $0, -80(%rbp); je Lkn_tls_verified",
+    call("CFArrayAppendValue", ["-32(%rbp)", "-80(%rbp)"]),
+    call("CFRelease", ["-80(%rbp)"]),
+    "    incq -56(%rbp); movq -56(%rbp), %rax; cmpq -48(%rbp), %rax; jge Lkn_tls_verify_decide",
+    call("OPENSSL_sk_value", ["-40(%rbp)", "%rax"]) + "; jmp Lkn_tls_verify_copy",
+    "Lkn_tls_verify_decide:",
+    own("policy", ["16(%rbx)"]) + "; movq %rax, -40(%rbp); movq $0, -48(%rbp); testq %rax, %rax; jz Lkn_tls_verified",
+    call("SecTrustCreateWithCertificates", ["-32(%rbp)", "-40(%rbp)", "&-48(%rbp)"]) + "; movq %rax, -56(%rbp)",
+    call("CFRelease", ["-40(%rbp)"]) + "; cmpq $0, -48(%rbp); je Lkn_tls_verified; cmpl $0, -56(%rbp); jne Lkn_tls_verify_release",
+    own("decide", ["-48(%rbp)", "88(%rbx)"]) + "; movq %rax, -24(%rbp)\nLkn_tls_verify_release:",
+    call("CFRelease", ["-48(%rbp)"]),
+    "Lkn_tls_verified:\n    movq -24(%rbp), %rax; movq %rax, 32(%rbx); cmpq $0, -32(%rbp); je Lkn_tls_verify_answer",
+    call("CFRelease", ["-32(%rbp)"]),
+    "Lkn_tls_verify_answer:\n    movl $1, %eax; cmpq $0, 32(%rbx); jne Lkn_tls_verify_refuse; movq $1, 72(%rbx); jmp Lkn_tls_leave",
+    "Lkn_tls_verify_refuse:",
+    call("X509_STORE_CTX_set_error", ["-16(%rbp)", "$50"]) + "; xorl %eax, %eax; jmp Lkn_tls_leave"
+    ]);
+}
+
+export fn emit(s, macos) {
+    loading(s, macos);
+    settings(s);
+    trust(s, macos);
+    if (macos) { decisions(s); verification(s); }
+}

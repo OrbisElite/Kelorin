@@ -1,0 +1,383 @@
+// ==========================================================================
+// KELORIN / TLS sessions in tasks
+//
+// File     : tests/data/tls/sessions.kn
+// Purpose  : Check certificates, states, transfers, time limits, cancellation,
+//            and closing with client and server in one program.
+// Contract : Arguments are a role, a directory of PEM files, and the scale of
+//            the transfers. Output is the same in every execution path.
+//
+// © Orbis Elite, Inc.
+// ==========================================================================
+
+fn show(label, result) {
+    if (result_is_ok(result)) { print(label + ": ok"); return; }
+    print(label + ": " + result_code(result) + ": " + result_message(result));
+}
+
+fn within(ms, operation, argument) {
+    let previous = task_deadline(clock_monotonic_ms() + ms);
+    let start = clock_monotonic_ms();
+    let result = operation(argument);
+    let passed = clock_monotonic_ms() - start;
+    task_deadline(previous);
+    if (!result_is_ok(result)) { assert(passed >= ms - 1 && passed < ms + 4000); }
+    return result;
+}
+
+fn open_listener() {
+    var port = 20000 + clock_now_ms() % 20000;
+    var made = tcp_listen(port);
+    while (!result_is_ok(made)) { port = port + 1; made = tcp_listen(port); }
+    return {"handle": result_value(made), "port": port};
+}
+
+fn pem(files, name) { return result_value(file_read_text(files + "/" + name + ".pem")); }
+
+fn key(files, name) { return result_value(file_read_text(files + "/" + name + ".key")); }
+
+fn dial(server) { return result_value(tcp_connect("127.0.0.1", server["port"])); }
+
+fn receive(server) { return result_value(tcp_accept(server["handle"])); }
+
+fn encrypt(work) { return tls_connect(work[0], work[1], work[2]); }
+
+fn answer(handle) { return tls_accept(handle); }
+
+fn read(handle) { return tcp_read(handle, 100); }
+
+fn write(handle) { return tcp_write(handle, bytes_from_text("more")); }
+
+fn finish(handle) { return tls_finish(handle); }
+
+fn joined(task) { return result_value(task_join(task)); }
+
+// Return both ends of one encrypted connection.
+
+fn pair(server, trust) {
+    let client = dial(server);
+    let peer = receive(server);
+    let accepted = task_spawn(answer, peer);
+    let version = tls_connect(client, "localhost", trust);
+    assert(result_is_ok(version));
+    assert(result_value(version) == result_value(joined(accepted)));
+    return [client, peer];
+}
+
+fn drop(ends) {
+    assert(result_is_ok(tcp_close(ends[0])));
+    assert(result_is_ok(tcp_close(ends[1])));
+}
+
+fn certificate(label, server, files, name, chain, host, trust) {
+    let identity = tls_identity(server["handle"], chain, key(files, name));
+    assert(result_is_ok(identity));
+    let client = dial(server);
+    let peer = receive(server);
+    let accepted = task_spawn(answer, peer);
+    let outcome = tls_connect(client, host, trust);
+    show(label, outcome);
+    if (!result_is_ok(outcome)) {
+        assert(result_code(tcp_write(client, bytes_from_text("secret"))) == "tls_unusable");
+        assert(result_code(tcp_read(client, 10)) == "tls_unusable");
+    }
+    tcp_close(client);
+    // A client may refuse after the server has completed its part.
+    let served = joined(accepted);
+    if (result_is_ok(served)) { assert(!result_is_ok(tcp_read(peer, 10))); }
+    tcp_close(peer);
+}
+
+fn certificates(server, files) {
+    let root = pem(files, "root");
+    certificate("valid", server, files, "good", pem(files, "good"), "localhost", root);
+    certificate("address", server, files, "good", pem(files, "good"), "127.0.0.1", root);
+    certificate("other address", server, files, "good", pem(files, "good"), "127.0.0.2", root);
+    certificate("no extra trust", server, files, "good", pem(files, "good"), "localhost", "");
+    certificate("wrong host", server, files, "wrong", pem(files, "wrong"), "localhost", root);
+    certificate("common name only", server, files, "plain", pem(files, "plain"), "localhost", root);
+    certificate("expired", server, files, "expired", pem(files, "expired"), "localhost", root);
+    certificate("not yet valid", server, files, "future", pem(files, "future"), "localhost", root);
+    certificate("self-signed", server, files, "self", pem(files, "self"), "localhost", root);
+    certificate("self-signed and trusted", server, files, "self", pem(files, "self"), "localhost", pem(files, "self"));
+    certificate("unknown authority", server, files, "unknown", pem(files, "unknown"), "localhost", root);
+    certificate("incomplete chain", server, files, "deep", pem(files, "deep"), "localhost", root);
+    certificate("complete chain", server, files, "deep", pem(files, "deep") + pem(files, "inter"), "localhost", root);
+    certificate("trusted intermediate", server, files, "deep", pem(files, "deep"), "localhost", pem(files, "inter"));
+    certificate("wrong purpose", server, files, "purpose", pem(files, "purpose"), "localhost", root);
+    certificate("several authorities", server, files, "good", pem(files, "good"), "localhost", pem(files, "stranger") + root);
+    certificate("wildcard", server, files, "wild", pem(files, "wild"), "one.wild.test", root);
+    certificate("deep wildcard", server, files, "wild", pem(files, "wild"), "one.two.wild.test", root);
+}
+
+fn arguments_checked(server, files) {
+    let chain = pem(files, "good");
+    let secret = key(files, "good");
+    let handle = server["handle"];
+    show("identity without certificates", tls_identity(handle, "", secret));
+    show("identity with other text", tls_identity(handle, "certificate", secret));
+    show("identity with a damaged chain", tls_identity(handle, chain + pem(files, "damaged"), secret));
+    show("identity without key", tls_identity(handle, chain, ""));
+    show("identity with another key", tls_identity(handle, chain, key(files, "wrong")));
+    show("identity with an encrypted key", tls_identity(handle, chain, key(files, "locked")));
+    show("identity with a weak key", tls_identity(handle, pem(files, "weak"), key(files, "weak")));
+    show("identity", tls_identity(handle, chain, secret));
+    let client = dial(server);
+    let peer = receive(server);
+    show("identity on a stream", tls_identity(client, chain, secret));
+    show("identity without handle", tls_identity(-1, chain, secret));
+    show("accept without identity", tls_accept(client));
+    show("accept on a listener", tls_accept(handle));
+    show("connect on a listener", tls_connect(handle, "localhost", ""));
+    show("connect on an accepted stream", tls_connect(peer, "localhost", ""));
+    show("finish without TLS", tls_finish(client));
+    show("empty host", tls_connect(client, "", ""));
+    show("host with a space", tls_connect(client, "local host", ""));
+    show("host with a leading dot", tls_connect(client, ".localhost", ""));
+    show("trust in other text", tls_connect(client, "localhost", "authority"));
+    show("trust in a key", tls_connect(client, "localhost", secret));
+    show("trust with a damaged part", tls_connect(client, "localhost", chain + pem(files, "damaged")));
+    show("plain write before accept", tcp_write(peer, bytes_from_text("plain")));
+    show("plain read before accept", tcp_read(peer, 10));
+    show("still plain", tcp_write(client, bytes_from_text("no TLS message at all, and long enough for a header")));
+    show("plain client", tls_accept(peer));
+    show("accept again", tls_accept(peer));
+    drop([client, peer]);
+    show("closed", tls_connect(client, "localhost", ""));
+    show("closed accept", tls_accept(peer));
+    show("closed finish", tls_finish(peer));
+}
+
+fn states(server, trust) {
+    let ends = pair(server, trust);
+    show("connect twice", tls_connect(ends[0], "localhost", trust));
+    show("accept twice", tls_accept(ends[1]));
+    show("write", tcp_write(ends[0], bytes_from_text("hello")));
+    print(result_value(bytes_to_text(result_value(tcp_read(ends[1], 2)))));
+    print(length(result_value(tcp_read(ends[1], 0))));
+    print(result_value(bytes_to_text(result_value(tcp_read(ends[1], 100)))));
+    show("empty write", tcp_write(ends[0], bytes([])));
+    show("idle read", within(20, read, ends[1]));
+    show("write after a late read", tcp_write(ends[0], bytes_from_text("again")));
+    print(result_value(bytes_to_text(result_value(tcp_read(ends[1], 100)))));
+    show("finish", tls_finish(ends[0]));
+    show("finish again", tls_finish(ends[0]));
+    show("write after finish", write(ends[0]));
+    show("read after finish", read(ends[0]));
+    print(length(result_value(read(ends[1]))));
+    print(length(result_value(read(ends[1]))));
+    show("finish other end", tls_finish(ends[1]));
+    drop(ends);
+
+    let cut = pair(server, trust);
+    show("write before the cut", write(cut[0]));
+    tcp_close(cut[0]);
+    print(length(result_value(read(cut[1]))));
+    show("cut", read(cut[1]));
+    show("after the cut", read(cut[1]));
+    tcp_close(cut[1]);
+}
+
+fn flood(handle) {
+    let data = bytes_from_text(pattern(65536));
+    while (true) {
+        let sent = tcp_write(handle, data);
+        if (!result_is_ok(sent)) { return sent; }
+    }
+}
+
+fn waits(server, trust) {
+    let silent = dial(server);
+    let peer = receive(server);
+    show("silent client", within(40, answer, peer));
+    show("after the time limit", answer(peer));
+    let first = task_spawn(encrypt, [silent, "localhost", trust]);
+    task_yield();
+    show("second handshake", answer(silent));
+    task_cancel(first);
+    show("cancelled handshake", joined(first));
+    show("after cancellation", read(silent));
+    drop([silent, peer]);
+
+    let client = dial(server);
+    let other = receive(server);
+    let handshake = task_spawn(encrypt, [client, "localhost", trust]);
+    let accepting = task_spawn(answer, other);
+    task_yield();
+    tcp_close(client);
+    show("closed handshake", joined(handshake));
+    let refused = joined(accepting);
+    assert(!result_is_ok(refused));
+    tcp_close(other);
+
+    task_deadline(1);
+    let late = dial_plain(server);
+    show("expired handshake", tls_connect(late[0], "localhost", trust));
+    task_deadline(0);
+    drop(late);
+
+    let ends = pair(server, trust);
+    let reader = task_spawn(read, ends[0]);
+    task_yield();
+    task_cancel(reader);
+    show("cancelled read", joined(reader));
+    show("write after a cancelled read", write(ends[1]));
+    print(length(result_value(read(ends[0]))));
+    let closing = task_spawn(read, ends[0]);
+    task_yield();
+    tcp_close(ends[0]);
+    show("closed read", joined(closing));
+    tcp_close(ends[1]);
+
+    let full = pair(server, trust);
+    let writer = task_spawn(flood, full[0]);
+    sleep_ms(100);
+    show("second writer", write(full[0]));
+    show("finish during a write", finish(full[0]));
+    task_cancel(writer);
+    show("cancelled write", joined(writer));
+    show("write after cancellation", write(full[0]));
+    drop(full);
+    let slow = pair(server, trust);
+    show("late write", within(80, flood, slow[0]));
+    drop(slow);
+}
+
+fn dial_plain(server) {
+    let previous = task_deadline(0);
+    let ends = [dial(server), receive(server)];
+    task_deadline(previous);
+    return ends;
+}
+
+fn pattern(size) {
+    var part = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-+";
+    while (length(part) < size) { part = part + part; }
+    return part;
+}
+
+fn send_all(work) {
+    let sent = tcp_write(work[0], work[1]);
+    if (!result_is_ok(sent)) { return sent; }
+    return result_ok(length(work[1]));
+}
+
+// Compare what arrives with the pattern, which repeats every 64 bytes.
+
+fn compare(work) {
+    let expected = bytes_from_text(pattern(65536));
+    var total = 0;
+    while (total < work[1]) {
+        let part = tcp_read(work[0], work[2]);
+        if (!result_is_ok(part)) { return part; }
+        let data = result_value(part);
+        if (length(data) == 0) { return result_error("short", "short"); }
+        let start = total % 64;
+        assert(start + length(data) > 65536 || bytes_slice(expected, start, start + length(data)) == data);
+        total = total + length(data);
+    }
+    return result_ok(total);
+}
+
+fn transfers(server, trust, size) {
+    let ends = pair(server, trust);
+    let data = bytes_from_text(pattern(size));
+    let ticks = {"stop": false, "count": 0};
+    let ticker = task_spawn(tick, ticks);
+    let work = [task_spawn(send_all, [ends[0], data]), task_spawn(send_all, [ends[1], data]),
+    task_spawn(compare, [ends[0], length(data), 65536]), task_spawn(compare, [ends[1], length(data), 5000])];
+    for (var index = 0; index < 4; index = index + 1) { assert(result_value(joined(work[index])) == length(data)); }
+    map_set(ticks, "stop", true);
+    task_join(ticker);
+    print("both directions at once: " + to_text(ticks["count"] > 0));
+    drop(ends);
+}
+
+fn tick(ticks) {
+    while (!ticks["stop"]) { sleep_ms(1); map_set(ticks, "count", ticks["count"] + 1); }
+}
+
+fn echo(handle) {
+    let accepted = tls_accept(handle);
+    if (!result_is_ok(accepted)) { tcp_close(handle); return 0; }
+    while (true) {
+        let part = tcp_read(handle, 1000);
+        if (!result_is_ok(part) || length(result_value(part)) == 0) {
+            if (result_is_ok(part)) { tls_finish(handle); }
+            tcp_close(handle);
+            return 1;
+        }
+        tcp_write(handle, result_value(part));
+    }
+}
+
+fn talk(work) {
+    let handle = dial(work[0]);
+    let text = "number " + to_text(work[2]);
+    assert(result_is_ok(tls_connect(handle, "localhost", work[1])));
+    for (var turn = 0; turn < work[3]; turn = turn + 1) {
+        assert(result_is_ok(tcp_write(handle, bytes_from_text(text))));
+        if (turn == 0 && work[3] > 1) { sleep_ms(1); }
+        assert(result_value(bytes_to_text(result_value(tcp_read(handle, 100)))) == text);
+    }
+    assert(result_is_ok(tls_finish(handle)));
+    assert(length(result_value(tcp_read_plain(handle))) == 0);
+    tcp_close(handle);
+    return 1;
+}
+
+// After tls_finish only closing is left, so the reply of the peer is not read.
+
+fn tcp_read_plain(handle) {
+    assert(result_code(tcp_read(handle, 1)) == "tls_unusable");
+    return result_ok(bytes([]));
+}
+
+fn crowd(server, trust, count, turns) {
+    let clients = [];
+    let served = [];
+    for (var index = 0; index < count; index = index + 1) { list_append(clients, task_spawn(talk, [server, trust, index, turns])); }
+    for (var next = 0; next < count; next = next + 1) { list_append(served, task_spawn(echo, receive(server))); }
+    var sum = 0;
+    for (var done = 0; done < count; done = done + 1) { sum = sum + joined(clients[done]) + joined(served[done]); }
+    return sum;
+}
+
+// Open and close many connections, half of them in the middle of a handshake.
+
+fn churn(server, trust, rounds) {
+    for (var round = 0; round < rounds; round = round + 1) {
+        assert(crowd(server, trust, 10, 1) == 20);
+        for (var index = 0; index < 5; index = index + 1) {
+            let client = dial(server);
+            let peer = receive(server);
+            let handshake = task_spawn(encrypt, [client, "localhost", trust]);
+            let accepting = task_spawn(answer, peer);
+            for (var turn = 0; turn < index; turn = turn + 1) { task_yield(); }
+            task_cancel(handshake);
+            tcp_close(peer);
+            joined(handshake);
+            joined(accepting);
+            tcp_close(client);
+        }
+        if (round % 5 == 0) { tls_connect(-1, "localhost", ""); }
+    }
+    print("churned");
+}
+
+fn main() {
+    let arguments = process_arguments();
+    let files = arguments[1];
+    let scale = result_value(to_integer(arguments[2]));
+    let server = open_listener();
+    let trust = pem(files, "root");
+    if (arguments[0] == "certificates") { certificates(server, files); return; }
+    if (arguments[0] == "arguments") { arguments_checked(server, files); return; }
+    assert(result_is_ok(tls_identity(server["handle"], pem(files, "good"), key(files, "good"))));
+    if (arguments[0] == "states") { states(server, trust); }
+    if (arguments[0] == "waits") { waits(server, trust); }
+    if (arguments[0] == "transfers") { transfers(server, trust, scale); }
+    if (arguments[0] == "crowd") { print(crowd(server, trust, scale, 5)); }
+    if (arguments[0] == "churn") { churn(server, trust, scale); }
+    tcp_close(server["handle"]);
+}
